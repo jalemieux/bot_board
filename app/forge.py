@@ -67,7 +67,7 @@ def get_repository(owner: str, name: str, read: bool = False, timeout: float | N
         raise ForgeError(f"the forge answered {status} when asked for {owner}/{name}")
     return {"full_name": str(data.get("full_name") or f"{owner}/{name}"),
             "owner": str((data.get("owner") or {}).get("login") or ""), "empty": bool(data.get("empty")),
-            "pushed_at": str(data.get("updated_at") or "")}
+            "pushed_at": str(data.get("updated_at") or "")}      # Forgejo's repository has no push time: its last update stands for it
 
 
 def create_repository(name: str, timeout: float | None = None) -> str:

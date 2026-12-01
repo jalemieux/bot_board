@@ -379,7 +379,7 @@ def repository_host(ws) -> str:
     return ws['repository_host'] or 'forgejo'
 
 
-def by_repository(full_name, host='forgejo'):
+def by_repository(full_name, host):
     """The workspace that holds this repository on that host (owner/name, case ignored), or None. The Forgejo webhook asks
     with the name alone, which is the forge's."""
     row = db.conn().execute('SELECT * FROM workspaces WHERE repository=? COLLATE NOCASE AND repository_host=?',

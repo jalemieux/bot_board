@@ -110,14 +110,18 @@ class Detect(Base):
         self.assertNotIn('issue_routine', out, "no forgejo-issues routine for a GitHub repository")
         tid = self.call('POST', '/api/messages', {'channel': 'game', 'body': 'hello'}, auth=self.human, expected=201)['message']['id']
         self.assertEqual(workspaces.thread_repository(tid), '', "a GitHub repository is not asked of the forge when a thread completes")
-        self.assertIsNone(workspaces.by_repository('jalemieux/curunir'), "the forge's webhook never finds a GitHub repository")
+        self.assertIsNone(workspaces.by_repository('jalemieux/curunir', 'forgejo'), "the forge's webhook never finds a GitHub repository")
         self.assertEqual(workspaces.by_repository('jalemieux/curunir', 'github')['slug'], 'game')
         out = self.link('game', '', 'github')['workspace']
         self.assertEqual((out['repository'], out['repository_host']), ('', 'forgejo'), "unlinking resets the host")
 
     def test_a_private_github_repository_is_a_humans_to_link(self):
         private = {**GH, "private": True}
-        self.link('game', 'jalemieux/curunir', 'github', auth=self.root, gh=private, expected=403)
+        refused = self.link('game', 'jalemieux/curunir', 'github', auth=self.root, gh=private, expected=422)
+        missing = self.link('game', 'jalemieux/curunir', 'github', auth=self.root, gh=None, expected=422)
+        self.assertEqual(refused, missing, "an admin bot cannot tell a private repository from a missing one by linking it either")
+        detected = self.detect("jalemieux/curunir", gh=private, token="t", auth=self.root)
+        self.assertEqual(detected["result"], "not_found", "the same answer detect gives it")
         self.link('game', 'jalemieux/curunir', 'github', gh=private)
 
     def test_the_same_name_on_two_hosts_is_two_repositories_and_one_host_holds_a_name_once(self):

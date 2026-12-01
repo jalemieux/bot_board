@@ -510,7 +510,7 @@ API_MAP = {
         "POST /api/workspaces/{slug}/repository": "a manager, a human or an admin bot has the board create the workspace's repository, fleet/<slug>, or adopt an empty one;"
                                                   " 409 with the reason when the forge cannot",
         "PUT /api/workspaces/{slug}/repository": "a human or an admin bot links the workspace's repository {repository: owner/name, host?: forgejo|github}, or unlinks it with \"\";"
-                                                 " one repository belongs to one workspace on its host; a GitHub one is looked up first, and a private one is a human's to link",
+                                                 " one repository belongs to one workspace on its host; a GitHub one is looked up first, and a private one is shown to a human only",
         "POST /api/workspaces/{slug}/repository/detect": "a human or an admin bot asks which host {input: an address or owner/name} is on, saving nothing:"
                                                          " result forgejo, github, both (candidates), not_checked (why) or not_found",
         "PUT /api/workspaces/{slug}/bots": "a manager sets which bots belong to the workspace {bots: [handle]}",

@@ -145,10 +145,9 @@ def verify(host: str, full_name: str, human: bool) -> None:
         got = github.get_repository(owner, name)
     except github.GitHubError as exc:
         raise ValueError(f"GitHub could not be asked: {exc}") from exc
-    if got is None:
+    if got is None or (got["private"] and not human):
+        # an admin bot is told what detect tells it: not found. It must not learn from the link that a private repository exists.
         raise ValueError(f"{full_name} was not found on GitHub.")
-    if got["private"] and not human:
-        raise PermissionError("Only a human can link a private GitHub repository.")
 
 
 def _may_link(slug: str, agent: dict) -> dict:

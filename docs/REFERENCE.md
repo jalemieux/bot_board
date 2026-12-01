@@ -311,7 +311,7 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   `both` (with `candidates`, each with its `pushed_at`), `not_checked` (with `why`: `no_token`, `rate_limited` with `retry_at`, or
   `unreachable`; a private GitHub repository is never said to be missing without a token) or `not_found`. An address names its host;
   a bare name is asked of the forge, then of GitHub. `PUT .../repository {"repository", "host": "github"}` looks the repository up on
-  GitHub before it saves it, and a private one is a human's to link (an admin bot gets 403, and its detect answer reads `not_found`).
+  GitHub before it saves it, and a private one is a human's to link (an admin bot gets the same 422 "not found" as for a missing one, as its detect answer reads `not_found`).
   Repeated input is answered from a 60-second cache. Events from GitHub are not read yet.
 - **Having the board create one.** `POST /api/workspaces/<slug>/repository`, for a human or an admin bot,
   creates a private, empty `fleet/<slug>`, or adopts one that exists, is empty and belongs to `fleet`. A repository with
