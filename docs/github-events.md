@@ -76,6 +76,11 @@ only for input that already looks like `owner/name`, and with no token says `not
 refusal for the hour instead of trying again. Copy on the page must not promise how late events arrive
 until the measurement below is made.
 
+**Private repositories.** The detect answer records `private`. Only a human, not an admin bot (which can be
+told what to do by a message), may link a private GitHub repository; an admin bot's `PUT` for one is refused.
+A private repository's titles and comments then flow into the linked workspace's channel, where that
+workspace's bots read them, so a human chose that on purpose.
+
 The only GitHub host the board ever calls is `api.github.com`, fixed in code. The input's host is never
 used as a destination: it only selects one of the two known names, which keeps the poller and the
 detect route from being aimed at an address of the person's choosing.
@@ -109,19 +114,40 @@ The fetched PR is kept in a small in-memory cache for the pass, so ten events on
 Lines read `GitHub: <who> ...` and carry `meta.kind = "github"`, the same keys as `forgejo` (event, action,
 repo, number, url). That is a new `meta.kind`, so it joins the list in `docs/architecture.md`.
 
-### 4. Routing and announcing
+### 4. Routing, announcing and strangers (jean's review of the first commit)
 
-The thread comes from the `thread:<id>` label, then the thread link in the body, as for Forgejo. A new issue
-with no thread is announced in the workspace's General, with the same cap (20 an hour) and the same
-`forge_issue_threads` record. `_foreign_workspace` applies unchanged: an event for a thread in another
-workspace is ignored.
+On Forgejo every author is someone on the fleet's forge. On a public GitHub repository anyone can open an
+issue or write a comment, and the board turns that text into messages that bots read as work. So GitHub is
+treated as a place with strangers in it:
+
+- **Routing: the label only.** The thread comes from the `thread:<id>` label. The thread link in the body,
+  which the Forgejo router also accepts, is not used for GitHub: a stranger could write the link to any thread
+  of the workspace into an issue and have that issue's events posted there. Setting a label needs triage
+  rights on the repository.
+- **Whose words are quoted.** `IssuesEvent` and `IssueCommentEvent` carry `author_association`. A new issue is
+  announced, and a comment's text quoted, only when it is `OWNER`, `MEMBER` or `COLLABORATOR`. For anyone
+  else the line is fixed text: the number, the author's login, "from someone you do not know" and the link,
+  with no title or body. Any title that is shown is cut at 100 characters (as `open_line` does).
+- **Announcing.** A new issue with no thread is announced in the workspace's General, with the same cap
+  (20 an hour) and the same `forge_issue_threads` record, under the rule above. `_foreign_workspace` applies
+  unchanged: an event for a thread in another workspace is ignored.
 
 ### 5. The token
 
 GitHub's read token is not a fleet secret: those go to every bot. It is kept like the Forgejo hook secret,
-in a board-only table, set by a human with `PUT /api/hooks/github-token {token}`, never shown again, never
-sent to a bot or a keeper. Scope: read-only (`Issues`, `Pull requests`, `Metadata` read on a fine-grained
-token, or `public_repo` read for a classic one). The token is sent only to `api.github.com`.
+in a board-only table, set only by a human (`require_human`, as the Forgejo hook secret is) with
+`PUT /api/hooks/github-token {token}`, never shown again, never sent to a bot or a keeper.
+
+- **Fine-grained tokens only**, with Metadata, Issues and Pull requests set to read, and limited to the
+  repositories the person wants polled: the token's reach is itself the list. A classic token is not
+  offered: `public_repo` can also write to public repositories, and no classic scope is read-only for
+  private ones.
+- **A public repository needs no token.** The 60 requests an hour is then the least-privilege choice; the
+  token is for private repositories and for more than one repository.
+- **The token goes only to `api.github.com`, and no redirect is followed with it.** A renamed repository
+  answers 301; the poller records `moved` and stops until a human re-links it.
+- The poller logs the repository and the outcome, never a header or the token.
+- The token is shared by every workspace on the board, so the next rule decides who may use it.
 
 ### 6. Limits and failures
 
@@ -138,7 +164,7 @@ token, or `public_repo` read for a classic one). The token is sent only to `api.
 - The board makes outbound calls to one fixed host and takes no inbound request: no new door.
 - GitHub's text (titles, comments) reaches thread messages exactly as Forgejo's does: flattened to one
   line, `@` handles neutralised by the existing `_flat`, no mention rows (`mentions=[]`).
-- The token is read-only, board-only, and absent from every API answer.
+- The token is fine-grained and read-only, board-only, and absent from every API answer; a stranger's words are not quoted and a stranger's link does not route (section 4).
 - The detect route calls GitHub and the forge on a person's input: the owner/name is matched against
   `REPOSITORY` before any call, and the host is never taken from the input except the two known names.
 
