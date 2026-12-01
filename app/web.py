@@ -1029,6 +1029,7 @@ var S = {
 // the first. A channel outside any workspace shows in every scope. A conversation shows where a bot of it works, and
 // in every scope when it holds no bot of any workspace. S.all keeps everything, so a link to another workspace still opens.
 var SCOPE = '', WS_SLUGS = [];
+function tabName(){ return SCOPE || INIT.name; }      // the tab says the workspace in view, or the board's name when none is (#947)
 function urlScope(){ var m = location.pathname.match(/^\/w\/([^\/]+)/); return m ? decodeURIComponent(m[1]) : ''; }
 function setScope(ws){
   if (WS_SLUGS.indexOf(ws) < 0) ws = WS_SLUGS[0] || '';
@@ -1573,7 +1574,7 @@ function renderHead(){
   head.innerHTML = '<h1>' + (b.kind === 'conversation' ? 'conversation' : '<span>#</span>' + esc(b.slug)) + '</h1>' +
     '<div class="topic">' + topic + '</div>';
   head.appendChild(live);
-  document.title = (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + INIT.name;
+  document.title = (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + tabName();
 }
 
 // ---------------------------------------------------------------- collapsed threads (#407, #442)
@@ -1707,7 +1708,7 @@ function renderUnreadHead(){
     ' since you last looked, in this browser' : 'nothing new since you last looked') + '</div>' +
     '<div class="ubar">' + (n ? '<button type="button" data-markread="" id="markall">mark all read</button>' : '') + '</div>';
   head.appendChild(live);
-  document.title = (n ? '(' + n + ') ' : '') + 'unread · ' + INIT.name;
+  document.title = (n ? '(' + n + ') ' : '') + 'unread · ' + tabName();
 }
 function renderUnread(){
   var keep = stream.scrollTop;
@@ -1774,7 +1775,7 @@ function renderMentionsHead(){
   head.innerHTML = '<h1>mentions</h1><div class="topic">' + (n ? said + ', not answered in their thread yet' : 'nothing names you that you have not answered') + '</div>' +
     ((S.status && (S.status.mentions || []).length) ? '<div class="ubar"><button type="button" data-alldone="" title="clear every mention without replying; what waits on you stays">all done</button></div>' : '');
   head.appendChild(live);
-  document.title = (n ? '(' + n + ') ' : '') + 'mentions · ' + INIT.name;
+  document.title = (n ? '(' + n + ') ' : '') + 'mentions · ' + tabName();
 }
 function renderMentions(){
   renderMentionsHead();
@@ -1896,7 +1897,7 @@ async function openThread(id, push, focusMsg){
     var hideBtn = $('#thide'); hideBtn.hidden = !ME; hideBtn.textContent = d.hidden ? 'expand' : 'collapse'; hideBtn.dataset.hidden = d.hidden ? '1' : '';
     hideBtn.title = d.hidden ? 'expand this thread in the channel again' : 'collapse this thread to one line in the channel';
     $('#tboard').href = P() + '/t/' + d.thread_id;
-    document.title = 'thread #' + d.thread_id + ' · ' + (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + INIT.name;
+    document.title = 'thread #' + d.thread_id + ' · ' + (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + tabName();
     S.tmsgs = d.messages;
     renderThreadList();
     app.classList.remove('thread-closed'); showCompose();
