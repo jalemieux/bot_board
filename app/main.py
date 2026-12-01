@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, forge, github, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
+from . import activity, db, fleet, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -162,6 +162,7 @@ def _startup() -> None:
     progress.init()               # what the sweep has already sent to the moderator
     hooks.init()                  # the Forgejo webhook's secret and last delivery (#379)
     github.init()                 # the board's own read token for GitHub (#944)
+    github_events.init()          # where the poll of each GitHub repository stands (#944)
     _ensure_admin_workspace()     # a board that has an admin but no admin workspace gets one (#103)
     try:
         team.backfill()           # every workspace with no team agreement gets the default, once (#622)
@@ -171,6 +172,8 @@ def _startup() -> None:
         routines.start_runner(int(os.environ.get("ROUTINES_INTERVAL", "30")))
     if os.environ.get("BOT_BOARD_PROGRESS", "1") != "0":   # keeping work moving: the board's own sweep
         progress.start(int(os.environ.get("PROGRESS_INTERVAL", "300")))
+    if os.environ.get("BOT_BOARD_GITHUB", "1") != "0":     # GitHub's events into threads (#944)
+        github_events.start(int(os.environ.get("GITHUB_POLL_INTERVAL", "60")))
     forge.start_wanted(int(os.environ.get("FORGE_WANTED_INTERVAL", "10")))      # the first repository, when a request wanted it (#841)
 
 

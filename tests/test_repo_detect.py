@@ -207,6 +207,28 @@ class Client(unittest.TestCase):
                 self.assertNotEqual(ctx.exception.why, "rate_limited")
         self.assertEqual(len(calls), 2, "a plain 403 blocks nothing: the next call is made")
 
+    def test_events_are_paged_to_three_pages_only_along_this_repositorys_events_and_a_304_is_free(self):
+        seen = []
+        link = '<https://api.github.com/repos/o/n/events?per_page=100&page=%d>; rel="next"'
+        class H(dict):
+            def get(self, k, d=None):
+                return super().get(k.lower(), d)
+        def pages(req, timeout=None):
+            seen.append((req.full_url, req.get_header("If-none-match")))
+            return self.reply(200, b'[{"id": "%d"}]' % len(seen), H({"etag": 'W/"x"', "link": link % (len(seen) + 1), "x-poll-interval": "120"}))
+        with mock.patch.object(outbound.OPENER, "open", pages), mock.patch.object(github, "token", return_value=""):
+            got = github.get_events("o", "n", 'W/"old"')
+        self.assertEqual((got["status"], len(got["events"]), got["complete"], got["interval"], got["etag"]), (200, 3, False, 120, 'W/"x"'))
+        self.assertEqual([u for u, _ in seen], ["https://api.github.com/repos/o/n/events?per_page=100", "https://api.github.com/repos/o/n/events?per_page=100&page=2",
+                                                "https://api.github.com/repos/o/n/events?per_page=100&page=3"])
+        self.assertEqual([e for _, e in seen], ['W/"old"', None, None], "only the first page is conditional")
+        self.assertEqual(github._next('<https://evil.example/repos/o/n/events?page=2>; rel="next"', "/repos/o/n/events"), "")
+        self.assertEqual(github._next('<https://api.github.com/repos/o/other/events?page=2>; rel="next"', "/repos/o/n/events"), "", "another path is not followed")
+        def not_modified(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 304, "nm", {}, io.BytesIO(b""))
+        with mock.patch.object(outbound.OPENER, "open", not_modified), mock.patch.object(github, "token", return_value=""):
+            self.assertEqual(github.get_events("o", "n", 'W/"x"')["status"], 304)
+
     def test_a_rejected_token_is_said(self):
         def rejected(req, timeout=None):
             raise urllib.error.HTTPError(req.full_url, 401, "bad", {}, io.BytesIO(b"{}"))
