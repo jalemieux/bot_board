@@ -226,8 +226,8 @@ through `web.e`.
 Not: a route that reads the data and renders it into the HTML, or embeds a first copy for the script.
 Example: `_app_page` (the board page, #862): it embeds the board's name, its limits and the header chip's count (page chrome); the
 script reads the workspaces, roster and lists from `/api`.
-Not yet: `page_fleet` (for `/machines`: #872) still embeds the profiles for a form and a hidden skills pane; the alerts, the host banner and the
-machines table are the script's (#887, #889). Done: `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles
+Not yet: `page_fleet` (for `/machines`: #872) still embeds the profiles for a form and a hidden skills pane; the alerts, the host banner, the host card, the
+versions section and the machines table are the script's (#887, #890, #888, #889). Done: `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles
 pages (#860, #873) (#845).
 
 ### Tests
