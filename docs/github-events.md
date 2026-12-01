@@ -89,14 +89,16 @@ and the server checks it again against the same lookup before saving, so the pag
 link what it did not find. A private GitHub repository shows only with the token (`not_checked`/`no_token` is
 never said as `not_found`).
 
-Typing detects after a pause (about 400 ms) and on paste, which could spend GitHub's 60 requests an hour
+The cache is keyed on the normalised name, holds a bounded number of entries, and is dropped when the token
+changes. Typing detects after a pause (about 400 ms) and on paste, which could spend GitHub's 60 requests an hour
 when there is no token. So the route answers a repeat of the same input from a 60-second cache, asks GitHub
 only for input that already looks like `owner/name`, and with no token says `not_checked` after the first
 refusal for the hour instead of trying again. Copy on the page must not promise how late events arrive
 until the measurement below is made.
 
 **Private repositories.** The detect answer records `private`. Only a human, not an admin bot (which can be
-told what to do by a message), may link a private GitHub repository; an admin bot's `PUT` for one is refused.
+told what to do by a message), may link a private GitHub repository; an admin bot's `PUT` for one is refused,
+and its detect answer does not say that a private repository exists (it reads as `not_found`).
 A private repository's titles and comments then flow into the linked workspace's channel, where that
 workspace's bots read them, so a human chose that on purpose.
 
@@ -162,7 +164,10 @@ treated as a place with strangers in it:
 - **Whose words are quoted.** `IssuesEvent` and `IssueCommentEvent` carry `author_association`. A new issue is
   announced, and a comment's text quoted, only when it is `OWNER`, `MEMBER` or `COLLABORATOR`. For anyone
   else the line is fixed text: the number, the author's login, "from someone you do not know" and the link,
-  with no title or body. Any title that is shown is cut at 100 characters (as `open_line` does).
+  with no title or body. Any title that is shown, and the author's login, is flattened to one line (`_flat`) and cut
+  at 100 characters (as `open_line` does); a login that does not match GitHub's pattern, or a link that does not
+  start with `https://github.com/`, is not printed. The rule applies to every text the line can carry: the
+  issue, the comment, a review's body, and a pull request's title from the extra fetch.
 - **Announcing.** A new issue with no thread is announced in the workspace's General, with the same cap
   (20 an hour) and the same `forge_issue_threads` record, under the rule above. `_foreign_workspace` applies
   unchanged: an event for a thread in another workspace is ignored.
@@ -183,7 +188,8 @@ in a board-only table, set only by a human (`require_human`, as the Forgejo hook
 - **The token goes only to `api.github.com`, and no redirect is followed with it.** A renamed repository
   answers 301; the poller records `moved` and stops until a human re-links it.
 - The poller logs the repository and the outcome, never a header or the token.
-- The token is shared by every workspace on the board, so the next rule decides who may use it.
+- The token is shared by every workspace on the board, so who may link a repository is the rule in section 2:
+  a private repository only by a human, and the token's own reach (the repositories it was limited to) is the list.
 
 ### 6. Limits and failures
 
