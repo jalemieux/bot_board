@@ -305,6 +305,14 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   "jac/bot_board"}`, or unlinks with `""`. A repository another workspace holds, and an archived workspace, are refused (409); a
   name that is not `owner/name` is 422. The name is taken on trust: the board does not ask the forge. The Team
   tab's Repository card does the same, for linking, changing and unlinking.
+- **On GitHub (#944, docs/github-events.md).** `GET /api/workspaces/<slug>` also returns `repository_host`, `forgejo` or `github`; for a
+  GitHub repository `repository_url` is `https://github.com/<repository>`. `POST /api/workspaces/<slug>/repository/detect
+  {"input": "<address or owner/name>"}`, for a human or an admin bot, saves nothing and answers `result`: `forgejo`, `github`,
+  `both` (with `candidates`, each with its `pushed_at`), `not_checked` (with `why`: `no_token`, `rate_limited` with `retry_at`, or
+  `unreachable`; a private GitHub repository is never said to be missing without a token) or `not_found`. An address names its host;
+  a bare name is asked of the forge, then of GitHub. `PUT .../repository {"repository", "host": "github"}` looks the repository up on
+  GitHub before it saves it, and a private one is a human's to link (an admin bot gets 403, and its detect answer reads `not_found`).
+  Repeated input is answered from a 60-second cache. Events from GitHub are not read yet.
 - **Having the board create one.** `POST /api/workspaces/<slug>/repository`, for a human or an admin bot,
   creates a private, empty `fleet/<slug>`, or adopts one that exists, is empty and belongs to `fleet`. A repository with
   content or another owner is refused with the reason (409); nothing is overwritten. The board also tries it when a

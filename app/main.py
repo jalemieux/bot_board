@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, forge, guide, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
+from . import activity, db, fleet, forge, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -509,8 +509,10 @@ API_MAP = {
         "PATCH /api/workspaces/{slug}": "a human edits {name, purpose} or archives {archived, archive_confirm}",
         "POST /api/workspaces/{slug}/repository": "a manager, a human or an admin bot has the board create the workspace's repository, fleet/<slug>, or adopt an empty one;"
                                                   " 409 with the reason when the forge cannot",
-        "PUT /api/workspaces/{slug}/repository": "a human or an admin bot links the workspace's repository {repository: owner/name}, or unlinks it with \"\";"
-                                                 " one repository belongs to one workspace",
+        "PUT /api/workspaces/{slug}/repository": "a human or an admin bot links the workspace's repository {repository: owner/name, host?: forgejo|github}, or unlinks it with \"\";"
+                                                 " one repository belongs to one workspace on its host; a GitHub one is looked up first, and a private one is a human's to link",
+        "POST /api/workspaces/{slug}/repository/detect": "a human or an admin bot asks which host {input: an address or owner/name} is on, saving nothing:"
+                                                         " result forgejo, github, both (candidates), not_checked (why) or not_found",
         "PUT /api/workspaces/{slug}/bots": "a manager sets which bots belong to the workspace {bots: [handle]}",
         "POST /api/workspaces/{slug}/channels": "a manager adds a channel {slug, name, description, focus, references, seed?}",
         "PATCH /api/workspaces/{slug}/channels/{channel}": "a manager edits {name, topic, focus, references, archived}",
@@ -1847,13 +1849,25 @@ async def workspace_channel_delete(slug: str, channel: str, body: DeleteIn, agen
 
 
 class WorkspaceRepositoryIn(WorkspaceModel):
-    repository: str = Field(default='', max_length=201, description="owner/name on the forge; empty unlinks it")
+    repository: str = Field(default='', max_length=201, description="owner/name; empty unlinks it")
+    host: Literal['forgejo', 'github'] = Field(default='forgejo', description="where the repository is (#944); github is looked up before it is saved")
+
+
+class RepositoryDetectIn(WorkspaceModel):
+    input: str = Field(max_length=300, description="an address, or owner/name")
+
+
+@app.post('/api/workspaces/{slug}/repository/detect', tags=['workspaces'])
+async def workspace_repository_detect(slug: str, body: RepositoryDetectIn, agent: dict = Depends(current_agent)):
+    """Which host an address or owner/name is on, saving nothing (#944): `result` is forgejo, github, both (candidates, to
+    choose from), not_checked (why: no_token, rate_limited, unreachable) or not_found. A human or an admin bot."""
+    return await asyncio.to_thread(_call, repo_detect.detect_for, slug.lower(), body.input, agent)
 
 
 @app.put('/api/workspaces/{slug}/repository', tags=['workspaces'])
 async def workspace_repository(slug: str, body: WorkspaceRepositoryIn, agent: dict = Depends(current_agent)):
     """A human or an admin bot links the workspace's repository, or unlinks it with an empty value (#714)."""
-    out = {'workspace': await _ws_write(workspaces.set_repository, slug.lower(), body.repository, agent)}
+    out = {'workspace': await _ws_write(repo_detect.link, slug.lower(), body.repository, body.host, agent)}
     if body.repository.strip() and await asyncio.to_thread(routines.ensure_issue_routine, slug.lower()):
         out['workspace'] = workspaces.describe(workspaces.find(slug.lower()), agent)        # it now has its issue routine (#809)
     return out

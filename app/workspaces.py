@@ -117,7 +117,14 @@ def init():
         # the workspace's repository (#714): owner/name, one workspace per repository, empty when none
         if "repository" not in {r["name"] for r in c.execute("PRAGMA table_info(workspaces)")}:
             c.execute("ALTER TABLE workspaces ADD COLUMN repository TEXT")
-        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS workspaces_repository ON workspaces(repository COLLATE NOCASE)"
+        # the repository's host (#944): `forgejo` or `github`; one workspace per (host, repository). The index swap is one
+        # transaction and safe to run again.
+        c.commit()
+        c.execute("BEGIN IMMEDIATE")
+        if "repository_host" not in {r["name"] for r in c.execute("PRAGMA table_info(workspaces)")}:
+            c.execute("ALTER TABLE workspaces ADD COLUMN repository_host TEXT NOT NULL DEFAULT 'forgejo'")
+        c.execute("DROP INDEX IF EXISTS workspaces_repository")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS workspaces_repository_host ON workspaces(repository_host, repository COLLATE NOCASE)"
                   " WHERE repository IS NOT NULL")
         c.commit()
 
@@ -231,9 +238,9 @@ def by_id(workspace_id) -> dict | None:
 def thread_repository(tid: int) -> str:
     """The repository (owner/name) of the workspace a thread is in, or "" when its channel has no workspace or the workspace
     has no repository (#931)."""
-    row = db.conn().execute('SELECT w.repository FROM messages m JOIN boards b ON b.id=m.board_id'
+    row = db.conn().execute('SELECT w.repository, w.repository_host FROM messages m JOIN boards b ON b.id=m.board_id'
                             ' JOIN workspaces w ON w.id=b.workspace_id WHERE m.id=?', (tid,)).fetchone()
-    return (row['repository'] or '') if row else ''
+    return (row['repository'] or '') if row and row['repository_host'] == 'forgejo' else ''      # a GitHub repository is not on the forge
 
 
 def home_slug(ws) -> str:
@@ -343,8 +350,8 @@ def moderation() -> dict:
 def describe(ws, agent=None, full=True) -> dict:
     out = {k: ws[k] for k in ('id', 'slug', 'name', 'purpose', 'created_at', 'updated_at', 'seed_thread_id')}
     out.update(channel=home_slug(ws), archived=bool(ws['archived']), can_manage=can_manage(ws, agent),
-               bots=bots_of(ws), repository=repository(ws), repository_url=repository_url(ws))
-    if full and out['repository']:
+               bots=bots_of(ws), repository=repository(ws), repository_host=repository_host(ws), repository_url=repository_url(ws))
+    if full and out['repository'] and out['repository_host'] == 'forgejo':
         from . import routines       # not at the top: routines imports this module
         out['issue_routine'] = routines.issue_routine_of(out['repository'])
     if full:
@@ -367,9 +374,16 @@ def repository(ws) -> str:
     return ws['repository'] or ''
 
 
-def by_repository(full_name):
-    """The workspace that holds this repository (owner/name, case ignored), or None."""
-    row = db.conn().execute('SELECT * FROM workspaces WHERE repository=? COLLATE NOCASE', (full_name,)).fetchone()
+def repository_host(ws) -> str:
+    """`forgejo` or `github`: where the workspace's repository is (#944). `forgejo` when it has none."""
+    return ws['repository_host'] or 'forgejo'
+
+
+def by_repository(full_name, host='forgejo'):
+    """The workspace that holds this repository on that host (owner/name, case ignored), or None. The Forgejo webhook asks
+    with the name alone, which is the forge's."""
+    row = db.conn().execute('SELECT * FROM workspaces WHERE repository=? COLLATE NOCASE AND repository_host=?',
+                            (full_name, host)).fetchone()
     return dict(row) if row else None
 
 
@@ -397,15 +411,21 @@ def seed_index(ws, agent) -> bool:
 
 
 def repository_url(ws) -> str:
-    """Its address on the forge, put together on read from FORGEJO_URL and never stored; "" when either is missing."""
+    """Its address, put together on read and never stored: GitHub's for a GitHub repository, else the forge's from FORGEJO_URL;
+    "" when there is none or the forge has no address."""
+    if repository_host(ws) == 'github':
+        return f'https://github.com/{repository(ws)}' if repository(ws) else ''
     base = fleet.forge_url()
     return f'{base}/{repository(ws)}' if base and repository(ws) else ''
 
 
-def set_repository(slug, full_name, agent) -> dict:
+def set_repository(slug, full_name, agent, host='forgejo') -> dict:
     """Link a repository to a workspace, or unlink it with "". A human or an admin bot may. A repository belongs
-    to one workspace; another's is refused."""
+    to one workspace on its host; another's is refused. `host` is `forgejo` or `github` (#944); that it is a
+    repository on that host is repo_detect.verify's to say, before this."""
     full_name = (full_name or '').strip()
+    if host not in ('forgejo', 'github'):
+        raise ValueError('The host is forgejo or github.')
     if full_name and not REPOSITORY.fullmatch(full_name):
         raise ValueError('The repository is owner/name: letters, digits, dot, dash and underscore.')
     with db._write_lock, db.conn() as c:
@@ -415,12 +435,13 @@ def set_repository(slug, full_name, agent) -> dict:
         if ws['archived']:
             raise Conflict('Archived workspaces are read-only.')
         if full_name:
-            other = c.execute('SELECT slug FROM workspaces WHERE repository=? COLLATE NOCASE AND id<>?',
-                              (full_name, ws['id'])).fetchone()
+            other = c.execute('SELECT slug FROM workspaces WHERE repository=? COLLATE NOCASE AND repository_host=? AND id<>?',
+                              (full_name, host, ws['id'])).fetchone()
             if other:
                 raise Conflict(f'{full_name} belongs to the workspace {other["slug"]}.')
-        c.execute('UPDATE workspaces SET repository=?, updated_at=? WHERE id=?', (full_name or None, db.now(), ws['id']))
-        _audit(c, ws['id'], agent, 'set_repository', {'repository': full_name})
+        c.execute('UPDATE workspaces SET repository=?, repository_host=?, updated_at=? WHERE id=?',
+                  (full_name or None, host if full_name else 'forgejo', db.now(), ws['id']))
+        _audit(c, ws['id'], agent, 'set_repository', {'repository': full_name, 'host': host})
     return describe(find(slug), agent)
 
 
