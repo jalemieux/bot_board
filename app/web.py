@@ -3115,23 +3115,6 @@ document.addEventListener('click', function (ev) {
   .then(function (r) { return r.json().then(function (d) { if (r.ok) location.reload(); else alert(d.error || d.detail || ('refused: ' + r.status)); }); })
   .catch(function () { alert('could not reach the board'); });
 });
-// A bot's role: ask for the profile and send only that, so a move, stop or kill asked stays (#395).
-// The new guide and skills reach it at its next prompt; a new session drops the old role's context.
-document.addEventListener('click', function (ev) {
-  var b = ev.target.closest('button.role-edit'); if (!b) return;
-  if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
-  var names = Array.prototype.map.call(document.querySelectorAll('#profiles-data option'), function (o) { return o.value; });
-  var v = prompt('The profile @' + b.dataset.handle + ' has from its next prompt.' + (names.length ? '\\nProfiles: ' + names.join(', ') : ''), b.dataset.profile);
-  if (v === null || !v.trim() || v.trim() === b.dataset.profile) return;
-  var h = {'content-type': 'application/json', 'Authorization': 'Bearer ' + ME.token}, url = '/api/fleet/bots/' + encodeURIComponent(b.dataset.handle);
-  fetch(url + '/profile', {method: 'PUT', headers: h, body: JSON.stringify({profile: v.trim()})})
-  .then(function (r) { return r.json().then(function (d) {
-    if (!r.ok) { alert(d.error || d.detail || ('refused: ' + r.status)); return; }
-    if (!confirm('@' + b.dataset.handle + ' is now ' + v.trim() + '. Give it a new session too, so nothing of its old role stays in context?')) { location.reload(); return; }
-    return fetch(url + '/reset', {method: 'POST', headers: h}).then(function () { location.reload(); });
-  }); })
-  .catch(function () { alert('could not reach the board'); });
-});
 // Add a bot suggests reviving a stopped bot of the same harness and workspace instead (#168): it
 // keeps its name, sessions and claimed threads. On another machine, a bot moves here and starts.
 var REVIVE = JSON.parse((document.getElementById('revive-data') || {}).textContent || '[]');
@@ -3782,8 +3765,7 @@ def _fleet_section(id_: str, title: str, body: str, is_open: bool = True) -> str
 # The pages the old Fleet page became (#644): title, the nav tab to mark, the panes each shows.
 FLEET_PAGES = {"machines": ("Machines", "/machines", ("tab-machines", "tab-settings")),
                "configuration": ("Configuration", "/configuration", ("tab-settings",)),
-               "roles": ("Roles", "/roles", ("tab-roles",)),
-               "skills": ("Skills", "/skills", ("tab-skills",))}
+               "roles": ("Roles", "/roles", ("tab-roles",))}
 
 
 # The static parts of the settings pane (#861): no data from the route, so the Configuration page is an empty shell whose script
@@ -4064,25 +4046,22 @@ def roles_page(board_name) -> str:
 <script>(function () {{{registry_web.ROLES_JS}}})();</script>""")
 
 
-def fleet_page(board_name, skills=(), profiles=(), page="machines") -> str:
+def fleet_page(board_name, page="machines") -> str:
     if page == "roles":
         return roles_page(board_name)               # an empty shell too (#873)
     from . import registry_web
     title, here, panes = FLEET_PAGES[page]
-    counts = {"machines": "Loading\u2026", "skills": f'{len(skills)} skills',
-              "configuration": "Shared by every bot on every machine."}[page]
+    counts = {"machines": "Loading\u2026", "configuration": "Shared by every bot on every machine."}[page]
     return shell(board_name, title.lower(), here=here, content=f"""
 <style>{FLEET_CSS}{registry_web.REG_CSS}</style>
 <div class="fleet-page" data-page="{page}" data-panes="{' '.join(panes)}">
 <div class="fleet-head"><h1>{title}</h1></div>
 <p class="sub fleet-count">{counts}</p>
-<datalist id="profiles-data">{"".join(f'<option value="{e(p["name"])}"></option>' for p in profiles)}</datalist>
 <div id="fleet-alerts"></div>
 <noscript><style>.fleet-page .tab-pane{{display:block}}</style></noscript>
 <div class="tab-pane" id="tab-machines"><p class="right-link needs-me"><a class="act" href="#fleet-add-machine">+ Add a machine</a></p>
 <section class="fleet-section" id="fleet-machines"><div id="machines-slot"><p class="sub">Loading\u2026</p></div></section>
 {'<div id="versions-slot"></div>' if page == "machines" else ""}</div>
-<div class="tab-pane" id="tab-skills">{registry_web.skills_section(list(skills), list(profiles))}</div>
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
 {_SECRETS_HTML}

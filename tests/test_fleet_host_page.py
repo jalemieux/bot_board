@@ -29,7 +29,7 @@ def mac(bots, on=True, **extra):
 
 class HostBotsPage(unittest.TestCase):
     def render(self):
-        return web.fleet_page("board", profiles=[{"name": "Mac runner", "role": "x"}])
+        return web.fleet_page("board")
 
     def test_the_server_draws_no_host_card_and_the_script_that_draws_it_is_in_the_page(self):
         # #890: the card is a row the page's script puts under its machine, from /api/fleet (tests/test_host_card_script.py runs it)
