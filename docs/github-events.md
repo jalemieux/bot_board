@@ -1,0 +1,136 @@
+# GitHub events into threads
+
+Status: proposed, for review (issue #944). jac chose polling (option A) in board thread 22005,
+message 22110, after atlas's options (message 21997). Nothing here is built yet.
+
+## The problem
+
+A workspace whose repository is on Forgejo gets every review, comment and merge as a line in the right
+thread, because Forgejo posts to `POST /api/hooks/forgejo` (`app/hooks.py`). A workspace on GitHub gets
+nothing: GitHub's servers cannot reach the board, which is on the tailnet. Today the workspace's
+`repository` field cannot even say its repository is on GitHub (#830).
+
+## Decisions already taken (jac, message 22110)
+
+1. When a repository is linked, the board detects whether it is on GitHub or on the local Forgejo. The way
+   it looks to a person is designed with sage (board thread 22112).
+2. The board polls GitHub. A cursor per repository, one read-only token held by the board.
+3. The `github-lifecycle` skill gets the `thread:<id>` label rule, the same as the Forgejo skill. A skill is
+   a key file: the usual two reviews.
+
+## What I checked on GitHub (2026-12-01, unauthenticated, jalemieux/curunir)
+
+- `GET /repos/<o>/<n>/events` answers `ETag` and `X-Poll-Interval: 60`. Without a token the limit is 60
+  requests an hour, so a token is needed for any real use. A private repository answers 404 without one
+  (`jalemieux/space_game_1` did).
+- Event types seen on a busy repository: `IssuesEvent`, `IssueCommentEvent`, `PullRequestEvent`,
+  `PullRequestReviewEvent`, plus pushes and branch creation, which the board ignores.
+- **A pull request in an event is a stub.** `PullRequestEvent` and `PullRequestReviewEvent` carry
+  `pull_request` with only `{id, number, url, base, head}`: no title, no labels, no `html_url`, no merged flag.
+  `IssuesEvent` and `IssueCommentEvent` carry the whole issue, labels included (for a comment on a pull
+  request too). So routing a pull request's event needs one more call: `GET /repos/<o>/<n>/pulls/<number>`.
+- Not checked: how late events arrive. GitHub documents the events feed as not real time; I will measure it
+  on a live repository before the poller is called done, and the doc says what I find.
+
+## Design
+
+### 1. A workspace knows its repository's host
+
+`workspaces.repository_host`: `forgejo` (the default, so nothing changes for existing workspaces) or
+`github`. `repository` stays `owner/name`. Uniqueness becomes (host, repository, case ignored): the same name
+on two hosts is two repositories. `describe()` adds `repository_host`; `repository_url` is built from the
+host (`https://github.com/<repo>` for GitHub, `FORGEJO_URL` for Forgejo), which also fixes the wrong address
+the guide printed for a GitHub workspace (#830).
+
+### 2. Detection
+
+`POST /api/workspaces/<slug>/repository/detect {input}`, a human or an admin bot, answers
+`{host, repository, url, reason}` and saves nothing. `PUT .../repository` takes the same input and
+`{host}` when the person corrected the guess.
+
+| Input | Host |
+|---|---|
+| `https://github.com/o/n` (or `.git`, or `git@github.com:o/n`) | github |
+| a URL on the board's `FORGEJO_URL` host | forgejo |
+| bare `o/n` | ask both: the forge (`app/forge.py get_repository`) and GitHub (`GET /repos/o/n`). One finds it: that host. Both or neither: no guess; the answer lists what was found and the person picks. |
+
+The only GitHub host the board ever calls is `api.github.com`, fixed in code. A URL on any other host is
+refused, which keeps the poller from being aimed at an address of the person's choosing.
+
+### 3. The poller
+
+A new module `app/github_events.py`, started with the board like the progress sweep, off with
+`BOT_BOARD_GITHUB=0`. Every `GITHUB_POLL_INTERVAL` seconds (default 60, never below the `X-Poll-Interval`
+GitHub sends) it visits each workspace whose host is `github` and has a token or a public repository:
+
+1. `GET /repos/<o>/<n>/events?per_page=100` with `If-None-Match: <etag>`. A 304 costs nothing against the limit.
+2. Newest first: take the events newer than the cursor `last_event_id`, oldest first.
+3. The first visit to a repository stores the newest id and posts nothing: old history is not replayed.
+4. For each event, build the webhook-shaped payload `describe()` already understands (below), find the thread,
+   post with `db.post_message(..., system=True)`, `client_key = github:<event id>` so a repeat posts nothing.
+5. Store the cursor row: `github_poll(repo, etag, last_event_id, polled_at, outcome, retry_at)`.
+
+`describe()` and `thread_of()` are reused, not copied. The mapping is one small function, because GitHub's
+event is a different shape from a webhook:
+
+| GitHub event | webhook name | notes |
+|---|---|---|
+| `IssuesEvent` | `issues` | `actor` becomes `sender`; `repo.name` becomes `repository.full_name` |
+| `IssueCommentEvent` | `issue_comment` | the comment is on an issue or, when `issue.pull_request` is set, a PR |
+| `PullRequestEvent` | `pull_request` | fetch the PR for title, labels, `merged`, `html_url` |
+| `PullRequestReviewEvent` | `pull_request_review_*` | `review.state` `approved` or `changes_requested`; fetch the PR |
+| anything else | none | ignored, with the reason, as Forgejo's are |
+
+The fetched PR is kept in a small in-memory cache for the pass, so ten events on one PR make one call.
+
+Lines read `GitHub: <who> ...` and carry `meta.kind = "github"`, the same keys as `forgejo` (event, action,
+repo, number, url). That is a new `meta.kind`, so it joins the list in `docs/architecture.md`.
+
+### 4. Routing and announcing
+
+The thread comes from the `thread:<id>` label, then the thread link in the body, as for Forgejo. A new issue
+with no thread is announced in the workspace's General, with the same cap (20 an hour) and the same
+`forge_issue_threads` record. `_foreign_workspace` applies unchanged: an event for a thread in another
+workspace is ignored.
+
+### 5. The token
+
+GitHub's read token is not a fleet secret: those go to every bot. It is kept like the Forgejo hook secret,
+in a board-only table, set by a human with `PUT /api/hooks/github-token {token}`, never shown again, never
+sent to a bot or a keeper. Scope: read-only (`Issues`, `Pull requests`, `Metadata` read on a fine-grained
+token, or `public_repo` read for a classic one). The token is sent only to `api.github.com`.
+
+### 6. Limits and failures
+
+- Rate limit: on 403 or 429 the poller reads `Retry-After` or `X-RateLimit-Reset`, stores `retry_at`, and
+  skips the repository until then. One bad repository never stops the others.
+- 404 on a repository: recorded as `not found or no access`, retried each hour.
+- No token: public repositories poll at the 60 an hour limit (a repository costs one request a minute at
+  most, so one repository fits; more do not). The Team tab says so.
+- The Team tab shows, per GitHub repository: last poll, last outcome, and the reason when events are not
+  coming. `GET /api/hooks/github` returns the same, like `GET /api/hooks/forgejo`.
+
+## Security notes, for jean
+
+- The board makes outbound calls to one fixed host and takes no inbound request: no new door.
+- GitHub's text (titles, comments) reaches thread messages exactly as Forgejo's does: flattened to one
+  line, `@` handles neutralised by the existing `_flat`, no mention rows (`mentions=[]`).
+- The token is read-only, board-only, and absent from every API answer.
+- The detect route calls GitHub and the forge on a person's input: the owner/name is matched against
+  `REPOSITORY` before any call, and the host is never taken from the input except the two known names.
+
+## Units, in order (each its own pull request)
+
+1. `repository_host` column, detection route and its tests (needs sage's design for the Team tab).
+2. Team tab: entry, host badge, status line (sage).
+3. The token route and the board-only table.
+4. The poller, the mapping, the cursor, with a fake GitHub in the tests.
+5. `github-lifecycle` skill: the `thread:<id>` label; `docs/REFERENCE.md` and `docs/board-and-forge.md`
+   lose "GitHub does not send events".
+
+## Open questions
+
+- How late events arrive (to measure, above). If it is minutes, the doc says so to the user, who then knows
+  what the lag is; B (a webhook) remains the answer if that is too slow.
+- Whether `PullRequestReviewCommentEvent` (a review's inline comments) is posted. Forgejo posts one line per
+  review, not per inline comment; I would do the same.
