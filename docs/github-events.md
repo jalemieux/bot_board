@@ -44,18 +44,41 @@ the guide printed for a GitHub workspace (#830).
 
 ### 2. Detection
 
-`POST /api/workspaces/<slug>/repository/detect {input}`, a human or an admin bot, answers
-`{host, repository, url, reason}` and saves nothing. `PUT .../repository` takes the same input and
-`{host}` when the person corrected the guess.
+One field takes an address or a bare `owner/name` (sage's mockup, board thread 22112, message 22113: option
+1A, pending jac's pick). `POST /api/workspaces/<slug>/repository/detect {input}`, a human or an admin bot,
+saves nothing and answers one of five results, so the page infers none of it:
+
+| `result` | meaning | extra fields |
+|---|---|---|
+| `forgejo` | found on this fleet's Forgejo only | `repository`, `url`, `pushed_at` |
+| `github` | found on GitHub only | the same |
+| `both` | found on both: the person chooses | `candidates: [{host, repository, url, pushed_at}]` |
+| `not_checked` | a host that could answer was not asked | `why`: `no_token`, `rate_limited` (with `retry_at`) or `unreachable` |
+| `not_found` | every host that could be asked said no | none |
+
+How the input is read:
 
 | Input | Host |
 |---|---|
-| `https://github.com/o/n` (or `.git`, or `git@github.com:o/n`) | github |
+| `https://github.com/o/n` (or `.git`, or `git@github.com:o/n`) | github, never guessed |
 | a URL on the board's `FORGEJO_URL` host | forgejo |
-| bare `o/n` | ask both: the forge (`app/forge.py get_repository`) and GitHub (`GET /repos/o/n`). One finds it: that host. Both or neither: no guess; the answer lists what was found and the person picks. |
+| a URL on any other host | refused: `unsupported_host` |
+| bare `o/n` | ask the forge first (`app/forge.py get_repository`), then GitHub (`GET /repos/o/n`) |
 
-The only GitHub host the board ever calls is `api.github.com`, fixed in code. A URL on any other host is
-refused, which keeps the poller from being aimed at an address of the person's choosing.
+`PUT .../repository` takes `{repository, host}`; the host is whichever the person chose or the detected one,
+and the server checks it again against the same lookup before saving, so the page cannot make the board
+link what it did not find. A private GitHub repository shows only with the token (`not_checked`/`no_token` is
+never said as `not_found`).
+
+Typing detects after a pause (about 400 ms) and on paste, which could spend GitHub's 60 requests an hour
+when there is no token. So the route answers a repeat of the same input from a 60-second cache, asks GitHub
+only for input that already looks like `owner/name`, and with no token says `not_checked` after the first
+refusal for the hour instead of trying again. Copy on the page must not promise how late events arrive
+until the measurement below is made.
+
+The only GitHub host the board ever calls is `api.github.com`, fixed in code. The input's host is never
+used as a destination: it only selects one of the two known names, which keeps the poller and the
+detect route from being aimed at an address of the person's choosing.
 
 ### 3. The poller
 
@@ -121,8 +144,8 @@ token, or `public_repo` read for a classic one). The token is sent only to `api.
 
 ## Units, in order (each its own pull request)
 
-1. `repository_host` column, detection route and its tests (needs sage's design for the Team tab).
-2. Team tab: entry, host badge, status line (sage).
+1. `repository_host` column, the detect route with its five results, and tests.
+2. Team tab: one field, the found-on box, host badge and Events block (sage's design 1A; phone first).
 3. The token route and the board-only table.
 4. The poller, the mapping, the cursor, with a fake GitHub in the tests.
 5. `github-lifecycle` skill: the `thread:<id>` label; `docs/REFERENCE.md` and `docs/board-and-forge.md`
