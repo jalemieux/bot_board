@@ -15,25 +15,12 @@ Writes go through the API with the identity the board page keeps in this browser
 from __future__ import annotations
 
 from . import registry
-from .web import FLEET_CSS, ago, e, shell
+from .web import FLEET_CSS, e, shell
 
 STARS = "★"
 
 
 # ---------------------------------------------------------------- pieces
-
-
-def _revision(skill: dict) -> str:
-    return f'rev {skill["revision"]} · {e(ago(skill["updated_at"]))} · {e(skill["author"])}'
-
-
-def _used_by(skill: dict, bots_of: dict) -> str:
-    names = skill.get("used_by") or []
-    if not names:
-        return '<span class="dim">no profile uses it</span>'
-    n = sum(len(bots_of.get(p, [])) for p in names)
-    chips = " ".join(f'<a class="chip" href="/fleet/profiles/{e(p)}">{e(p)}</a>' for p in names)
-    return f'<div class="chips">{chips}</div><div class="by">{n} bot{"s" * (n != 1)}</div>'
 
 
 def _skill_chip(s: dict) -> str:
@@ -57,32 +44,6 @@ ADD_SKILL_PANEL = """<details id="addskill" class="addbot-cta">
 <p class="status-line" role="status" aria-live="polite"></p>
 </form>
 </details>"""
-
-
-def skills_section(skills: list, profiles: list) -> str:
-    bots_of = {p["name"]: p.get("bots") or [] for p in profiles}
-    def table(group, used_by=True):
-        rows = []
-        for s in group:
-            page = f'/fleet/skills/{e(s["name"])}'
-            acts = f'<a class="act" href="{page}">edit</a><a class="act" href="{page}#history">history</a>'
-            rows.append(f'<tr id="skill-{e(s["name"])}"><td class="who"><a href="{page}">{e(s["name"])}</a>'
-                        f'<div class="by desc">{e(s["description"])}</div></td>'
-                        f'<td data-label="revision" class="nw">{_revision(s)}</td>'
-                        + (f'<td data-label="used by">{_used_by(s, bots_of)}</td>' if used_by else "")
-                        + f'<td class="acts">{acts}</td></tr>')
-        return ('<table class="bots skills"><thead><tr><th>Skill</th><th>Revision</th>' + ("<th>Used by</th>" if used_by else "")
-                + '<th><span class="sr-only">Actions</span></th></tr></thead><tbody>' + "".join(rows) + '</tbody></table>')
-    base = [s for s in skills if s["base"]]
-    rest = [s for s in skills if not s["base"]]
-    tables = (table(skills) if skills else '<div class="empty">No skill yet. Add one above.</div>') if not base else (
-        f'<h3 class="skill-group" id="base-skills">Base skills · every bot · {len(base)}</h3>{table(base, used_by=False)}'
-        + (f'<h3 class="skill-group">Profile skills · {len(rest)}</h3>{table(rest)}' if rest else ""))
-    return (f'<section class="fleet-section reg" id="fleet-skills"><div class="sec-head"><h2>Skills · {len(skills)}</h2>'
-            f'{ADD_SKILL_PANEL}</div>'
-            '<p class="sub">Fleet-wide, and the board is their only home. A bot gets the skills of its profile when its '
-            'session starts, and a base skill whatever its profile; an edit reaches every bot on it at its next prompt, which tells it to read the skill again.</p>'
-            f'{tables}</section>')
 
 
 SKILLS_SHELL_JS = r"""

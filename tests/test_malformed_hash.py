@@ -40,7 +40,7 @@ globalThis.navigator = {};
 class MalformedHash(unittest.TestCase):
     def test_the_fleet_pages_script_still_shows_its_pane_on_a_bad_hash(self):
         for page in ("machines", "roles", "skills", "configuration"):
-            html = web.fleet_page("b", page=page)
+            html = web.skills_page("b") if page == "skills" else web.fleet_page("b", page=page)
             script = max(re.findall(r"<script[^>]*>(.*?)</script>", html, re.S), key=len)
             ids = json.dumps(sorted(set(re.findall(r'\bid="([^"]+)"', html))))
             for bad in BAD:

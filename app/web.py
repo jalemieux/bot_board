@@ -3782,8 +3782,7 @@ def _fleet_section(id_: str, title: str, body: str, is_open: bool = True) -> str
 # The pages the old Fleet page became (#644): title, the nav tab to mark, the panes each shows.
 FLEET_PAGES = {"machines": ("Machines", "/machines", ("tab-machines", "tab-settings")),
                "configuration": ("Configuration", "/configuration", ("tab-settings",)),
-               "roles": ("Roles", "/roles", ("tab-roles",)),
-               "skills": ("Skills", "/skills", ("tab-skills",))}
+               "roles": ("Roles", "/roles", ("tab-roles",))}
 
 
 # The static parts of the settings pane (#861): no data from the route, so the Configuration page is an empty shell whose script
@@ -4064,13 +4063,12 @@ def roles_page(board_name) -> str:
 <script>(function () {{{registry_web.ROLES_JS}}})();</script>""")
 
 
-def fleet_page(board_name, skills=(), profiles=(), page="machines") -> str:
+def fleet_page(board_name, profiles=(), page="machines") -> str:
     if page == "roles":
         return roles_page(board_name)               # an empty shell too (#873)
     from . import registry_web
     title, here, panes = FLEET_PAGES[page]
-    counts = {"machines": "Loading\u2026", "skills": f'{len(skills)} skills',
-              "configuration": "Shared by every bot on every machine."}[page]
+    counts = {"machines": "Loading\u2026", "configuration": "Shared by every bot on every machine."}[page]
     return shell(board_name, title.lower(), here=here, content=f"""
 <style>{FLEET_CSS}{registry_web.REG_CSS}</style>
 <div class="fleet-page" data-page="{page}" data-panes="{' '.join(panes)}">
@@ -4082,7 +4080,6 @@ def fleet_page(board_name, skills=(), profiles=(), page="machines") -> str:
 <div class="tab-pane" id="tab-machines"><p class="right-link needs-me"><a class="act" href="#fleet-add-machine">+ Add a machine</a></p>
 <section class="fleet-section" id="fleet-machines"><div id="machines-slot"><p class="sub">Loading\u2026</p></div></section>
 {'<div id="versions-slot"></div>' if page == "machines" else ""}</div>
-<div class="tab-pane" id="tab-skills">{registry_web.skills_section(list(skills), list(profiles))}</div>
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
 {_SECRETS_HTML}

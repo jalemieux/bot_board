@@ -86,24 +86,17 @@ class RegistryPages(unittest.TestCase):
         page = self.client.get("/machines").text
         self.balanced(page)
         for first, then in (("tab-machines", "fleet-machines"),
-                            ("fleet-machines", "versions-slot"), ("versions-slot", "tab-skills"), ("tab-skills", "fleet-skills"),
-                            ("fleet-skills", "tab-settings"), ("tab-settings", "secrets")):
+                            ("fleet-machines", "versions-slot"), ("versions-slot", "tab-settings"), ("tab-settings", "secrets")):
             self.assertLess(page.index(f'id="{first}"'), page.index(f'id="{then}"'))
-        # skills: the seeded ones (github-lifecycle, forgejo-lifecycle, board-guide, board-review, board-care, voice-reply, publish-to-github) and ours,
-        # with kind, revision and who uses it
-        # counted from the shipped directory, so a new skill does not break this test
-        shipped = sum(1 for d in (ROOT / "docs" / "skills").iterdir() if (d / "SKILL.md").is_file())
-        self.assertIn(f"Skills · {shipped + 1}", page)
-        self.assertIn('href="/fleet/skills/github-lifecycle"', page)
-        self.assertIn('href="/fleet/skills/release-notes"', page)
-        self.assertIn("Notes &lt;for&gt; a tag.", page)
-        self.assertIn("no profile uses it", page)
-        self.assertIn('<a class="chip" href="/fleet/profiles/developer">developer</a>', page)
-        self.assertIn("+ Add a skill", page)
+        # skills: the list is /skills's, drawn by its script (tests/test_skills_shell.py); the Machines page holds no skills pane (#943)
+        for gone in ('id="tab-skills"', 'id="fleet-skills"', 'href="/fleet/skills/github-lifecycle"'):
+            self.assertNotIn(gone, page)
+        skills = self.client.get("/skills").text
+        self.assertIn("+ Add a skill", skills)
         # one form (board thread 8119): a GitHub link, or the skill written there
-        self.assertIn('id="skill-add"', page)
-        self.assertNotIn('name="source"', page)       # #328: no GitHub form; the skill is written here
-        self.assertIn('name="body"', page)
+        self.assertIn('id="skill-add"', skills)
+        self.assertNotIn('name="source"', skills)       # #328: no GitHub form; the skill is written here
+        self.assertIn('name="body"', skills)
         # roles: an empty shell (#873); its table is drawn by the page's script from /api/profiles
         self.assertNotIn('id="fleet-profiles"', page)
         shell = self.client.get("/roles").text
