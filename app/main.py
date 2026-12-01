@@ -2693,7 +2693,6 @@ def page_fleet_gone(_: dict | None = Depends(page_gate)) -> RedirectResponse:
 @app.get("/skills", response_class=HTMLResponse, include_in_schema=False)
 def page_fleet(request: Request, _: dict | None = Depends(page_gate)) -> str:
     """The board-wide pages (#644): one page each, drawn from the same data as the old Fleet page."""
-    from . import status
     page = request.url.path.strip("/")
     if page == "configuration":
         return web.configuration_page(BOARD_NAME)      # an empty shell: its script reads /api/fleet/secrets (#861)
@@ -2702,7 +2701,7 @@ def page_fleet(request: Request, _: dict | None = Depends(page_gate)) -> str:
     if page == "roles":
         return web.roles_page(BOARD_NAME)              # an empty shell: its script reads /api/profiles and /api/fleet (#873)
     hosts = fleet.hosts()
-    return web.fleet_page(BOARD_NAME, hosts, fleet.pools(), status=status.rollup(hosts),
+    return web.fleet_page(BOARD_NAME, hosts, fleet.pools(),
                           skills=registry.list_skills(), profiles=registry.list_profiles(),
                           page=page)
 

@@ -21,7 +21,6 @@ from urllib.parse import quote
 from . import db
 from . import fleet as fleet_mod
 from . import registry
-from . import versions as versions_mod
 
 MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9._-]{1,31})", re.IGNORECASE)
 TAGISH_RE = re.compile(r"(?<![\w/])#([a-z0-9][a-z0-9._-]{1,31})", re.IGNORECASE)
@@ -3366,7 +3365,7 @@ function sortTable(table, col, dir) {
     if (i === col) th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
   });
 }
-document.querySelectorAll('.fleet-page table').forEach(function (table) {
+function wireSort(table) {
   var key = table.parentElement.closest('[id]'); key = key && key.id;
   var kept = loadSorts()[key];
   if (kept) sortTable(table, kept[0], kept[1]);
@@ -3379,7 +3378,8 @@ document.querySelectorAll('.fleet-page table').forEach(function (table) {
       try { localStorage.setItem('bb.fleetSort', JSON.stringify(all)); } catch (err) {}
     });
   });
-});
+}
+document.querySelectorAll('.fleet-page table').forEach(wireSort);
 // Each section folds from its heading (#281), and stays folded in this browser. Needs you
 // folds only until something new is in it: an alert is never hidden.
 function loadFolded() { try { return JSON.parse(localStorage.getItem('bb.fleetFolded')) || {}; } catch (err) { return {}; } }
@@ -3409,6 +3409,47 @@ function initFolds() {      // run once for the sections in the page and again f
   });
 }
 initFolds();
+// The Versions section (#888): what runs across the fleet against what should (#239), drawn from /api/status
+// `versions` with DOM calls, so nothing the board says is read as HTML. It folds and sorts like the sections the route draws.
+function drawVersions(rows) {
+  var shown = rows.filter(function (r) { return ['board', 'keeper', 'routine'].indexOf(r.what) >= 0 || !r.current; });
+  var bots = {}, stale = {};
+  rows.forEach(function (r) {
+    if (r.what === 'launcher' || r.what === 'session') { bots[r.name] = 1; if (!r.current) stale[r.name] = 1; }
+  });
+  var nBots = Object.keys(bots).length, nStale = Object.keys(stale).length;
+  var behind = shown.filter(function (r) { return !r.current; }).length;
+  var ask = shown.filter(function (r) { return r.bell || (r.what === 'routine' && !r.current); }).length;
+  var title = ask ? 'Versions \u00b7 ' + ask + ' need' + (ask === 1 ? 's' : '') + ' you'
+    : behind ? 'Versions \u00b7 ' + behind + ' behind' : 'Versions \u00b7 current';
+  var sortCell = function (tag, attrs, v, kids) { attrs['data-sort'] = String(v == null ? '' : v).toLowerCase(); return sEl.apply(null, [tag, attrs].concat(kids)); };
+  var body = sEl('tbody', null);
+  shown.forEach(function (r) {
+    var who = r.href ? sEl('a', {href: r.href, text: r.name}) : r.name;
+    body.appendChild(sEl('tr', {'class': r.current ? '' : 'warn'},
+      sortCell('td', {}, r.what, [r.what]), sortCell('td', {'class': 'who'}, r.name, [who]),
+      sortCell('td', {'class': 'nw'}, r.running, [r.running]), sortCell('td', {'class': 'nw dim'}, r.wanted, [r.wanted]),
+      sEl('td', null, r.note ? r.note : 'current')));
+  });
+  var head = sEl('tr', null);
+  ['What', 'Name', 'Running', 'Wanted'].forEach(function (l) { head.appendChild(sEl('th', null, sEl('button', {type: 'button', 'class': 'sort', text: l}))); });
+  head.appendChild(sEl('th', {text: 'Note'}));
+  var d = sEl('details', {'class': 'fleet-section', id: 'fleet-versions'}, sEl('summary', null, sEl('h2', {text: title})));
+  d.open = ask > 0;
+  if (nBots) d.appendChild(sEl('p', {'class': 'sub', text: (nBots - nStale) + ' of ' + nBots + ' running bot(s) on the current launcher and session.'}));
+  var table = sEl('table', {'class': 'bots versions'}, sEl('thead', null, head), body);
+  d.appendChild(table);
+  var slot = document.getElementById('versions-slot');
+  slot.textContent = '';
+  slot.appendChild(d);
+  wireSort(table); initFolds();
+}
+if (document.getElementById('versions-slot')) {
+  fetch('/api/status', {headers: ME ? {'Authorization': 'Bearer ' + ME.token} : {}})
+    .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then(function (d) { drawVersions(d.versions || []); })
+    .catch(function () { document.getElementById('versions-slot').textContent = 'Versions could not be read from the board.'; });
+}
 // The alerts and the host banner come from /api/fleet (#887), not from the route.
 (function () {
   var root = document.getElementById('fleet-alerts'); if (!root) return;
@@ -3754,31 +3795,6 @@ body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .add
 """
 
 
-def _versions_section(rows: list) -> str:
-    """What runs against what should (#239): the board, each keeper and routine, and the bots
-    whose launcher or session is not current; the current bots are counted, not listed."""
-    shown = [r for r in rows if r["what"] in ("board", "keeper", "routine") or not r["current"]]
-    bots = {r["name"] for r in rows if r["what"] in ("launcher", "session")}
-    stale = {r["name"] for r in rows if r["what"] in ("launcher", "session") and not r["current"]}
-    body = ""
-    for r in shown:
-        name = f'<a href="{e(r["href"])}">{e(r["name"])}</a>' if r["href"] else e(r["name"])
-        srt = _sort_value
-        body += (f'<tr class="{"" if r["current"] else "warn"}"><td{srt(r["what"])}>{e(r["what"])}</td>'
-                 f'<td class="who"{srt(r["name"])}>{name}</td>'
-                 f'<td class="nw"{srt(r["running"])}>{e(r["running"])}</td><td class="nw dim"{srt(r["wanted"])}>{e(r["wanted"])}</td>'
-                 f'<td>{e(r["note"]) if r["note"] else "current"}</td></tr>')
-    summary = (f'<p class="sub">{len(bots) - len(stale)} of {len(bots)} running bot(s) on the current launcher and session.</p>'
-               if bots else "")
-    behind = sum(not r["current"] for r in shown)
-    # most catch up on their own; a bell row (#239) or an older routine recipe waits for a person
-    ask = sum(r["bell"] or (r["what"] == "routine" and not r["current"]) for r in shown)
-    title = (f'Versions · {ask} need{"s" * (ask == 1)} you' if ask else f'Versions · {behind} behind' if behind else "Versions · current")
-    return _fleet_section("fleet-versions", title, summary +
-                          f'<table class="bots versions"><thead><tr>{_sortable("What", "Name", "Running", "Wanted")}'
-                          f'<th>Note</th></tr></thead><tbody>{body}</tbody></table>', is_open=bool(ask))
-
-
 def _fleet_section(id_: str, title: str, body: str, is_open: bool = True) -> str:
     """A /fleet section that folds from its heading (#281); FLEET_JS remembers which are folded."""
     return (f'<details class="fleet-section" id="{id_}"{" open" if is_open else ""}><summary><h2>{title}</h2></summary>'
@@ -3948,14 +3964,13 @@ def roles_page(board_name) -> str:
 <script>(function () {{{registry_web.ROLES_JS}}})();</script>""")
 
 
-def fleet_page(board_name, hosts, pools=(), status=None, skills=(), profiles=(), page="machines") -> str:
+def fleet_page(board_name, hosts, pools=(), skills=(), profiles=(), page="machines") -> str:
     if page == "roles":
         return roles_page(board_name)               # an empty shell too (#873)
     from . import registry_web
     hosts = [{**h, "bots": [{**b, "state": fleet_mod.bot_state(b, h["reporting"])} for b in h["bots"]]} for h in hosts]
     reporting = [h["name"] for h in hosts if h["reporting"]]
     others_of = lambda h: [n for n in reporting if n != h["name"]] if h["reporting"] else []
-    versions_html = _versions_section((status or {}).get("versions") or versions_mod.rows(hosts))
 
     machines = []
     for h in hosts:
@@ -4045,7 +4060,7 @@ def fleet_page(board_name, hosts, pools=(), status=None, skills=(), profiles=(),
 <noscript><style>.fleet-page .tab-pane{{display:block}}</style></noscript>
 <div class="tab-pane" id="tab-machines"><p class="right-link needs-me"><a class="act" href="#fleet-add-machine">+ Add a machine</a></p>
 <section class="fleet-section" id="fleet-machines">{machines_html}</section>
-{versions_html}</div>
+{'<div id="versions-slot"></div>' if page == "machines" else ""}</div>
 <div class="tab-pane" id="tab-skills">{registry_web.skills_section(list(skills), list(profiles))}</div>
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
