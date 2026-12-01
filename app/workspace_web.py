@@ -55,7 +55,7 @@ WS_CSS = """
 .ws .repo .found b.t{display:block;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:2px}
 .ws .repo .badge{display:inline-block;font:600 11px var(--mono);border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--ink);background:var(--panel);vertical-align:middle}.ws .repo .badge.gh{border-color:var(--ink)}.ws .repo .badge.fj{border-color:var(--accent);color:var(--accent)}
 .ws .repo .opt{display:flex;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:6px;cursor:pointer;min-height:44px;background:var(--panel)}.ws .repo .opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.ws .repo .opt input{margin-top:4px;width:18px;height:18px;flex:none}
-@media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{min-height:44px;display:flex;align-items:center}}
+@media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{display:list-item;padding:12px 0;min-height:44px;box-sizing:border-box}}      /* list-item keeps the disclosure triangle (flex removes it, #912) */
 .ws .changebox .warn,.ws .proposal .warn{color:var(--accent);font-weight:600}
 .ws .rolehead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:14px 0 4px}
 .ws .rolehead .prof{color:var(--dim);font:12px var(--mono)}
@@ -420,10 +420,23 @@ var REPO_HOSTS = {forgejo: 'this fleet’s Forgejo', github: 'GitHub'};
 function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'github' ? 'gh' : 'fj'), text: host === 'github' ? 'GitHub' : 'Forgejo'}); }
 // the poller that reads GitHub's events is a later unit of #944: until it is in, the card says so rather than promise them
 function eventsLine(host) { return host === 'github' ? 'Events from GitHub are not read yet.' : 'Forgejo sends events to the board as they happen.'; }
-function lastPush(iso) { return iso ? 'Last pushed ' + String(iso).slice(0, 10) : ''; }
+function ago(iso) {
+  var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return isNaN(days) ? String(iso).slice(0, 10) : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
+}
+// Forgejo's repository has no push time: its last update stands for it
+function lastPush(c) { return c.pushed_at ? (c.host === 'forgejo' ? 'Last updated ' : 'Last pushed ') + ago(c.pushed_at) : ''; }
 function clockOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
 // What the detect route found, in words, with a host badge. `choose` gets the one repository that may be linked, or nothing yet.
-function foundBox(r, typed, choose, again) {
+// A manager who knows a Forgejo repository's name can still link it when the board could not find it (the forge down or without an
+// address, a repository its token cannot see): a second, explicit step, for a bare owner/name only. GitHub always needs the lookup.
+function trust(typed, bare, choose) {
+  if (!bare) return null;
+  var sure = h('button', {type: 'button', 'class': 'quiet', text: 'Link it as a Forgejo repository without checking'}), said = h('span', {'class': 'sub'});
+  sure.addEventListener('click', function () { choose({repository: typed, host: 'forgejo'}); said.textContent = ' The board will take the name as given and will not look for it.'; });
+  return h('p', null, sure, said);
+}
+function foundBox(r, typed, choose, again, bare) {
   var kind = 'found', title = '', body = [];
   var one = function (c) { return h('p', {'class': 'sub'}, h('b', {'class': 'mono', text: c.repository}), ' ', hostBadge(c.host)); };
   if (r.result === 'forgejo' || r.result === 'github') {
@@ -436,19 +449,20 @@ function foundBox(r, typed, choose, again) {
       var radio = h('input', {type: 'radio', name: 'repohost'});
       radio.addEventListener('change', function () { choose({repository: c.repository, host: c.host}); });
       return h('label', {'class': 'opt'}, radio, h('span', null, h('b', {text: 'The ' + (c.host === 'github' ? 'GitHub' : 'Forgejo') + ' repository'}), ' ', hostBadge(c.host), h('br'),
-        h('span', {'class': 'sub', text: lastPush(c.pushed_at)})));
+        h('span', {'class': 'sub', text: lastPush(c)})));
     }));
   } else if (r.result === 'not_checked') {
     kind += ' caution'; title = 'Not checked on GitHub';
     var why = r.why === 'no_token' ? 'The board has no GitHub token, so it did not look on GitHub, and a private repository would not show without one. A human adds the token on the Configuration page. Then check again.'
+      : r.why === 'token_rejected' ? 'GitHub refused the board’s token. A human replaces it on the Configuration page. Then check again.'
       : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
       : 'GitHub could not be reached just now. Check again in a minute.';
     var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
     again_btn.addEventListener('click', again);
-    body = [h('p', {'class': 'sub', text: typed + ' is not on this fleet’s Forgejo. ' + why}), h('p', null, again_btn)];
+    body = [h('p', {'class': 'sub', text: typed + ' is not on this fleet’s Forgejo. ' + why}), h('p', null, again_btn), trust(typed, bare, choose)];
   } else {
     kind += ' caution'; title = 'Not found';
-    body = [h('p', {'class': 'sub', text: typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s token to be seen.'})];
+    body = [h('p', {'class': 'sub', text: typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s token to be seen.'}), trust(typed, bare, choose)];
   }
   return h('div', {'class': kind, role: 'status'}, h('b', {'class': 't', text: title}), body);
 }
@@ -468,7 +482,7 @@ function repositoryCard(w) {
       var text = name.value.trim(), mine = ++seq; choose(null);
       if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text) && !/^(https?:\/\/|git@)/.test(text)) { show(null); return; }
       show(h('p', {'class': 'sub', text: 'Looking it up…'}));
-      api('POST', url + '/detect', {input: text}).then(function (r) { if (mine === seq) show(foundBox(r, text, choose, look)); },
+      api('POST', url + '/detect', {input: text}).then(function (r) { if (mine === seq) show(foundBox(r, text, choose, look, /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text))); },
         function (e) { if (mine === seq) show(h('div', {'class': 'found caution', role: 'alert'}, h('b', {'class': 't', text: 'Cannot look that up'}), h('p', {'class': 'sub', text: e.message}))); });
     };
     name.addEventListener('paste', function () { fast = true; });

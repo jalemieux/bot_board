@@ -121,9 +121,9 @@ assert.deepEqual(calls[calls.length - 1], ['PUT', '/api/workspaces/game/reposito
 await tick(20); calls.length = 0;
 // found on both: nothing links until the person chooses
 detect['acme/site'] = {result: 'both', candidates: [
-  {host: 'forgejo', repository: 'acme/site', pushed_at: '2026-11-29T10:00:00Z'}, {host: 'github', repository: 'acme/site', pushed_at: '2026-11-10T10:00:00Z'}]};
+  {host: 'forgejo', repository: 'acme/site', pushed_at: new Date(Date.now() - 2 * 86400000).toISOString()}, {host: 'github', repository: 'acme/site', pushed_at: new Date(Date.now() - 21 * 86400000).toISOString()}]};
 await enter(input, 'acme/site', true);
-assert.ok(sec.textContent.includes('Found on both') && sec.textContent.includes('Last pushed 2026-11-29') && sec.textContent.includes('Last pushed 2026-11-10'));
+assert.ok(sec.textContent.includes('Found on both') && sec.textContent.includes('Last updated 2 days ago') && sec.textContent.includes('Last pushed 21 days ago'));
 assert.equal(link.disabled, true, 'no guess');
 const radios = sec.all('input').filter(i => i.attrs.type === 'radio');
 assert.equal(radios.length, 2); radios[1].handlers.change();
@@ -141,6 +141,9 @@ assert.equal(calls.length, before + 1, 'Check again asks again');
 detect['acme/limited'] = {result: 'not_checked', why: 'rate_limited', retry_at: '2026-12-02T14:32:00+00:00'};
 await enter(input, 'acme/limited', true);
 assert.ok(sec.textContent.includes('GitHub asked the board to wait. It checks again at '));
+detect['acme/refused'] = {result: 'not_checked', why: 'token_rejected'};
+await enter(input, 'acme/refused', true);
+assert.ok(sec.textContent.includes('GitHub refused the board\u2019s token'));
 detect['acme/down'] = {result: 'not_checked', why: 'unreachable'};
 await enter(input, 'acme/down', true);
 assert.ok(sec.textContent.includes('could not be reached'));
@@ -149,6 +152,17 @@ detect['ghost/none'] = {result: 'not_found'};
 await enter(input, 'ghost/none', true);
 assert.ok(sec.textContent.includes('Not found') && sec.textContent.includes('on neither this fleet\\u2019s Forgejo nor GitHub'));
 assert.equal(link.disabled, true);
+// a manager who knows the name can still link it as a Forgejo repository, as a second, explicit step; never a GitHub one
+await enter(input, 'ghost/none', true);
+button(sec, 'Link it as a Forgejo repository without checking').click();
+assert.equal(link.disabled, false); assert.ok(sec.textContent.includes('will take the name as given'));
+link.click(); assert.deepEqual(calls[calls.length - 1], ['PUT', '/api/workspaces/game/repository', {repository: 'ghost/none', host: 'forgejo'}]);
+await tick(20);
+await enter(input, 'acme/private', true);
+assert.ok(button(sec, 'Link it as a Forgejo repository without checking'), 'also when GitHub was not checked');
+detect['https://github.com/ghost/gone'] = {result: 'not_found'};
+await enter(input, 'https://github.com/ghost/gone', true);
+assert.equal(button(sec, 'Link it as a Forgejo repository without checking'), undefined, 'not for an address: GitHub is always checked');
 // an address from another host: the route's refusal is shown
 await enter(input, 'https://gitlab.com/a/b', true);
 assert.ok(sec.textContent.includes('Cannot look that up') && sec.textContent.includes('are supported'));
@@ -180,6 +194,7 @@ assert.equal(repositoryCard({slug: 'game', repository: 'jac/x', repository_url: 
         for base in (".ws .repo .opt{display:flex", ".ws .repo .found{border:1px solid", ".ws .repo .linkrow{display:flex"):
             self.assertLess(css.index(base), phone, base + " comes before the phone rule")
         self.assertIn(".ws .repo button{min-height:44px}", css[phone:phone + 200])
+        self.assertIn(".ws .repo summary{display:list-item;padding:12px 0;min-height:44px", css[phone:phone + 400], "the triangle stays (#912)")
         self.assertIn("font-size:16px;min-height:44px", css[phone:phone + 200])
         self.assertNotIn(".found.warn", css, "the page's own .warn colour must not leak into the box")
 
