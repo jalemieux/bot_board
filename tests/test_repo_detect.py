@@ -4,6 +4,7 @@ machine. Run with python -m unittest discover -s tests."""
 import io
 import sqlite3
 import sys
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -71,8 +72,8 @@ class Detect(Base):
         r = self.detect("https://gitlab.com/a/b", expected=422)
 
     def test_a_host_that_cannot_answer_is_not_checked_not_missing(self):
-        r = self.detect("jac/x", gh_error=github.GitHubError("limit", "rate_limited", "1780000000"), token="t")
-        self.assertEqual((r["result"], r["why"], r["retry_at"]), ("not_checked", "rate_limited", "1780000000"))
+        r = self.detect("jac/x", gh_error=github.GitHubError("limit", "rate_limited", "2026-12-02T14:32:00+00:00"), token="t")
+        self.assertEqual((r["result"], r["why"], r["retry_at"]), ("not_checked", "rate_limited", "2026-12-02T14:32:00+00:00"))
         r = self.detect("jac/x", gh_error=github.GitHubError("down"), token="t")
         self.assertEqual((r["result"], r["why"]), ("not_checked", "unreachable"))
         r = self.detect("jac/curunir", forgejo=FJ, gh_error=github.GitHubError("down"), token="t")
@@ -171,12 +172,27 @@ class Client(unittest.TestCase):
         with mock.patch.object(outbound.OPENER, "open", redirect), mock.patch.object(github, "token", return_value="secret"):
             with self.assertRaisesRegex(github.GitHubError, "redirect"):
                 github.get_repository("o", "n")
+        calls = []
         def limited(req, timeout=None):
-            raise urllib.error.HTTPError(req.full_url, 403, "no", {"x-ratelimit-reset": "1780000000"}, io.BytesIO(b"{}"))
+            calls.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, 403, "no", {"x-ratelimit-reset": str(int(time.time()) + 1800)}, io.BytesIO(b"{}"))
+        github.forget_limit()
         with mock.patch.object(outbound.OPENER, "open", limited), mock.patch.object(github, "token", return_value=""):
             with self.assertRaises(github.GitHubError) as ctx:
                 github.get_repository("o", "n")
-        self.assertEqual((ctx.exception.why, ctx.exception.retry_at), ("rate_limited", "1780000000"))
+            self.assertEqual(ctx.exception.why, "rate_limited")
+            first = ctx.exception.retry_at
+            self.assertTrue(first.startswith("20"), "an ISO time the page can show")
+            for _ in range(3):          # typing, or a loop: no further call is made until it is time
+                with self.assertRaises(github.GitHubError) as again:
+                    github.get_repository("o", "n")
+                self.assertEqual((again.exception.why, again.exception.retry_at), ("rate_limited", first))
+            self.assertEqual(len(calls), 1, "the limit holds without a call")
+            github.forget_limit()
+            with self.assertRaises(github.GitHubError):
+                github.get_repository("o", "n")
+            self.assertEqual(len(calls), 2, "a changed token starts again")
+        github.forget_limit()
 
 
 if __name__ == "__main__":

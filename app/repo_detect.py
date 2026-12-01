@@ -29,6 +29,7 @@ class Refused(ValueError):
 
 def clear_cache() -> None:
     """Drop what was answered: the token changed, so earlier answers may be wrong (#944)."""
+    github.forget_limit()
     with _lock:
         _cache.clear()
 
