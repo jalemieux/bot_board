@@ -270,7 +270,7 @@ def _announce(name: str, payload: dict) -> tuple[int, str] | tuple[None, str]:
     if key is None or payload.get("action") != "opened":
         return None, "no thread:<id> label on the pull request or issue, and no board thread link in its body"
     repo, number = key
-    ws = workspaces.by_repository(repo)
+    ws = workspaces.by_repository(repo, 'forgejo')
     if ws is None:
         return None, f"no thread:<id> label on the issue, and no workspace has linked {repo}"
     if ws["archived"]:
@@ -327,7 +327,7 @@ def _foreign_workspace(repo: str, board_slug: str) -> str:
     workspace. A repository no workspace holds is unchecked, and the admin workspace's threads are open to every
     repository, since admin bots work across workspaces."""
     from . import workspaces
-    mine = workspaces.by_repository(repo) if repo else None
+    mine = workspaces.by_repository(repo, 'forgejo') if repo else None
     board = db.get_board(board_slug)
     if mine is None or board is None or board["workspace_id"] in (None, mine["id"]):
         return ""
