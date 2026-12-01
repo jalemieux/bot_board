@@ -29,8 +29,16 @@ nothing: GitHub's servers cannot reach the board, which is on the tailnet. Today
   `pull_request` with only `{id, number, url, base, head}`: no title, no labels, no `html_url`, no merged flag.
   `IssuesEvent` and `IssueCommentEvent` carry the whole issue, labels included (for a comment on a pull
   request too). So routing a pull request's event needs one more call: `GET /repos/<o>/<n>/pulls/<number>`.
-- Not checked: how late events arrive. GitHub documents the events feed as not real time; I will measure it
-  on a live repository before the poller is called done, and the doc says what I find.
+- Not checked: how late events arrive. `X-Poll-Interval: 60` says how often to ask, not how old an event is,
+  and GitHub documents the events feed as not real time, with delays at times far longer than a minute. I
+  will measure it on a live repository (post an issue comment, time its arrival in the feed, over a day) before
+  the poller is called done. The Team tab says "checks about once a minute, last checked N seconds ago" and
+  states a lateness only if it is the measured one.
+- **Fallback if the delay is too long.** The issue and comment endpoints with `since`
+  (`/issues`, `/issues/comments`, `/pulls/comments`) are current but have no review feed and cost more calls;
+  the notifications feed needs a user token. The decision, if the measurement is bad, is between the
+  endpoints (more calls, no reviews) and option B (a webhook, jean's exposure review first), and goes to
+  jac with the number.
 
 ## Design
 
@@ -38,7 +46,18 @@ nothing: GitHub's servers cannot reach the board, which is on the tailnet. Today
 
 `workspaces.repository_host`: `forgejo` (the default, so nothing changes for existing workspaces) or
 `github`. `repository` stays `owner/name`. Uniqueness becomes (host, repository, case ignored): the same name
-on two hosts is two repositories. `describe()` adds `repository_host`; `repository_url` is built from the
+on two hosts is two repositories.
+
+Every key that holds a repository name must then hold the host, or a GitHub issue could be taken for a
+Forgejo one of the same name:
+
+| Today | After |
+|---|---|
+| unique index `workspaces_repository ON workspaces(repository COLLATE NOCASE)` | dropped, and `workspaces_repository_host ON workspaces(repository_host, repository COLLATE NOCASE)` created; `CREATE ... IF NOT EXISTS` and `DROP INDEX IF EXISTS`, so running it twice changes nothing |
+| `forge_issue_threads (repo, number)` | gains `host TEXT NOT NULL DEFAULT 'forgejo'`; primary key `(host, repo, number)`; rebuilt by the usual copy-and-rename, once |
+| announce `client_key` `<hook>:announce:<repo>#<n>` | `<host>:announce:<repo>#<n>`; the Forgejo form is `forgejo:announce:...` as it is today, since the hook is named `forgejo` |
+| `hook_repos (name, repo)` | unchanged: it records what Forgejo's webhook delivered; GitHub's poll status has its own table |
+| `workspaces.by_repository(full_name)` | `by_repository(host, full_name)`; a caller that has only a name (the webhook) passes `forgejo` | `describe()` adds `repository_host`; `repository_url` is built from the
 host (`https://github.com/<repo>` for GitHub, `FORGEJO_URL` for Forgejo), which also fixes the wrong address
 the guide printed for a GitHub workspace (#830).
 
@@ -85,14 +104,26 @@ The only GitHub host the board ever calls is `api.github.com`, fixed in code. Th
 used as a destination: it only selects one of the two known names, which keeps the poller and the
 detect route from being aimed at an address of the person's choosing.
 
-### 3. The poller
+### 3. The poller, and the one client
+
+The poller and the detect route are a second outside service. They do not get a second copy of the HTTP
+code: `forge._call` is split so its core, which sends the token only to the base address it is given, with no
+proxy from the environment, no redirect followed with the token, a timeout, a size cap and every name
+validated and quoted, takes the base address, the token and the limits as arguments. `forge._call` and the
+GitHub client are two callers of that one function (base `https://api.github.com`, fixed in code). The
+"Calls to outside services" entry in `docs/architecture.md` changes in the same pull request as the poller,
+to say the forge client and the GitHub client share that function.
 
 A new module `app/github_events.py`, started with the board like the progress sweep, off with
 `BOT_BOARD_GITHUB=0`. Every `GITHUB_POLL_INTERVAL` seconds (default 60, never below the `X-Poll-Interval`
 GitHub sends) it visits each workspace whose host is `github` and has a token or a public repository:
 
-1. `GET /repos/<o>/<n>/events?per_page=100` with `If-None-Match: <etag>`. A 304 costs nothing against the limit.
-2. Newest first: take the events newer than the cursor `last_event_id`, oldest first.
+1. `GET /repos/<o>/<n>/events?per_page=100` with `If-None-Match: <etag>` (on the first page only). A 304
+   costs nothing against the limit.
+2. Newest first: page (at most 3 pages, following `Link: rel=next` only to `api.github.com`) until the cursor
+   `last_event_id` is reached, then take the events newer than it, oldest first. If the cursor is not reached
+   in 3 pages, events were missed: the outcome says `missed events`, the cursor jumps to the newest, and the
+   Team tab shows it. Nothing is skipped silently.
 3. The first visit to a repository stores the newest id and posts nothing: old history is not replayed.
 4. For each event, build the webhook-shaped payload `describe()` already understands (below), find the thread,
    post with `db.post_message(..., system=True)`, `client_key = github:<event id>` so a repeat posts nothing.
@@ -111,8 +142,12 @@ event is a different shape from a webhook:
 
 The fetched PR is kept in a small in-memory cache for the pass, so ten events on one PR make one call.
 
-Lines read `GitHub: <who> ...` and carry `meta.kind = "github"`, the same keys as `forgejo` (event, action,
-repo, number, url). That is a new `meta.kind`, so it joins the list in `docs/architecture.md`.
+Lines read `GitHub: <who> ...`. They carry `meta.kind = "forgejo"`, the kind the board page folds on, with a
+new `host` field (`forgejo` or `github`) and the same other keys (event, action, repo, number, url). A
+second kind would mean teaching the fold, and anything else that tests the kind, a second name for "a line
+from a forge". The "Events and their message format" entry in `docs/architecture.md` says `forgejo` is the
+forge's kind and `host` tells which forge; no new `meta.kind` is added. Existing messages have no `host` and
+read as `forgejo`.
 
 ### 4. Routing, announcing and strangers (jean's review of the first commit)
 
@@ -136,7 +171,8 @@ treated as a place with strangers in it:
 
 GitHub's read token is not a fleet secret: those go to every bot. It is kept like the Forgejo hook secret,
 in a board-only table, set only by a human (`require_human`, as the Forgejo hook secret is) with
-`PUT /api/hooks/github-token {token}`, never shown again, never sent to a bot or a keeper.
+`PUT /api/github/token {token}`, never shown again, never sent to a bot or a keeper. It is not under
+`/api/hooks/`: that namespace is for inbound webhooks, signed, and nothing is received here.
 
 - **Fine-grained tokens only**, with Metadata, Issues and Pull requests set to read, and limited to the
   repositories the person wants polled: the token's reach is itself the list. A classic token is not
@@ -157,7 +193,8 @@ in a board-only table, set only by a human (`require_human`, as the Forgejo hook
 - No token: public repositories poll at the 60 an hour limit (a repository costs one request a minute at
   most, so one repository fits; more do not). The Team tab says so.
 - The Team tab shows, per GitHub repository: last poll, last outcome, and the reason when events are not
-  coming. `GET /api/hooks/github` returns the same, like `GET /api/hooks/forgejo`.
+  coming. The poll status is part of the workspace's own repository answer (`GET /api/workspaces/<slug>`:
+`repository_events {host, last_poll, outcome, retry_at}`), where sage's card reads it.
 
 ## Security notes, for jean
 
