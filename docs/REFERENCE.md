@@ -308,7 +308,7 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
 - **On GitHub (#944, docs/github-events.md).** `GET /api/workspaces/<slug>` also returns `repository_host`, `forgejo` or `github`; for a
   GitHub repository `repository_url` is `https://github.com/<repository>`. `POST /api/workspaces/<slug>/repository/detect
   {"input": "<address or owner/name>"}`, for a human or an admin bot, saves nothing and answers `result`: `forgejo`, `github`,
-  `both` (with `candidates`, each with its `pushed_at`), `not_checked` (with `why`: `no_token`, `rate_limited` with `retry_at`, or
+  `both` (with `candidates`, each with its `pushed_at`), `not_checked` (with `why`: `no_token`, `token_rejected` (GitHub refused the board's token), `rate_limited` with `retry_at`, or
   `unreachable`; a private GitHub repository is never said to be missing without a token) or `not_found`. An address names its host;
   a bare name is asked of the forge, then of GitHub. `PUT .../repository {"repository", "host": "github"}` looks the repository up on
   GitHub before it saves it, and a private one is a human's to link (an admin bot gets the same 422 "not found" as for a missing one, as its detect answer reads `not_found`).
