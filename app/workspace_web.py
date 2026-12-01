@@ -51,6 +51,10 @@ WS_CSS = """
 .ws .changebox textarea{width:100%;box-sizing:border-box;min-height:64px;font:13px var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
 @media (max-width:700px){.ws .changebox textarea{font-size:16px}}
 .ws .repo .linkrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ws .repo .linkrow input{flex:1 1 220px;width:auto;min-width:0}
+.ws .repo .found{border:1px solid var(--line);border-left:4px solid var(--dim);border-radius:8px;padding:10px 12px;margin-top:12px;background:var(--bg)}.ws .repo .found.ok{border-left-color:var(--good)}.ws .repo .found.caution{border-left-color:var(--warn)}
+.ws .repo .found b.t{display:block;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:2px}
+.ws .repo .badge{display:inline-block;font:600 11px var(--mono);border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--ink);background:var(--panel);vertical-align:middle}.ws .repo .badge.gh{border-color:var(--ink)}.ws .repo .badge.fj{border-color:var(--accent);color:var(--accent)}
+.ws .repo .opt{display:flex;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:6px;cursor:pointer;min-height:44px;background:var(--panel)}.ws .repo .opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.ws .repo .opt input{margin-top:4px;width:18px;height:18px;flex:none}
 @media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{min-height:44px;display:flex;align-items:center}}
 .ws .changebox .warn,.ws .proposal .warn{color:var(--accent);font-weight:600}
 .ws .rolehead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:14px 0 4px}
@@ -410,28 +414,78 @@ function activityView(w) {
   load();
 }
 // The Team tab (#645): the agreement first, then the bots under the roles the agreement names.
-// The workspace's repository (#715): its link when it has one, else a manager can have the board create it.
+// The workspace's repository (#715, #944): its link when it has one, else a manager can have the board create it or link one that
+// exists. One field takes an address or owner/name; the board says what it found, and on which host, before anything is saved.
+var REPO_HOSTS = {forgejo: 'this fleet’s Forgejo', github: 'GitHub'};
+function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'github' ? 'gh' : 'fj'), text: host === 'github' ? 'GitHub' : 'Forgejo'}); }
+// the poller that reads GitHub's events is a later unit of #944: until it is in, the card says so rather than promise them
+function eventsLine(host) { return host === 'github' ? 'Events from GitHub are not read yet.' : 'Forgejo sends events to the board as they happen.'; }
+function lastPush(iso) { return iso ? 'Last pushed ' + String(iso).slice(0, 10) : ''; }
+function clockOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
+// What the detect route found, in words, with a host badge. `choose` gets the one repository that may be linked, or nothing yet.
+function foundBox(r, typed, choose, again) {
+  var kind = 'found', title = '', body = [];
+  var one = function (c) { return h('p', {'class': 'sub'}, h('b', {'class': 'mono', text: c.repository}), ' ', hostBadge(c.host)); };
+  if (r.result === 'forgejo' || r.result === 'github') {
+    kind += ' ok'; title = 'Found on ' + REPO_HOSTS[r.result];
+    body = [one({repository: r.repository, host: r.result}), h('p', {'class': 'sub', text: eventsLine(r.result)})];
+    choose({repository: r.repository, host: r.result});
+  } else if (r.result === 'both') {
+    kind += ' caution'; title = 'Found on both';
+    body = [h('p', {'class': 'sub', text: r.candidates[0].repository + ' is on this fleet’s Forgejo and on GitHub. Which one is this workspace’s?'})].concat(r.candidates.map(function (c) {
+      var radio = h('input', {type: 'radio', name: 'repohost'});
+      radio.addEventListener('change', function () { choose({repository: c.repository, host: c.host}); });
+      return h('label', {'class': 'opt'}, radio, h('span', null, h('b', {text: 'The ' + (c.host === 'github' ? 'GitHub' : 'Forgejo') + ' repository'}), ' ', hostBadge(c.host), h('br'),
+        h('span', {'class': 'sub', text: lastPush(c.pushed_at)})));
+    }));
+  } else if (r.result === 'not_checked') {
+    kind += ' caution'; title = 'Not checked on GitHub';
+    var why = r.why === 'no_token' ? 'The board has no GitHub token, so it did not look on GitHub, and a private repository would not show without one. A human adds the token on the Configuration page. Then check again.'
+      : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
+      : 'GitHub could not be reached just now. Check again in a minute.';
+    var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
+    again_btn.addEventListener('click', again);
+    body = [h('p', {'class': 'sub', text: typed + ' is not on this fleet’s Forgejo. ' + why}), h('p', null, again_btn)];
+  } else {
+    kind += ' caution'; title = 'Not found';
+    body = [h('p', {'class': 'sub', text: typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s token to be seen.'})];
+  }
+  return h('div', {'class': kind, role: 'status'}, h('b', {'class': 't', text: title}), body);
+}
 function repositoryCard(w) {
   var sec = h('section', {'class': 'repo'}, h('h2', null, 'Repository')), out = h('p', {'class': 'sub', role: 'status'});
   var canAct = !!(ME && w.can_manage && !w.archived);
   var url = '/api/workspaces/' + encodeURIComponent(w.slug) + '/repository';
-  // the field and its button: link a repository by name (#743), also used to change the link (#752)
+  var host = w.repository_host || 'forgejo';
+  // one field: an address or owner/name, looked up as the person types (after a short pause, at once on a paste), also used to change the link (#752)
   var linkForm = function (label) {
-    var name = h('input', {type: 'text', autocomplete: 'off', 'aria-label': 'Repository to link, owner/name', placeholder: 'owner/name, for example jac/bot_board', 'class': 'mono', disabled: canAct ? null : ''});
-    var link = h('button', {type: 'button', text: label, disabled: ''}), linkOut = h('p', {'class': 'sub'});
-    name.addEventListener('input', function () { link.disabled = !canAct || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(name.value.trim()); });
+    var name = h('input', {type: 'text', autocomplete: 'off', 'aria-label': 'Repository to link: an address, or owner/name', placeholder: 'owner/name, or an address', 'class': 'mono', disabled: canAct ? null : ''});
+    var link = h('button', {type: 'button', text: label, disabled: ''}), linkOut = h('p', {'class': 'sub'}), found = h('div', {'aria-live': 'polite'});
+    var pick = null, seq = 0, timer = null, fast = false;
+    var show = function (el) { found.textContent = ''; if (el) found.appendChild(el); };
+    var choose = function (p) { pick = p; link.disabled = !canAct || !p; };
+    var look = function () {
+      var text = name.value.trim(), mine = ++seq; choose(null);
+      if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text) && !/^(https?:\/\/|git@)/.test(text)) { show(null); return; }
+      show(h('p', {'class': 'sub', text: 'Looking it up…'}));
+      api('POST', url + '/detect', {input: text}).then(function (r) { if (mine === seq) show(foundBox(r, text, choose, look)); },
+        function (e) { if (mine === seq) show(h('div', {'class': 'found caution', role: 'alert'}, h('b', {'class': 't', text: 'Cannot look that up'}), h('p', {'class': 'sub', text: e.message}))); });
+    };
+    name.addEventListener('paste', function () { fast = true; });
+    name.addEventListener('input', function () { choose(null); clearTimeout(timer); timer = setTimeout(look, fast ? 0 : 400); fast = false; });
     var send = function () {
-      if (link.disabled) return;
+      if (link.disabled || !pick) return;
       link.disabled = true; linkOut.setAttribute('role', 'status'); note(linkOut, 'Linking…', true);
-      api('PUT', url, {repository: name.value.trim()})
+      api('PUT', url, {repository: pick.repository, host: pick.host})
         .then(function () { location.reload(); }, function (e) { link.disabled = false; linkOut.setAttribute('role', 'alert'); note(linkOut, e.message); });
     };
     link.addEventListener('click', send);
     name.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') send(); });
-    return h('div', null, h('p', {'class': 'linkrow'}, name, link), linkOut);
+    return h('div', null, h('p', {'class': 'linkrow'}, name, link), found, linkOut);
   };
   if (w.repository) {
-    sec.appendChild(h('p', null, w.repository_url ? h('a', {href: w.repository_url, 'class': 'mono', text: w.repository}) : h('span', {'class': 'mono', text: w.repository})));
+    sec.appendChild(h('p', null, w.repository_url ? h('a', {href: w.repository_url, 'class': 'mono', text: w.repository}) : h('span', {'class': 'mono', text: w.repository}), ' ', hostBadge(host)));
+    sec.appendChild(h('p', {'class': 'sub', text: eventsLine(host)}));
     // the routine that offers its new issues to the bots and reposts the stuck ones (#809): said once, linked, so a person can pause it
     if (w.issue_routine) sec.appendChild(h('p', {'class': 'sub'}, 'New issues are offered to the bots, and stuck ones are posted again, by ',
       h('a', {href: '/workspaces/' + encodeURIComponent(w.slug) + '#routines/' + w.issue_routine, text: 'this routine'}), '. Pause or delete it there.'));
@@ -440,7 +494,7 @@ function repositoryCard(w) {
     var change = h('details', {'class': 'repo-change'}, h('summary', {text: 'Change repository'}), linkForm('Link repository'));
     var unlink = h('button', {type: 'button', 'class': 'quiet danger', text: 'Unlink'}), ask = h('p', {'class': 'sub', hidden: ''});
     var yes = h('button', {type: 'button', 'class': 'quiet danger', text: 'Unlink ' + w.repository}), no = h('button', {type: 'button', text: 'Cancel'});
-    ask.appendChild(document.createTextNode('The workspace stops using it: its bots read no repository from here, and the repository stays on the forge. '));
+    ask.appendChild(document.createTextNode('The workspace stops using it: its bots read no repository from here, and the repository stays on ' + (host === 'github' ? 'GitHub' : 'the forge') + '. '));
     ask.appendChild(yes); ask.appendChild(document.createTextNode(' ')); ask.appendChild(no);
     unlink.addEventListener('click', function () { ask.hidden = false; unlink.hidden = true; no.focus(); });
     no.addEventListener('click', function () { ask.hidden = true; unlink.hidden = false; unlink.focus(); });
@@ -461,7 +515,7 @@ function repositoryCard(w) {
   sec.appendChild(h('p', {'class': 'sub', text: 'This workspace has no repository yet. The board creates an empty one on the forge, named after the workspace.'}));
   sec.appendChild(h('p', null, btn));
   if (!canAct) sec.appendChild(h('p', {'class': 'sub', text: 'Only a manager of this workspace, signed in on the board page, can create or link a repository.'}));
-  sec.appendChild(h('p', {'class': 'sub', text: 'Or link a repository that already exists on the forge.'}));
+  sec.appendChild(h('p', {'class': 'sub', text: 'Or link one that exists: paste an address or type owner/name. The board works out whether it is on this fleet’s Forgejo or on GitHub.'}));
   sec.appendChild(linkForm('Link repository'));
   sec.appendChild(out);
   return sec;
