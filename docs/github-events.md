@@ -72,7 +72,7 @@ saves nothing and answers one of five results, so the page infers none of it:
 | `forgejo` | found on this fleet's Forgejo only | `repository`, `url`, `pushed_at` |
 | `github` | found on GitHub only | the same |
 | `both` | found on both: the person chooses | `candidates: [{host, repository, url, pushed_at}]` |
-| `not_checked` | a host that could answer was not asked | `why`: `no_token`, `rate_limited` (with `retry_at`) or `unreachable` |
+| `not_checked` | a host that could answer was not asked | `why`: `no_token`, `token_rejected` (GitHub refused the board's token), `rate_limited` (with `retry_at`) or `unreachable` |
 | `not_found` | every host that could be asked said no | none |
 
 How the input is read:

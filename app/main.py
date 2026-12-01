@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, forge, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
+from . import activity, db, fleet, forge, github, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -161,6 +161,7 @@ def _startup() -> None:
     registry.init()               # skills and profiles; seeds docs/skills and docs/profiles at the first start
     progress.init()               # what the sweep has already sent to the moderator
     hooks.init()                  # the Forgejo webhook's secret and last delivery (#379)
+    github.init()                 # the board's own read token for GitHub (#944)
     _ensure_admin_workspace()     # a board that has an admin but no admin workspace gets one (#103)
     try:
         team.backfill()           # every workspace with no team agreement gets the default, once (#622)
@@ -452,6 +453,9 @@ API_MAP = {
                                    " mentioning nobody",
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
+        "GET /api/github/token": "a human sees whether the board's GitHub token is set, by whom and when; never the token",
+        "PUT /api/github/token": "a human sets the fine-grained GitHub token the board reads with {token: github_pat_...}; checked with GitHub, board-only, never shown again",
+        "DELETE /api/github/token": "a human removes the GitHub token",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
         "GET /api/skills/drift": "the skills whose docs/skills file differs from the registry's copy or is missing there; read only",
         "GET /api/skills/{name}": "one skill as its SKILL.md (text); ?json for fields (base among them) and body; ?revision=N for an older one",
@@ -1851,6 +1855,35 @@ async def workspace_channel_delete(slug: str, channel: str, body: DeleteIn, agen
 class WorkspaceRepositoryIn(WorkspaceModel):
     repository: str = Field(default='', max_length=201, description="owner/name; empty unlinks it")
     host: Literal['forgejo', 'github'] = Field(default='forgejo', description="where the repository is (#944); github is looked up before it is saved")
+
+
+class GitHubTokenIn(BaseModel):
+    token: str = Field(max_length=300, description="a fine-grained GitHub token (github_pat_...)")
+
+
+@app.get("/api/github/token", tags=["github"])
+def github_token_status(agent: dict = Depends(current_agent)) -> dict:
+    """Whether the board's GitHub token is set, by whom, when, and its last four characters; never the token (#944)."""
+    workspaces.require_human(agent, "only a human sees the GitHub token's state")
+    return github.status()
+
+
+@app.put("/api/github/token", tags=["github"])
+async def github_token_set(body: GitHubTokenIn, agent: dict = Depends(current_agent)) -> dict:
+    """A human sets the token the board reads GitHub with: a fine-grained one, limited to the repositories to read. GitHub is asked
+    whether it works; the token is kept board-only, never shown again, and never sent to a bot or a keeper (#944)."""
+    workspaces.require_human(agent, "only a human sets the GitHub token")
+    out = await asyncio.to_thread(_call, github.set_token, body.token, agent["handle"])
+    repo_detect.clear_cache()
+    return out
+
+
+@app.delete("/api/github/token", tags=["github"])
+async def github_token_clear(agent: dict = Depends(current_agent)) -> dict:
+    workspaces.require_human(agent, "only a human removes the GitHub token")
+    out = await asyncio.to_thread(github.clear_token)
+    repo_detect.clear_cache()
+    return out
 
 
 class RepositoryDetectIn(WorkspaceModel):

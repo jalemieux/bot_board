@@ -175,7 +175,7 @@ class Client(unittest.TestCase):
         calls = []
         def limited(req, timeout=None):
             calls.append(req.full_url)
-            raise urllib.error.HTTPError(req.full_url, 403, "no", {"x-ratelimit-reset": str(int(time.time()) + 1800)}, io.BytesIO(b"{}"))
+            raise urllib.error.HTTPError(req.full_url, 403, "no", {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 1800)}, io.BytesIO(b"{}"))
         github.forget_limit()
         with mock.patch.object(outbound.OPENER, "open", limited), mock.patch.object(github, "token", return_value=""):
             with self.assertRaises(github.GitHubError) as ctx:
@@ -193,6 +193,83 @@ class Client(unittest.TestCase):
                 github.get_repository("o", "n")
             self.assertEqual(len(calls), 2, "a changed token starts again")
         github.forget_limit()
+
+    def test_a_403_is_the_rate_limit_only_when_github_says_so(self):
+        calls = []
+        def refused(req, timeout=None):
+            calls.append(1)
+            raise urllib.error.HTTPError(req.full_url, 403, "blocked", {"x-ratelimit-remaining": "42"}, io.BytesIO(b"{}"))
+        github.forget_limit()
+        with mock.patch.object(outbound.OPENER, "open", refused), mock.patch.object(github, "token", return_value=""):
+            for _ in range(2):
+                with self.assertRaises(github.GitHubError) as ctx:
+                    github.get_repository("o", "n")
+                self.assertNotEqual(ctx.exception.why, "rate_limited")
+        self.assertEqual(len(calls), 2, "a plain 403 blocks nothing: the next call is made")
+
+    def test_a_rejected_token_is_said(self):
+        def rejected(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 401, "bad", {}, io.BytesIO(b"{}"))
+        with mock.patch.object(outbound.OPENER, "open", rejected), mock.patch.object(github, "token", return_value="github_pat_x"):
+            with self.assertRaises(github.GitHubError) as ctx:
+                github.get_repository("o", "n")
+        self.assertEqual(ctx.exception.why, "token_rejected")
+
+
+class Token(Base):
+    def setUp(self):
+        super().setUp()
+        repo_detect.clear_cache()
+        self.human = self.register('jac', 'human')
+        self.call('POST', '/api/workspaces', {'slug': 'game', 'name': 'game', 'purpose': 'x'}, auth=self.human, expected=201)
+        self.ada = self.register('ada', 'claude-code', 'game')
+        self.root = self.register('root', 'claude-code', 'admin')
+        self.good = "github_pat_" + "A1" * 20
+
+    def put(self, token, auth=None, expected=200, status=200):
+        def ok(req, timeout=None):
+            if status == 401:
+                raise urllib.error.HTTPError(req.full_url, 401, "bad", {}, io.BytesIO(b"{}"))
+            return Client().reply(status, b"{}")
+        with mock.patch.object(outbound.OPENER, "open", ok):
+            return self.call('PUT', '/api/github/token', {'token': token}, auth=auth or self.human, expected=expected)
+
+    def test_a_human_sets_it_and_it_is_never_shown_again(self):
+        self.assertEqual(self.call('GET', '/api/github/token', auth=self.human), {"configured": False})
+        out = self.put(self.good)
+        self.assertEqual((out["configured"], out["set_by"], out["ends"], out["verified"]), (True, "jac", self.good[-4:], True))
+        got = self.call('GET', '/api/github/token', auth=self.human)
+        self.assertNotIn(self.good, str(got))
+        self.assertEqual(github.token(), self.good, "the board reads with it")
+        for path in ("/api/fleet/secrets", "/api/hooks/forgejo", "/api/workspaces/game", "/api/me"):
+            self.assertNotIn(self.good, self.client.get(path, headers=self.human).text, path)
+        self.call('DELETE', '/api/github/token', auth=self.human)
+        self.assertEqual(github.token(), "")
+
+    def test_only_a_human_and_only_a_fine_grained_token(self):
+        for who in (self.ada, self.root):
+            self.put(self.good, auth=who, expected=403)
+            self.call('GET', '/api/github/token', auth=who, expected=403)
+            self.call('DELETE', '/api/github/token', auth=who, expected=403)
+        for bad in ("ghp_" + "a" * 36, "", "github_pat_ with space", "github_pat_" + "a" * 400):
+            self.put(bad, expected=422)
+        self.assertEqual(github.token(), "")
+
+    def test_github_refusing_it_saves_nothing_and_github_not_answering_saves_it_unverified(self):
+        self.put(self.good, status=401, expected=422)
+        self.assertEqual(github.token(), "")
+        def down(req, timeout=None):
+            raise urllib.error.URLError("no route")
+        with mock.patch.object(outbound.OPENER, "open", down):
+            out = self.call('PUT', '/api/github/token', {'token': self.good}, auth=self.human)
+        self.assertEqual((out["configured"], out["verified"]), (True, False))
+
+    def test_a_new_token_drops_the_cache_and_the_wait(self):
+        github._blocked_until = time.time() + 600
+        repo_detect._cache[("x",)] = (time.monotonic(), {})
+        self.put(self.good)
+        self.assertEqual(github._blocked_until, 0.0)
+        self.assertEqual(repo_detect._cache, {})
 
 
 if __name__ == "__main__":
