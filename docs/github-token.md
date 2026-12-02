@@ -105,5 +105,9 @@ access token", say in the thread which action failed and that `GH_TOKEN` lacks t
    Metadata read) is **untried against a real token**: a person creates one and runs a pull request end to end before the text is printed.
 3. **The check.** `GET /api/github/check` and its use on the Shared secrets row, as above, and the skill sentence. After unit 2, so the
    words it shows are the ones already printed. Key file: `docs/skills/github-lifecycle/SKILL.md`. Reviews: both; the security engineer
-   looks at the route (human-only, read-only, the token never in an answer).
+   looks at the route (human-only, read-only, the token never in an answer). Conditions for the route and the skill sentence (jean):
+   the route takes the permission that setting a fleet secret takes, and has no row for a workspace the caller may not manage; it answers the
+   linked repositories plus a count, never the token's list of repositories; from each probe it keeps the status code and one permission header,
+   never a body, and permission names come from a fixed set; the rows are capped, the `github.low()` reserve applies, and repeated calls are
+   coalesced; and the skill sentence forbids `gh auth token`, `--show-token` and printing the environment.
 
