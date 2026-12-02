@@ -160,55 +160,22 @@ def _split(attention: list) -> tuple[list, list]:
 
 
 def _fleet(hosts: list, attention: list) -> list:
+    """The boxes with their bots, and the fleet's alerts in the bell: one line each, from the list the Machines page also draws (#918,
+    app/fleet_alerts.py). A line carries only what any reader may see; the buttons and their keys are in `GET /api/fleet`, for a human."""
+    from . import fleet_alerts
+    for alert in fleet_alerts.build(hosts, fleet.claude_token_due())["alerts"]:
+        attention.append(_item(fleet_alerts.line(alert), alert["href"], "fleet"))
     out = []
-    due = fleet.claude_token_due()
-    if due:
-        attention.append(_item(f"The fleet's claude token {_token_when(due)}: replace {fleet.CLAUDE_TOKEN}"
-                               " with a new one from claude setup-token", "/configuration#secrets", "fleet"))
-    troubles = {}      # why -> [(box, handle)]: the same trouble on many bots is one item
     for h in hosts:
-        if not h["reporting"]:
-            attention.append(_item(f"{h['name']} is not reporting: last heard {ago(h['reported_at'])}",
-                                   f"/machines#box-{h['name']}", "fleet"))
-        # a login missing here is one item, not one more per bot it holds
-        out_of = {c["name"] for c in h.get("credentials") or [] if c["kind"] == "login" and c["state"] != "ok"}
-        for c in h.get("credentials") or []:
-            if c["state"] in ("missing", "expired", "rejected") and (c.get("held") or c["kind"] == "login"):
-                held = f", {c['held']} bot{'' if c['held'] == 1 else 's'} held" if c.get("held") else ""
-                attention.append(_item(f"{c['name']} {c['state']} on {h['name']}{held}"
-                                       + (f": {c['detail']}" if c.get("detail") else ""),
-                                       f"/machines#box-{h['name']}", "fleet"))
         bots = []
-        limited = {}
         for b in h["bots"]:
             st = b.get("state") or fleet.bot_state(b, h["reporting"])
             row = {k: b.get(k) for k in ("handle", "harness", "status", "want", "problem", "workspace")}
             row.update(state=st, up=st["can_work"], health=b.get("health") or "")
             bots.append(row)
-            if st["state"] == "out of usage" and h["reporting"]:
-                limited.setdefault(b.get("harness") or "harness", []).append(b)
-                continue
-            why = b.get("problem") or (row["health"] if b["status"].startswith(fleet.UP) else "")
-            # a bot nobody asked for and that is simply stopped is not a problem; neither is one on a
-            # box gone dark (the box's own item covers it) or one held by a login the box lacks (ditto)
-            held = st["state"] == "needs login" and (b.get("harness") or "") in out_of
-            if why and h["reporting"] and not held and (b["status"].startswith(fleet.UP) or b.get("want")):
-                troubles.setdefault(why, []).append((h["name"], b["handle"]))
-        for harness, blocked in limited.items():
-            names = ", ".join("@" + b["handle"] for b in blocked)
-            attention.append(_item(f"{harness} usage limit reached on {h['name']}: "
-                                   f"{len(blocked)} bot(s) blocked ({names}). {blocked[0]['health']}",
-                                   f"/machines#box-{h['name']}", "fleet"))
         out.append({"name": h["name"], "reporting": h["reporting"], "reported_at": h["reported_at"],
                     "load": h.get("load"), "cores": h.get("cores"), "credentials": h.get("credentials") or [],
                     "bots": bots, "up": sum(b["up"] for b in bots)})
-    for why, bots in troubles.items():
-        boxes = ", ".join(dict.fromkeys(box for box, _ in bots))
-        if len(bots) == 1:
-            attention.append(_item(f"@{bots[0][1]} on {boxes}: {why}", f"/a/{bots[0][1]}", "fleet"))
-        else:
-            attention.append(_item(f"{len(bots)} bots ({', '.join('@' + h for _, h in bots)}) on {boxes}: {why}",
-                                   "/machines#fleet-attention", "fleet"))
     return out
 
 

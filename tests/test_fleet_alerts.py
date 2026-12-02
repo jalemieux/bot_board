@@ -1,16 +1,12 @@
-"""#887 (part of #845): the Machines page's alerts and host banner are built by the page script from /api/fleet.
-The model is a pure function (`fleetAlertsModel`), run here under node. Skipped without node."""
+"""#887, #918: the fleet's alerts and the host banner are built once, in `fleet_alerts.build`, for the bell and for the Machines page
+(a human's GET /api/fleet carries the whole list; the page's script only draws it). The builder is a pure function of the hosts."""
 import json
-import shutil
-import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import db, fleet, web
-
-NODE = shutil.which('node')
+from app import db, fleet, fleet_alerts, web
 
 
 def bot(handle, status='waiting', **extra):
@@ -25,19 +21,13 @@ def host(name, bots, reporting=True, **extra):
 def model(hosts, token=None):
     # /api/fleet gives each bot its `state` (fleet.hosts); the fixtures get it the same way
     hosts = [{**h, 'bots': [{**b, 'state': fleet.bot_state(b, h['reporting'])} for b in h['bots']]} for h in hosts]
-    src = web.FLEET_ALERTS_JS + '\nconst a = JSON.parse(require("fs").readFileSync(0, "utf8"));' \
-        '\nprocess.stdout.write(JSON.stringify(fleetAlertsModel(a.hosts, a.token)));'
-    out = subprocess.run([NODE, '-e', src], input=json.dumps({'hosts': hosts, 'token': token}),
-                         capture_output=True, text=True, timeout=30)
-    assert out.returncode == 0, out.stderr
-    return json.loads(out.stdout)
+    return json.loads(json.dumps(fleet_alerts.build(hosts, token)))
 
 
 def text(alert):
     return ' '.join(p if isinstance(p, str) else p.get('code') or p.get('text') or p.get('time') or '' for p in alert['text'])
 
 
-@unittest.skipUnless(NODE, 'node is not installed')
 class FleetAlerts(unittest.TestCase):
     def test_usage_alert_is_grouped_and_says_nothing_needs_doing(self):
         reason = 'out of codex usage: weekly limit; resets Monday'
@@ -98,8 +88,7 @@ class FleetAlerts(unittest.TestCase):
         self.assertEqual(m['alerts'][0]['buttons'], [])
 
     def test_the_words_the_alert_hides_are_the_keepers(self):
-        words = web.FLEET_ALERTS_JS.split("var FLEET_NO_IMAGE = '")[1].split("'")[0]
-        self.assertIn(words, (Path(__file__).resolve().parents[1] / 'bin' / 'keeper').read_text())
+        self.assertIn(fleet_alerts.NO_IMAGE, (Path(__file__).resolve().parents[1] / 'bin' / 'keeper').read_text())
 
     def test_a_down_runtime_hides_a_harness_login_by_its_state_but_not_a_secret(self):
         down = dict(setting='docker', state='down', detail='x')
@@ -150,6 +139,30 @@ class FleetAlerts(unittest.TestCase):
         moved = dict(want='running', runmode='host', host_flag=False)
         self.assertEqual(model([host('jacs-m5', [bot('mira', **moved)])])['banner']['n'], 1,
                          'a bot moved back but still running on the host stays in the banner')
+
+    def test_the_bell_and_the_page_share_the_list_and_only_a_human_gets_the_buttons(self):      # #918
+        from fastapi.testclient import TestClient
+        import os
+        import tempfile
+        import threading
+        from app import main
+        with tempfile.TemporaryDirectory() as tmp:
+            db.DB_PATH = os.path.join(tmp, 'board.db')
+            db._local = threading.local()
+            with TestClient(main.app) as c:
+                keeper = c.post('/api/agents', json={'handle': 'keeper-box', 'kind': 'keeper'}).json()['token']
+                human = {'Authorization': 'Bearer ' + c.post('/api/agents', json={'handle': 'op', 'kind': 'human'}).json()['token']}
+                c.put('/api/fleet/hosts/box', headers={'Authorization': 'Bearer ' + keeper}, json={'bots': [], 'credentials': [
+                    {'name': 'claude', 'kind': 'login', 'state': 'missing', 'detail': 'not logged in'}]}).raise_for_status()
+                bell = [a['text'] for a in c.get('/api/status').json()['attention'] if a['where'] == 'fleet']
+                page = c.get('/api/fleet', headers=human).json()['alerts']['alerts']
+                self.assertEqual([fleet_alerts.line(a) for a in page], ['claude missing on box: not logged in'])
+                for a in page:
+                    self.assertIn(fleet_alerts.line(a), bell, 'one list: the bell has each alert as one line')
+                self.assertEqual([a['buttons'] for a in c.get('/api/fleet').json()['alerts']['alerts']], [[]], 'a reader who is not a human gets the list to read, with nothing to press')
+                self.assertNotIn('items', json.dumps(c.get('/api/status').json()))
+            if hasattr(db._local, 'conn'):
+                db._local.conn.close()
 
     def test_the_page_renders_the_script_and_a_placeholder_not_the_alerts(self):
         page = web.fleet_page('board')

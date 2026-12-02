@@ -383,7 +383,7 @@ class Page(unittest.TestCase):
             'bots': [], 'credentials': [{'name': 'claude', 'kind': 'login', 'state': 'rejected', 'held': 1,
                                          'detail': 'token rejected: API Error: 401 OAuth access token is invalid.'}]})
         self.assertEqual(self.client.get('/api/fleet').json()['hosts'][0]['credentials'][0]['state'], 'rejected')
-        self.assertIn('claude rejected on box, 1 bot held', str(self.client.get('/api/status').json()['attention']))
+        self.assertIn('claude rejected on box: token rejected', str(self.client.get('/api/status').json()['attention']))
 
     def test_the_fleet_claude_token_is_flagged_two_weeks_before_a_year(self):
         admin = {'Authorization': 'Bearer ' + self.client.post('/api/agents', json={'handle': 'op', 'kind': 'human'}).json()['token']}
