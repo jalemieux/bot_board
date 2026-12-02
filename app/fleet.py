@@ -313,11 +313,8 @@ def forge_url() -> str:
     return url if url.startswith(("http://", "https://")) else ""
 
 
-def forge_token(read: bool = False) -> str:
-    """The value of FORGEJO_TOKEN, or of FORGEJO_READ_TOKEN when `read` is set and it exists, or "" (#715). The one
-    place the board takes a secret's value for itself, and the only two it can take. Only app/forge.py calls it
-    (tests/test_forge.py checks); no endpoint or log returns the value."""
-    names = ("FORGEJO_READ_TOKEN", "FORGEJO_TOKEN") if read else ("FORGEJO_TOKEN",)
+def _secret_value(*names: str) -> str:
+    """The value of the first of these fleet secrets that is set, or "". The one place the board takes a secret's value for itself."""
     for name in names:
         r = db.conn().execute("SELECT value FROM fleet_secrets WHERE name=?", (name,)).fetchone()
         if r and r["value"]:
@@ -325,12 +322,18 @@ def forge_token(read: bool = False) -> str:
     return ""
 
 
+def forge_token(read: bool = False) -> str:
+    """The value of FORGEJO_TOKEN, or of FORGEJO_READ_TOKEN when `read` is set and it exists, or "" (#715). Only app/forge.py calls it
+    (tests/test_forge.py checks); no endpoint or log returns the value. The board takes three secrets' values for itself and no
+    others: this one, with its read twin, and GH_TOKEN (`github_token`)."""
+    return _secret_value(*(("FORGEJO_READ_TOKEN", "FORGEJO_TOKEN") if read else ("FORGEJO_TOKEN",)))
+
+
 def github_token() -> str:
     """The value of GH_TOKEN, or "" (#991). The board reads GitHub with the one token the bots write with: a person sets it under
     Shared secrets and no other route takes a GitHub credential. Only app/github.py calls it (tests/test_github_token.py checks);
     no endpoint, log line or error returns the value."""
-    r = db.conn().execute("SELECT value FROM fleet_secrets WHERE name=?", ("GH_TOKEN",)).fetchone()
-    return r["value"] if r and r["value"] else ""
+    return _secret_value("GH_TOKEN")
 
 
 PRIVATE_REPORT = ("secrets_version", "secret_collisions", "host_allowed")      # in a box's report, for humans only: GET /api/fleet drops them for anyone else (host_allowed: which bots may run unconfined on the box, #927)

@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from fastapi.testclient import TestClient       # noqa: E402
 from app import db, fleet, github, main, outbound, status   # noqa: E402
+from test_repo_detect import Client                         # noqa: E402
 
 SECRET = "github_pat_" + "Zq9" * 12
 
@@ -63,18 +64,36 @@ class Board(unittest.TestCase):
 
     def test_the_token_is_in_no_answer_log_line_or_error(self):
         fleet.set_secret("GH_TOKEN", SECRET, "jac")
-        seen = {}
+        sent = []
 
-        def reply(req, timeout=None):
-            seen["auth"] = req.get_header("Authorization")
-            raise urllib.error.HTTPError(req.full_url, 401, "bad", {}, io.BytesIO(b"{}"))
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(outbound.OPENER, "open", reply), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            with self.assertRaises(github.GitHubError) as caught:
-                github.get_repository("acme", "site")
-        self.assertEqual(seen["auth"], "Bearer " + SECRET, "it is sent to GitHub, and only there")
-        for where in (str(caught.exception), repr(caught.exception), getattr(caught.exception, "why", ""), out.getvalue(), err.getvalue()):
-            self.assertNotIn(SECRET, where)
+        def answer(status, headers=None):
+            def opener(req, timeout=None):
+                sent.append(req.get_header("Authorization"))
+                if status >= 400:
+                    raise urllib.error.HTTPError(req.full_url, status, "x", headers or {}, io.BytesIO(b"{}"))
+                return Client().reply(status, b'{"full_name": "o/n", "private": false}')
+            return opener
+        out, err, results = io.StringIO(), io.StringIO(), []
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            for status, hdr in ((200, None), (404, None), (401, None), (403, {"x-ratelimit-remaining": "0"}), (301, None), (500, None)):
+                github.forget_limit()
+                with mock.patch.object(outbound.OPENER, "open", answer(status, hdr)):
+                    try:
+                        results.append(repr(github.get_repository("o", "n")))
+                    except github.GitHubError as exc:
+                        results.append(f"{exc} {repr(exc)} {exc.why} {exc.retry_at}")
+
+            def down(req, timeout=None):
+                raise urllib.error.URLError("no route")
+            with mock.patch.object(outbound.OPENER, "open", down):
+                try:
+                    github.get_repository("o", "n")
+                except github.GitHubError as exc:
+                    results.append(f"{exc} {repr(exc)}")
+        self.assertIn("Bearer " + SECRET, sent, "it is sent to GitHub, in the header, and only there")
+        blob = " ".join(results) + out.getvalue() + err.getvalue()
+        self.assertNotIn(SECRET, blob)
+        self.assertNotIn("Bearer", blob)
         for path in ("/api/fleet/secrets", "/api/status", "/api/me", "/api/hooks/forgejo", "/api/fleet"):
             self.assertNotIn(SECRET, self.client.get(path, headers=self.human).text, path)
 
@@ -100,6 +119,8 @@ class Board(unittest.TestCase):
         self.assertIn("Shared secrets", notes[0])
         fleet.set_secret("GH_TOKEN", SECRET, "jac")
         self.assertFalse([a for a in status.rollup()["attention"] if "separate GitHub token" in a["text"]], "set: the bell stops saying it")
+        self.client.delete("/api/fleet/secrets/GH_TOKEN", headers=self.human)
+        self.assertFalse([a for a in status.rollup()["attention"] if "separate GitHub token" in a["text"]], "and does not say it again if it is removed later")
 
     def test_a_board_with_no_old_token_says_nothing(self):
         c = db.conn()

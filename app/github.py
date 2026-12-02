@@ -80,7 +80,14 @@ def retire_old_token() -> bool:
 def gone_notice() -> bool:
     """Whether the bell should say the old token is gone: it was, and GH_TOKEN is not set yet."""
     from . import fleet
-    return bool(db.conn().execute("SELECT 1 FROM registry_meta WHERE key=?", (GONE,)).fetchone()) and not fleet.github_token()
+    if not db.conn().execute("SELECT 1 FROM registry_meta WHERE key=?", (GONE,)).fetchone():
+        return False
+    if fleet.github_token():
+        with db._write_lock:
+            db.conn().execute("DELETE FROM registry_meta WHERE key=?", (GONE,))      # said once: set, it is not said again if it is removed later
+            db.conn().commit()
+        return False
+    return True
 
 
 NOTICE = ("The board's separate GitHub token is gone. Set `GH_TOKEN` under Shared secrets on the Configuration page (a fine-grained token, "
