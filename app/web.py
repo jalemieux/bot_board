@@ -3207,6 +3207,7 @@ function listSecrets() {
   secretCall('GET').then(function (d) {
     claudeCard(d.secrets, d.claude_token_due);
     box.textContent = '';
+    var GH_NAME = 'GH_TOKEN';      // the one name of the GitHub token (#992)
     var body = sEl('tbody'), boxes = d.boxes || [], ghRow = null;
     d.secrets.forEach(function (x) {
       var cell = sEl('td', {'data-label': 'Value', 'class': 'mono', text: x.plain && x.value ? x.value : '\\u2026' + x.ends}), acts = sEl('td', {'class': 'secret-acts'});
@@ -3220,7 +3221,7 @@ function listSecrets() {
       var nameCell = sEl('td', {'class': 'mono secret-name', text: x.name});
       if (clash.length) nameCell.appendChild(sEl('div', {'class': 'sub secret-clash', text: 'also set in the environment of ' + clash.join(', ') + '; the value set here is used where the harness reads it'}));
       var tr = sEl('tr', null, nameCell, cell, sEl('td', {'data-label': 'Set by', text: '@' + x.set_by}), secretWhen(x.set_at), acts);
-      if (x.name === 'GH_TOKEN') ghRow = tr;
+      if (x.name === GH_NAME) ghRow = tr;
       body.appendChild(tr);
     });
     var plainName = d.plain_name, shape = 'Capitals, digits and underscores, ending in _TOKEN, _KEY or _SECRET, or ' + plainName + '.';
@@ -3230,13 +3231,13 @@ function listSecrets() {
     var add = sEl('button', {type: 'button', 'class': 'primary', text: 'Add', disabled: ''}), hint = sEl('p', {id: 'secrethint', 'class': 'sub', text: shape});
     // the GitHub token: one name, GH_TOKEN, which the bots write with and the board reads with (#992, docs/github-token.md). The permission list
     // is not printed until a pull request has been tried end to end with a real token, so the hint says only what is true now.
-    var GH_HINT = 'GH_TOKEN: a fine-grained token on the repositories to use. It needs write access.';
-    var GITHUB_NOTE = 'The bots and the board read GH_TOKEN, not GITHUB_TOKEN. Name it exactly GH_TOKEN.';      // a note, not a block: another tool may want the name
+    var GH_HINT = GH_NAME + ': a fine-grained token on the repositories to use. It needs write access.';
+    var GITHUB_NOTE = 'The board reads ' + GH_NAME + ', not GITHUB_TOKEN. Name it exactly ' + GH_NAME + '.';      // a note, not a block: another tool may want the name
     var check = function () {
       var bad = name.value && !SECRET_NAME.test(name.value);
       hint.className = 'sub' + (bad ? ' secret-err' : '');
       hint.textContent = bad ? 'Not accepted: use ' + shape.charAt(0).toLowerCase() + shape.slice(1)
-        : name.value.trim() === 'GH_TOKEN' ? GH_HINT : /^github/i.test(name.value.trim()) ? GITHUB_NOTE : shape;
+        : name.value.trim() === GH_NAME ? GH_HINT : /^github/i.test(name.value.trim()) ? GITHUB_NOTE : shape;
       var want = name.value.trim() === plainName ? 'text' : 'password';
       if (val.type !== want) { val.value = ''; val.type = want; val.setAttribute('autocomplete', want === 'text' ? 'off' : 'new-password'); }     // a typed secret never turns visible
       add.disabled = !(SECRET_NAME.test(name.value) && val.value);
@@ -3254,7 +3255,7 @@ function listSecrets() {
       listSecrets.landed = true;
       var sec = document.getElementById('secrets');
       if (ghRow) { if (ghRow.scrollIntoView) ghRow.scrollIntoView(); }
-      else { name.value = 'GH_TOKEN'; check(); if (sec && sec.scrollIntoView) sec.scrollIntoView(); name.focus(); }
+      else { name.value = GH_NAME; check(); if (sec && sec.scrollIntoView) sec.scrollIntoView(); name.focus(); }
     }
   }, function (e) { box.textContent = e.message; });
 }

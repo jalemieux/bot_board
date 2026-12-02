@@ -423,7 +423,8 @@ function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'gith
 // Where the board's GitHub token goes (#986, #991, #992). One token, GH_TOKEN, under Shared secrets: the bots write with it and the board reads
 // with it. The kind of token is one constant and the place one link, used by the Events line and the lookup box; the permissions are not in these
 // texts: they are printed once, where the name is typed.
-var TOKEN_KIND = 'a fine-grained token named exactly GH_TOKEN (it starts with github_pat_)';
+var TOKEN_NAME = 'GH_TOKEN';
+var TOKEN_KIND = 'a fine-grained token named exactly ' + TOKEN_NAME + ' (it starts with github_pat_)';
 function tokenLink() { return h('a', {href: '/configuration#secrets', text: 'Shared secrets on the Configuration page'}); }
 // How events reach the board, one line (sage's mockup). A GitHub repository's line comes from the poll's own status (`repository_events`),
 // which says how the last visit went; it promises nothing about how late an event is. It returns a string, or a list of strings
@@ -435,8 +436,8 @@ function eventsLine(host, ev) {
   if (out === 'missed') return 'The board checks GitHub about once a minute. The last check found more events than it could read, so some were skipped.';
   if (out === 'rate_limited') return 'GitHub asked the board to wait. It checks again at ' + (clockOf(ev.retry_at) || 'a later time') + '.';
   if (out === 'no_token') return ['The board cannot see this repository: it may be private, or the name may be wrong. If it is private, a human adds ' + TOKEN_KIND + ' under ', tokenLink(), ', with access to this repository.'];
-  if (out === 'token_rejected') return ['GitHub refused GH_TOKEN. It may have expired or been revoked. A human replaces it under ', tokenLink(), '.'];
-  if (out === 'not_found') return ['The board cannot find this repository on GitHub: the name may be wrong, or GH_TOKEN does not include this repository. Check the link. A human gives it access to this repository, under ', tokenLink(), '.'];
+  if (out === 'token_rejected') return ['GitHub refused ' + TOKEN_NAME + '. It may have expired or been revoked. A human replaces it under ', tokenLink(), '.'];
+  if (out === 'not_found') return ['The board cannot find this repository on GitHub: the name may be wrong, or ' + TOKEN_NAME + ' does not include this repository. Check the link. A human gives it access to this repository, under ', tokenLink(), '.'];
   if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
   return 'The board has not checked GitHub yet. It does so about once a minute.';
 }
@@ -486,7 +487,7 @@ function foundBox(r, typed, choose, again, bare) {
   } else if (r.result === 'not_checked') {
     kind += ' caution'; title = 'Not checked on GitHub';
     var why = r.why === 'no_token' ? ['and GitHub does not show it without a token. It may be private, or the name may be wrong. Check the spelling. If it is private, a human adds ' + TOKEN_KIND + ' under ', tokenLink(), ', with access to this repository. Then check again.']
-      : r.why === 'token_rejected' ? ['GitHub refused GH_TOKEN. It may have expired or been revoked. A human replaces it under ', tokenLink(), '. Then check again.']
+      : r.why === 'token_rejected' ? ['GitHub refused ' + TOKEN_NAME + '. It may have expired or been revoked. A human replaces it under ', tokenLink(), '. Then check again.']
       : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
       : 'GitHub could not be reached just now. Check again in a minute.';
     var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
@@ -495,7 +496,7 @@ function foundBox(r, typed, choose, again, bare) {
     body = [h('p', {'class': 'sub'}, typed + ' is not on this fleet’s Forgejo' + (r.why === 'no_token' ? ', ' : '. '), why), h('p', null, again_btn), trust(typed, bare, choose)];
   } else {
     kind += ' caution'; title = 'Not found';
-    body = [h('p', {'class': 'sub'}, typed + ' is on neither this fleet’s Forgejo nor GitHub. The name may be wrong, or GH_TOKEN does not include this repository. Check the spelling. A human gives it access to this repository, under ', tokenLink(), '.'), trust(typed, bare, choose)];
+    body = [h('p', {'class': 'sub'}, typed + ' is on neither this fleet’s Forgejo nor GitHub. The name may be wrong, or ' + TOKEN_NAME + ' does not include this repository. Check the spelling. A human gives it access to this repository, under ', tokenLink(), '.'), trust(typed, bare, choose)];
   }
   return h('div', {'class': kind, role: 'status'}, h('b', {'class': 't', text: title}), body);
 }

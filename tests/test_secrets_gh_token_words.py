@@ -60,7 +60,7 @@ const type = t => { const n = nameField(); n.value = t; n.handlers.input(); };
   assert.equal(hint().textContent, 'GH_TOKEN: a fine-grained token on the repositories to use. It needs write access.');
   assert.ok(!hint().textContent.includes('Contents'), 'the permission list is held until a pull request has been tried end to end');
   type('GITHUB_TOKEN');
-  assert.equal(hint().textContent, 'The bots and the board read GH_TOKEN, not GITHUB_TOKEN. Name it exactly GH_TOKEN.');
+  assert.equal(hint().textContent, 'The board reads GH_TOKEN, not GITHUB_TOKEN. Name it exactly GH_TOKEN.');
   assert.ok(!hint().className.includes('secret-err'), 'a note, not an error');
   const add = BOXES.secretlist.all('button').find(b => b.textContent === 'Add');
   BOXES.secretlist.all('input')[1].value = 'x'; BOXES.secretlist.all('input')[1].handlers.input();
