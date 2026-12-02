@@ -14,8 +14,10 @@ GET /api/me/profile. Nothing is pushed into a running session: the launcher poll
 the composed AGENTS.md (identity_text) is what it compares, so an edit reaches a bot at
 its next prompt.
 
-The files under docs/skills/ and docs/profiles/ are seed: loaded once, at the first
-start of a board without a registry; after that the board is the source of truth.
+The files under docs/skills/ are the product's own skills and are not copied into the database (docs/where-files-live.md):
+a skill is found by name, the database's current revision when this board has one, else the shipped file. A skill nobody
+edited has no row, so a release changes it for every bot at the board's next update. The starters under docs/profiles/ are
+seed: loaded when a board has no profile of the name, after which the board is the source of truth.
 """
 from __future__ import annotations
 
@@ -23,6 +25,8 @@ import hashlib
 import json
 import os
 import re
+import stat
+import time
 
 from . import db
 from .errors import Conflict      # one class for every module (#844)
@@ -221,7 +225,57 @@ def _check_name(name: str) -> str:
     return name
 
 
+_shipped_cache: dict[str, tuple] = {}      # path -> (mtime_ns, size, the shipped skill or None, when it was last checked)
+SHIPPED_RECHECK = 1.0      # seconds a file is trusted unchanged: base_skills() asks for every skill on every prompt
+
+
+def shipped_skill(name: str) -> dict | None:
+    """The skill the product ships under docs/skills/<name>/SKILL.md, or None: no such file, or one this board will not serve.
+    Only a name that passes _check_name reaches the filesystem, joined to the fixed directory. The file is read as text and
+    never evaluated; it must be a regular file, not a symlink, and not larger than a body may be. The parse is cached by
+    modification time. `hash` is the sha256 of the file's bytes."""
+    name = _check_name(name)
+    folder = os.path.join(SKILLS_DIR, name)
+    path = os.path.join(folder, "SKILL.md")
+    hit = _shipped_cache.get(path)
+    if hit and time.monotonic() - hit[3] < SHIPPED_RECHECK:
+        return hit[2]
+    try:
+        st = os.lstat(path)
+        if (not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(os.lstat(folder).st_mode) or st.st_size > MAX_BODY + 4096
+                or os.path.dirname(os.path.dirname(os.path.realpath(path))) != os.path.realpath(SKILLS_DIR)):
+            return None
+    except OSError:
+        return None
+    hit = _shipped_cache.get(path)
+    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        _shipped_cache[path] = (*hit[:3], time.monotonic())
+        return hit[2]
+    found = None
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(MAX_BODY + 4097)
+        front, body = parse_front(raw.decode("utf-8"))
+        description = str(front.get("description") or "").strip()
+        if (description and body.strip() and len(body.encode("utf-8")) <= MAX_BODY
+                and str(front.get("name") or name).strip().lower() == name):
+            found = {"name": name, "description": description[:500], "body": body.strip() + "\n",
+                     "base": front.get("base") is True, "hash": hashlib.sha256(raw).hexdigest()}
+    except (OSError, UnicodeDecodeError, ValueError):
+        pass
+    _shipped_cache[path] = (st.st_mtime_ns, st.st_size, found, time.monotonic())
+    return found
+
+
+def _shipped_names() -> list[str]:
+    try:
+        return sorted(n for n in os.listdir(SKILLS_DIR) if NAME_RE.match(n) and n != "drift")
+    except OSError:
+        return []
+
+
 def _skill(row, body: bool = True) -> dict:
+    """A database revision, as it was written. Not what a bot reads: that is _effective."""
     fields = json.loads(row["fields"] or "{}")
     out = {"name": row["name"], "description": fields.get("description", ""), "revision": row["revision"],
            "reason": row["reason"], "author": row["author"] or "board", "updated_at": row["created_at"],
@@ -231,9 +285,44 @@ def _skill(row, body: bool = True) -> dict:
     return out
 
 
+def _current_row(name: str):
+    return db.conn().execute(_CURRENT + " AND s.name=?", (name,)).fetchone()
+
+
+def _effective(name: str, body: bool = True) -> dict | None:
+    """What this board serves for a skill: the database's current revision when it has one, else the shipped file; None when
+    there is neither, or the skill was deleted (a tombstone hides a shipped one too). `source` says which: shipped (the
+    file: no row, or a revision that says use the shipped one), override (a revision, and a shipped file by that name) or
+    mine. `revision` is the database revision (0 when there is no row), and `token` what a bot's launcher compares: the revision
+    number, or shipped:<8 of the file's hash> when the file serves it (resolve gives it as the skill's revision)."""
+    name = _check_name(name)
+    row = _current_row(name)
+    if row is not None and row["deleted"]:
+        return None
+    ship = shipped_skill(name)
+    if row is not None:
+        out = _skill(row, body)
+        if json.loads(row["fields"] or "{}").get("use") != "shipped":
+            out.update(source="override" if ship else "mine", token=row["revision"])
+            return out
+        if ship is None:
+            return None
+        out.update(source="shipped", token="shipped:" + ship["hash"][:8], description=ship["description"], base=ship["base"])
+        if body:
+            out["body"] = ship["body"]
+        return out
+    if ship is None:
+        return None
+    out = {"name": name, "description": ship["description"], "revision": 0, "reason": "", "author": "board",
+           "updated_at": "", "deleted": False, "base": ship["base"], "source": "shipped", "token": "shipped:" + ship["hash"][:8]}
+    if body:
+        out["body"] = ship["body"]
+    return out
+
+
 def _is_base(name: str) -> bool:
-    row = db.conn().execute(_CURRENT + " AND s.name=? AND s.deleted=0", (name,)).fetchone()
-    return bool(row) and _skill(row, body=False)["base"]
+    sk = _effective(name, body=False)
+    return bool(sk) and sk["base"]
 
 
 def base_skills() -> list[dict]:
@@ -242,17 +331,18 @@ def base_skills() -> list[dict]:
 
 
 def list_skills() -> list[dict]:
-    rows = db.conn().execute(_CURRENT + " AND s.deleted=0 ORDER BY s.name").fetchall()
+    names = {r["name"].lower() for r in db.conn().execute("SELECT DISTINCT name FROM skills")} | set(_shipped_names())
     used = used_by()
-    return [{**_skill(r, body=False), "used_by": used.get(r["name"].lower(), [])} for r in rows]
+    out = [{**sk, "used_by": used.get(n, [])} for n in sorted(names) if (sk := _effective(n, body=False))]
+    return out
 
 
 def get_skill(name: str) -> dict:
     name = _check_name(name)
-    row = db.conn().execute(_CURRENT + " AND s.name=?", (name,)).fetchone()
-    if row is None or row["deleted"]:
+    sk = _effective(name)
+    if sk is None:
         raise KeyError(f"no skill named {name}")
-    return {**_skill(row), "used_by": used_by().get(name, [])}
+    return {**sk, "used_by": used_by().get(name, [])}
 
 
 def current_revision(name: str) -> int:
@@ -295,6 +385,16 @@ def put_skill(name: str, body: str, fields: dict | None, base_revision: int, rea
         base = fields["base"] if "base" in fields else bool(current) and _is_base(name)
         if base:
             stored["base"] = True
+        # What an override was made against, so the page can say the shipped one changed since. An edit of an override keeps
+        # it; the file's hash is taken only when the write starts the override: no row, or a revision that says use the file.
+        row = _current_row(name)
+        fields_now = json.loads(row["fields"] or "{}") if row is not None and not row["deleted"] else {}
+        if fields_now.get("use") != "shipped" and fields_now.get("shipped_hash"):
+            stored["shipped_hash"] = fields_now["shipped_hash"]
+        elif not fields_now or fields_now.get("use") == "shipped":
+            ship = shipped_skill(name)
+            if ship:
+                stored["shipped_hash"] = ship["hash"]
         c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
                   (name, current + 1, json.dumps(stored), body.strip() + "\n", (reason or "")[:500],
                    agent["id"] if agent else None, db.now()))
@@ -313,7 +413,7 @@ def delete_skill(name: str, base_revision: int, reason: str, agent: dict | None)
                        " edit them to drop it, then delete the skill")
     with db._write_lock, db.conn() as c:
         current = current_revision(name)
-        if not current:
+        if not current and not shipped_skill(name):
             raise KeyError(f"no skill named {name}")
         if base_revision != current:
             raise Conflict(f"{name} is at revision {current}, not {base_revision}: read it again and retry")
@@ -328,7 +428,10 @@ def skill_history(name: str, limit: int = 50) -> list[dict]:
     rows = db.conn().execute("SELECT s.*, a.handle author FROM skills s LEFT JOIN agents a ON a.id=s.author_id"
                              " WHERE s.name=? ORDER BY s.revision DESC LIMIT ?", (name, limit)).fetchall()
     if not rows:
-        raise KeyError(f"no skill named {name}")
+        sk = _effective(name)      # shipped and never written: its one state is the file
+        if sk is None:
+            raise KeyError(f"no skill named {name}")
+        return [sk]
     return [_skill(r) for r in rows]
 
 
@@ -445,7 +548,7 @@ def _clean_skills(skills) -> list[dict]:
         if name in seen:
             continue
         seen.add(name)
-        if not db.conn().execute(_CURRENT + " AND s.name=? AND s.deleted=0", (name,)).fetchone():
+        if _effective(name, body=False) is None:
             raise ValueError(f"no skill named {name}: add it to the registry first")
         out.append({"name": name, "mandatory": bool(s.get("mandatory"))})
     return out
@@ -607,10 +710,10 @@ def resolve(profile: dict | None) -> list[dict]:
         except (KeyError, ValueError):
             continue
         out.append({"name": sk["name"], "mandatory": bool(s.get("mandatory")) or sk["base"], "base": sk["base"],
-                    "description": sk["description"], "revision": sk["revision"]})
+                    "description": sk["description"], "revision": sk["token"]})
     listed = {s["name"] for s in out}
     out += [{"name": sk["name"], "mandatory": True, "base": True, "description": sk["description"],
-             "revision": sk["revision"]} for sk in base_skills() if sk["name"] not in listed]
+             "revision": sk["token"]} for sk in base_skills() if sk["name"] not in listed]
     return out
 
 
@@ -861,48 +964,25 @@ def templates() -> list[dict]:
 
 
 def drift() -> list[dict]:
-    """The skills whose copy under docs/skills differs from the registry's current revision (#745). A merged change
-    to a skill file does not reach bots by itself, since the registry keeps its own copy and seeds a skill once;
-    this says which differ, and changes nothing. A skill the registry has deleted stays out (deleting sticks);
-    a skill only the registry has is not a difference. Each entry: name, state ("differs" or "missing"), and the
-    registry's revision (0 when missing)."""
+    """The skills this board holds its own revision of whose shipped file differs from it (#745). A skill with no row is served
+    from the file, so it cannot differ; a deleted one stays out (deleting sticks); a skill only the board has is not a difference.
+    Each entry: name, state ("differs"), and the board's revision."""
     out = []
-    if not os.path.isdir(SKILLS_DIR):
-        return out
-    for name in sorted(os.listdir(SKILLS_DIR)):
-        path = os.path.join(SKILLS_DIR, name, "SKILL.md")
-        if not os.path.isfile(path):
+    for name in _shipped_names():
+        row, ship = _current_row(name), shipped_skill(name)
+        if row is None or row["deleted"] or ship is None or json.loads(row["fields"] or "{}").get("use") == "shipped":
             continue
-        with open(path, encoding="utf-8") as fh:
-            front, body = parse_front(fh.read())
-        row = db.conn().execute(_CURRENT + " AND s.name=?", (name,)).fetchone()
-        if row is None:
-            out.append({"name": name, "state": "missing", "revision": 0})
-        elif not row["deleted"]:
-            stored = _skill(row)
-            if stored["body"].strip() != body.strip() or stored["description"] != str(front.get("description") or "").strip()[:500]:
-                out.append({"name": name, "state": "differs", "revision": row["revision"]})
+        stored = _skill(row)
+        if stored["body"].strip() != ship["body"].strip() or stored["description"] != ship["description"]:
+            out.append({"name": name, "state": "differs", "revision": row["revision"]})
     return out
 
 
 def seed() -> None:
-    """Every docs/skills/<name>/SKILL.md the board has no revision of becomes an authored skill
-    at revision 1, at every start: a skill shipped after a board's first start arrives at its
-    next one, and a deleted skill keeps its tombstone revision, so deleting sticks. The
-    starters under docs/profiles/ work the same way (#631): a starter whose name no profile has
-    ever had becomes a profile, at every start, so one shipped after a board's first start
-    arrives at its next. A deleted profile keeps its name, so deleting one sticks."""
+    """The starters under docs/profiles/ become profiles: a starter whose name no profile has ever had becomes one, at every
+    start, so one shipped after a board's first start arrives at its next (#631). A deleted profile keeps its name, so
+    deleting one sticks. Skills are not copied: the files under docs/skills are read where they are (docs/where-files-live.md)."""
     c = db.conn()
-    if os.path.isdir(SKILLS_DIR):
-        for name in sorted(os.listdir(SKILLS_DIR)):
-            path = os.path.join(SKILLS_DIR, name, "SKILL.md")
-            if not os.path.isfile(path) or current_revision(name):
-                continue
-            with open(path, encoding="utf-8") as fh:
-                try:
-                    put_skill(name, fh.read(), None, 0, f"seeded from docs/skills/{name}", None)
-                except ValueError:
-                    continue
     for t in templates():
         if c.execute("SELECT 1 FROM profiles WHERE name=?", (t["name"],)).fetchone():
             continue                 # it exists, or existed and was deleted

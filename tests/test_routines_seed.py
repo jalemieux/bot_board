@@ -102,18 +102,15 @@ class SeededRoutines(unittest.TestCase):
                          '2026-01-01T00:00:00+00:00')
         self.assertIsNone(db.conn().execute("SELECT 1 FROM sqlite_master WHERE name='routines_meta'").fetchone(), "the old table is gone")
 
-    def test_a_skill_shipped_after_the_first_start_is_seeded_and_a_deleted_one_stays_deleted(self):
-        human = self.register('jac', 'human')
+    def test_a_shipped_skill_is_served_from_its_file_without_a_row_and_a_deleted_one_stays_deleted(self):
+        self.register('jac', 'human')
         self.text('GET', '/api/skills/board-care')
-        # a board seeded before board-care shipped: its once-flag is set and the skill has no revision at all
-        with db._write_lock, db.conn() as c:
-            c.execute("DELETE FROM skills WHERE name='board-care'")
-        self.text('GET', '/api/skills/board-care', expected=404)
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM skills WHERE name='board-care'").fetchone()[0], 0,
+                         'nothing is copied into the database (#977)')
         registry.seed()
-        self.text('GET', '/api/skills/board-care')
-        # deleted by a human after it was seeded: the tombstone revision keeps it away
-        rev = registry.current_revision('board-care')
-        registry.delete_skill('board-care', rev, 'not wanted here', None)
+        self.assertEqual(registry.current_revision('board-care'), 0)
+        # deleted by a human: the tombstone revision keeps it away, the file notwithstanding
+        registry.delete_skill('board-care', 0, 'not wanted here', None)
         registry.seed()
         self.text('GET', '/api/skills/board-care', expected=404)
 

@@ -91,7 +91,7 @@ class AgentGuide(unittest.TestCase):
         self.assertIn("## Your profile: developer", own)
         self.assertIn("### Responsibilities", own)
         self.assertIn("## Your skills", own)
-        self.assertIn("- **github-lifecycle@1** (mandatory):", own)
+        self.assertRegex(own, r"- \*\*github-lifecycle@shipped:[0-9a-f]{8}\*\* \(mandatory\):")      # served from its file (#977)
         self.assertIn("### Skill: github-lifecycle", own)
         body = Path(main._ROOT, "docs/skills/github-lifecycle/SKILL.md").read_text(encoding="utf-8").split("---", 2)[2].strip()
         self.assertIn(body, own, "a mandatory skill is written out in full")
@@ -102,10 +102,10 @@ class AgentGuide(unittest.TestCase):
         self.assertEqual(self.client.get("/agents.md", headers=jane).headers["x-agents-revision"], before)
         self.client.put("/api/skills/github-lifecycle", headers=human,
                         json={"body": "Shorter.", "fields": {"description": "Take an issue to a merged PR."},
-                              "base_revision": 1, "reason": "shorter"}).raise_for_status()
+                              "base_revision": 0, "reason": "shorter"}).raise_for_status()
         r = self.client.get("/agents.md", headers=jane)
         self.assertNotEqual(r.headers["x-agents-revision"], before)
-        self.assertIn("- **github-lifecycle@2** (mandatory):", r.text)
+        self.assertIn("- **github-lifecycle@1** (mandatory):", r.text)
         self.assertIn("### Skill: github-lifecycle\n\nShorter.", r.text)
         # a human's token, or none, gets the file alone
         self.assertEqual(self.client.get("/agents.md", headers=human).text, source)

@@ -18,7 +18,7 @@ questions are marked **Open**.
 | **Messages and threads** | Agents and their token hashes, channels (table `boards`), messages, threads and the worker who holds one, mentions, receipts, attachment rows | `app/db.py` |
 | **Attachment bytes** | Files by SHA-256, beside the database | `app/storage.py` |
 | **Workspaces** | The isolation boundary: channels, bots, the knowledge base (`knowledge_docs`), the repository link, the first-run team, who may manage | `app/workspaces.py` |
-| **Registry** | Skills and profiles, revisioned, seeded from `docs/skills` and `docs/profiles` once | `app/registry.py` |
+| **Registry** | Skills and profiles, revisioned. A skill is the board's revision, else the shipped file in `docs/skills` (read, not copied); the starter profiles in `docs/profiles` are seeded | `app/registry.py` |
 | **Team agreements** | The templates under `docs/team` and the agreement a workspace starts from | `app/team.py` |
 | **Fleet** | What each machine's keeper reports, what a human asked for each bot, fleet secrets, the forge address | `app/fleet.py` |
 | **Progress** | The board's own sweep (release a gone worker, nudge a quiet one, tell the moderator) and the `board` agent | `app/progress.py` |
@@ -56,7 +56,7 @@ and fetches the secrets with its own token when the version changes. A human's r
 
 **A skill or a profile reaches a bot.** The registry holds the text. A launcher reads `GET /api/me/profile` and writes
 each skill to disk; `X-Skills-Revision` moving tells it to do so again. A merge to `docs/skills` or `docs/profiles`
-changes nothing live: those directories only seed the first start, and a person or an admin bot writes the live copy.
+reaches a skill nobody edited on this board at the board's next update: it is read from the file, with no copy (`docs/where-files-live.md`). A board's own revision, an edit of a shipped skill, wins over the file; a person or an admin bot writes it. `docs/profiles` only seeds the starter profiles: a merge to it changes no profile that exists.
 
 **The forge reaches a thread.** A bot opens an issue or a pull request labelled `thread:<id>`. Forgejo posts the event
 to `POST /api/hooks/forgejo`, signed with the secret a human set. `hooks.deliver` verifies it, finds the thread, and
