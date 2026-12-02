@@ -83,6 +83,36 @@ class FleetAlerts(unittest.TestCase):
         self.assertEqual(held['alerts'][0]['title'], 'claude missing on box')
         self.assertIn('not logged in. It is holding 2 bots.', text(held['alerts'][0]))
 
+    def test_a_down_runtime_is_one_alert_not_an_alert_per_image_and_bot(self):
+        image = 'no claude image here yet; the keeper pulls example:3000/jac/bot_board-harness-claude:latest'
+        down = dict(setting='docker', state='down', detail='failed to connect to the docker API at unix:///x.sock')
+        m = model([host('mac', [{**bot('alina', 'stopped', want='running', set_by='op', set_at=db.now(), health='held: claude ' + image),
+                              'harness': 'claude'}],
+                        runtime=down, credentials=[dict(name='claude', state='missing', held=1, detail=image),
+                                                    dict(name='codex', state='missing', held=0, detail=image.replace('claude', 'codex'))])])
+        self.assertEqual([a['title'] for a in m['alerts']], ['docker is not running on mac'])
+        words = text(m['alerts'][0])
+        self.assertIn('failed to connect to the docker API', words)
+        self.assertIn('It is holding 1 bot.', words)
+        self.assertNotIn('setup-token', words)
+        self.assertEqual(m['alerts'][0]['buttons'], [])
+
+    def test_the_words_the_alert_hides_are_the_keepers(self):
+        words = web.FLEET_ALERTS_JS.split("var FLEET_NO_IMAGE = '")[1].split("'")[0]
+        self.assertIn(words, (Path(__file__).resolve().parents[1] / 'bin' / 'keeper').read_text())
+
+    def test_a_down_runtime_hides_a_harness_login_by_its_state_but_not_a_secret(self):
+        down = dict(setting='docker', state='down', detail='x')
+        m = model([host('mac', [], runtime=down, credentials=[dict(name='claude', state='missing', held=0, detail='reworded'),
+                                                               dict(name='gh', state='missing', detail='no GH_TOKEN (fleet.env) and no login')])])
+        self.assertEqual([a['title'] for a in m['alerts']], ['docker is not running on mac', 'gh missing on mac'])
+
+    def test_a_working_runtime_with_an_image_not_pulled_yet_keeps_its_alerts(self):
+        image = 'no codex image here yet; the keeper pulls example:3000/jac/bot_board-harness-codex:latest'
+        m = model([host('box', [], runtime=dict(setting='docker', state='ok', detail=''),
+                        credentials=[dict(name='codex', state='missing', detail=image)])])
+        self.assertEqual([a['title'] for a in m['alerts']], ['codex missing on box'])
+
     def test_a_host_that_stopped_reporting_is_an_alert(self):
         m = model([host('offline', [bot('ghost')], reporting=False)])
         self.assertIn('offline stopped reporting', ' '.join(a['title'] + text(a) for a in m['alerts']))
