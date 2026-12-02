@@ -112,7 +112,8 @@ class Workspaces(Base):
         for path in ('/w/game', '/w/game/c/game', '/w/game/unread', '/w/game/mentions'):
             self.assertEqual(self.client.get(path).status_code, 200, path)
         self.assertEqual(self.client.get('/w/nowhere').status_code, 404)
-        self.assertIn('"workspaces": ["', self.client.get('/w/game').text.replace('\\u0022', '"'), 'the page knows the workspaces for the switcher')
+        self.assertNotIn('"workspaces"', self.client.get('/w/game').text.replace('\\u0022', '"'), 'the page embeds no list: its script reads /api/workspaces (#862)')
+        self.assertIn('game', [w['slug'] for w in self.call('GET', '/api/workspaces', auth=self.human)['workspaces']])
         self.post(self.ada, 'zebra in game', channel='game')
         self.post(self.milo, 'zebra in other', channel='other')
         here = self.client.get('/search?q=zebra&workspace=game').text
@@ -129,7 +130,7 @@ class Workspaces(Base):
                        "'Outside the agreement'", "/knowledge/team/agreement.md", "ev.key === 'Escape'",
                        "ev.key !== 'Tab'", "root.appendChild(ov)", "(danger ? cancel :", "fail(e.message)",
                        "'Pause team'", "'Resume team'", "The team is paused", "Promise.allSettled",
-                       "function hostBlock(", "move back to a container…", "if (b.host_flag) d.appendChild(hostBlock(b, ctx))", "its Mac is not reporting",
+                       "function hostBlock(", "function runsPart(", "where it runs…", "if (b.host_flag) d.appendChild(hostBlock(b, ctx))", "its machine is not reporting",
                        "function stopDialog(", "body.threads = choice", "stopDialog(b, true, ctx)", "ctx.stopThreads(b)"):
             self.assertIn(needle, workspace_web.WS_JS)
         self.assertNotIn("botsSection", workspace_web.WS_JS)      # the Channels tab has no Bots card; the Team tab lists the bots

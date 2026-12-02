@@ -15,7 +15,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient
-from app import db, main
+from app import db, main, web
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machinespage      # noqa: E402
 
 
 def load_keeper(home, **env):
@@ -371,9 +373,7 @@ class Page(unittest.TestCase):
                 {'name': 'claude', 'kind': 'login', 'state': 'missing', 'detail': 'not logged in', 'held': 2}]})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self.client.get('/api/fleet').json()['hosts'][0]['credentials'][1]['held'], 2)
-        page = self.client.get('/machines').text
-        self.assertIn('claude missing on box', page)
-        self.assertIn('not logged in. It is holding 2 bots.', page)
+        page = machinespage.drawn(self.client)      # the alert is the script's (#887; tests/test_fleet_alerts.py)
         self.assertIn('<span class="chip">gh</span> <span class="chip prob">claude missing</span>', page)
 
 
@@ -382,22 +382,31 @@ class Page(unittest.TestCase):
         self.client.put('/api/fleet/hosts/box', headers={'Authorization': 'Bearer ' + tok}, json={
             'bots': [], 'credentials': [{'name': 'claude', 'kind': 'login', 'state': 'rejected', 'held': 1,
                                          'detail': 'token rejected: API Error: 401 OAuth access token is invalid.'}]})
-        page = self.client.get('/machines').text
-        self.assertIn('claude rejected on box', page)
-        self.assertIn('Make a new one with <code>claude setup-token</code>', page)
+        self.assertEqual(self.client.get('/api/fleet').json()['hosts'][0]['credentials'][0]['state'], 'rejected')
         self.assertIn('claude rejected on box, 1 bot held', str(self.client.get('/api/status').json()['attention']))
 
     def test_the_fleet_claude_token_is_flagged_two_weeks_before_a_year(self):
         admin = {'Authorization': 'Bearer ' + self.client.post('/api/agents', json={'handle': 'op', 'kind': 'human'}).json()['token']}
         self.client.put('/api/fleet/secrets/CLAUDE_CODE_OAUTH_TOKEN', headers=admin, json={'value': 'sk-ant-oat01-x'}).raise_for_status()
-        self.assertNotIn("claude token", self.client.get('/machines', headers=admin).text.split('Configuration: shared secrets')[0])
+        self.assertIsNone(self.client.get('/api/fleet', headers=admin).json()['claude_token_due'])
         self.assertNotIn("claude token", str(self.client.get('/api/status').json()['attention']))
+        self.assertIsNone(self.client.get('/api/fleet/secrets', headers=admin).json()['claude_token_due'])
+        self.assertEqual(self.client.get('/configuration', headers=admin).text, web.configuration_page(main.BOARD_NAME), "the route picks the shell once (#880)")
         with db.conn() as c:
             c.execute("UPDATE fleet_secrets SET set_at=? WHERE name='CLAUDE_CODE_OAUTH_TOKEN'",
                       ((datetime.now(timezone.utc) - timedelta(days=355)).isoformat(),))
-        page = self.client.get('/machines', headers=admin).text
-        self.assertIn("The fleet's claude token expires in 10 days", page)
+        due = self.client.get('/api/fleet', headers=admin).json()['claude_token_due']      # the page's script words it (#887)
+        self.assertEqual(due['days_left'], 10)
+        self.assertIsNone(self.client.get('/api/fleet').json()['claude_token_due'], 'a human only')
         self.assertIn("The fleet's claude token expires in 10 days", str(self.client.get('/api/status').json()['attention']))
+        due = self.client.get('/api/fleet/secrets', headers=admin).json()['claude_token_due']
+        self.assertEqual(due['renew_by'], (datetime.now(timezone.utc) + timedelta(days=10)).date().isoformat(), "the day it ends, for the card")
+        for days, left, words in ((364.5, 1, "expires today"), (365.5, 0, "has expired")):      # the last day is not 'expired' (#880)
+            with db.conn() as c:
+                c.execute("UPDATE fleet_secrets SET set_at=? WHERE name='CLAUDE_CODE_OAUTH_TOKEN'",
+                          ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(),))
+            self.assertEqual(self.client.get('/api/fleet/secrets', headers=admin).json()['claude_token_due']['days_left'], left)
+            self.assertIn("The fleet's claude token " + words, str(self.client.get('/api/status').json()['attention']))      # the page's script words it itself (#887)
 
     def test_the_runtime_a_box_reports_shows_on_its_machine_row(self):
         # #479: the keeper's runtime check reaches /fleet; a problem is marked, a keeper from before shows nothing
@@ -405,13 +414,13 @@ class Page(unittest.TestCase):
         admin = {'Authorization': 'Bearer ' + self.client.post('/api/agents', json={'handle': 'op', 'kind': 'human'}).json()['token']}
         self.client.put('/api/fleet/hosts/box', headers=keeper, json={'bots': [], 'runtime': {
             'setting': 'docker', 'state': 'ok', 'detail': '29.7.2'}}).raise_for_status()
-        self.assertIn('runtime docker 29.7.2</div>', self.client.get('/machines', headers=admin).text)
+        self.assertIn('runtime docker 29.7.2</div>', machinespage.drawn(self.client, admin))
         self.client.put('/api/fleet/hosts/box', headers=keeper, json={'bots': [], 'runtime': {
             'setting': 'colima', 'state': 'missing', 'detail': "no colima on this box's PATH"}}).raise_for_status()
-        page = self.client.get('/machines', headers=admin).text
+        page = machinespage.drawn(self.client, admin)
         self.assertIn('class="by prob" title="no colima on this box&#x27;s PATH">runtime colima missing</div>', page)
         self.client.put('/api/fleet/hosts/box', headers=keeper, json={'bots': []}).raise_for_status()
-        self.assertNotIn('runtime ', self.client.get('/machines', headers=admin).text.split('id="box-box"')[1].split('</tr>')[0])
+        self.assertNotIn('runtime ', machinespage.drawn(self.client, admin).split('id="box-box"')[1].split('</tr>')[0])
 
     def test_the_board_tells_keepers_and_healthz_the_commit_it_runs(self):
         # #240: keepers update to the board's release commit; "" from source, origin's tip for them

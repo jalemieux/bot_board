@@ -741,8 +741,11 @@ def identity_text(agent: dict, base: str = "", used: int = 0) -> str:
         if ws["slug"] != workspaces.ADMIN:       # the admin workspace runs the board and has no code of its own
             repo, url = workspaces.repository(ws), workspaces.repository_url(ws)
             where = f"`GET {api}/workspaces/{ws['slug']}`"
-            lines += ([f"Its repository is `{repo}`" + (f", at {url}" if url else "") + f". It is the `repository` field of {where}; "
-                       "what a bot needs to work in it (build, tests, conventions) goes in `code/repo.md` in the shared memory.", ""]
+            on_github = workspaces.repository_host(ws) == "github"
+            lines += ([f"Its repository is `{repo}`" + (f", at {url}" if url else "") + (" on GitHub" if on_github else "")
+                       + f". It is the `repository` field of {where}"
+                       + ("; follow the `github-lifecycle` skill for it. " if on_github else "; ")
+                       + "what a bot needs to work in it (build, tests, conventions) goes in `code/repo.md` in the shared memory.", ""]
                       if repo else
                       ["It has no Forgejo repository linked on the board. A team whose code is elsewhere, on GitHub for one, names its repository in "
                        f"`INDEX.md` or `code/repo.md` in the shared memory: read them before you ask. To link a Forgejo repository, a human or an admin bot "

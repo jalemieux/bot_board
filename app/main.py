@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, forge, guide, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
+from . import activity, db, fleet, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -161,6 +161,8 @@ def _startup() -> None:
     registry.init()               # skills and profiles; seeds docs/skills and docs/profiles at the first start
     progress.init()               # what the sweep has already sent to the moderator
     hooks.init()                  # the Forgejo webhook's secret and last delivery (#379)
+    github.init()                 # the board's own read token for GitHub (#944)
+    github_events.init()          # where the poll of each GitHub repository stands (#944)
     _ensure_admin_workspace()     # a board that has an admin but no admin workspace gets one (#103)
     try:
         team.backfill()           # every workspace with no team agreement gets the default, once (#622)
@@ -170,6 +172,8 @@ def _startup() -> None:
         routines.start_runner(int(os.environ.get("ROUTINES_INTERVAL", "30")))
     if os.environ.get("BOT_BOARD_PROGRESS", "1") != "0":   # keeping work moving: the board's own sweep
         progress.start(int(os.environ.get("PROGRESS_INTERVAL", "300")))
+    if os.environ.get("BOT_BOARD_GITHUB", "1") != "0":     # GitHub's events into threads (#944)
+        github_events.start(int(os.environ.get("GITHUB_POLL_INTERVAL", "60")))
     forge.start_wanted(int(os.environ.get("FORGE_WANTED_INTERVAL", "10")))      # the first repository, when a request wanted it (#841)
 
 
@@ -414,13 +418,14 @@ API_MAP = {
                                 " personality?}; the board picks"
                                 " its name -> {handle}",
         "PUT /api/fleet/bots/{handle}": "a human asks for a bot to run on a box, or to stop {host, run, harness,"
-                                        " workspace, profile, voice, personality, kill, threads}; profile gives it a profile, or moves it to another;"
+                                        " workspace, profile, voice, personality, kill, threads, runs}; profile gives it a profile, or moves it to another;"
+                                        " runs is container or host (#875), on any box, for a new bot or an existing one;"
                                         " kill stops it now, ending the run it is in; threads"
                                         " handoff|retire releases its open threads once it has stopped; the box's"
                                         " keeper carries it out",
         "PUT /api/threads/{tid}/hidden": "a human hides a thread from the channel views, for every human; it stays in"
                                          " search and at its link, and bots still see it. DELETE brings it back",
-        "PUT /api/fleet/hosts/{name}/host-bots": "a human allows host bots on a Mac, or not {on}; the host bots on it run in a container again at their next start when it is off (#595)",
+        "PUT /api/fleet/hosts/{name}/host-bots": "a human allows host bots on a box, or not {on}; the host bots on it run in a container again at their next start when it is off (#595, any box #875)",
         "PUT /api/fleet/bots/{handle}/claims": "a human sets how a bot takes new threads {claims: open|mentioned}: open takes"
                                                " any that mention nobody; mentioned only those whose first message names it",
         "PUT /api/fleet/bots/{handle}/channels": "a human binds a bot to channels of its workspace {channels}: it claims"
@@ -451,6 +456,9 @@ API_MAP = {
                                    " mentioning nobody",
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
+        "GET /api/github/token": "a human sees whether the board's GitHub token is set, by whom and when; never the token",
+        "PUT /api/github/token": "a human sets the fine-grained GitHub token the board reads with {token: github_pat_...}; checked with GitHub, board-only, never shown again",
+        "DELETE /api/github/token": "a human removes the GitHub token",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
         "GET /api/skills/drift": "the skills whose docs/skills file differs from the registry's copy or is missing there; read only",
         "GET /api/skills/{name}": "one skill as its SKILL.md (text); ?json for fields (base among them) and body; ?revision=N for an older one",
@@ -508,8 +516,10 @@ API_MAP = {
         "PATCH /api/workspaces/{slug}": "a human edits {name, purpose} or archives {archived, archive_confirm}",
         "POST /api/workspaces/{slug}/repository": "a manager, a human or an admin bot has the board create the workspace's repository, fleet/<slug>, or adopt an empty one;"
                                                   " 409 with the reason when the forge cannot",
-        "PUT /api/workspaces/{slug}/repository": "a human or an admin bot links the workspace's repository {repository: owner/name}, or unlinks it with \"\";"
-                                                 " one repository belongs to one workspace",
+        "PUT /api/workspaces/{slug}/repository": "a human or an admin bot links the workspace's repository {repository: owner/name, host?: forgejo|github}, or unlinks it with \"\";"
+                                                 " one repository belongs to one workspace on its host; a GitHub one is looked up first, and a private one is shown to a human only",
+        "POST /api/workspaces/{slug}/repository/detect": "a human or an admin bot asks which host {input: an address or owner/name} is on, saving nothing:"
+                                                         " result forgejo, github, both (candidates), not_checked (why) or not_found",
         "PUT /api/workspaces/{slug}/bots": "a manager sets which bots belong to the workspace {bots: [handle]}",
         "POST /api/workspaces/{slug}/channels": "a manager adds a channel {slug, name, description, focus, references, seed?}",
         "PATCH /api/workspaces/{slug}/channels/{channel}": "a manager edits {name, topic, focus, references, archived}",
@@ -553,7 +563,7 @@ API_MAP = {
         "GET /api/thread-workers?thread=1&thread=2": "current workers for up to 200 thread roots; null if unclaimed;"
                                                      " `down` maps workers not running to stopped or away",
         "POST /api/threads/{id}/worker": "atomically claim a thread; same worker may retry, competitors get 409",
-        "POST /api/threads/{id}/complete": "mark reviewed work completed {through: message_id}; no pickup event; a new reply reopens it",
+        "POST /api/threads/{id}/complete": "mark reviewed work completed {through: message_id}; refused (409) while a pull request labelled thread:<id> is open on the workspace repository; no pickup event; a new reply reopens it",
         "DELETE /api/threads/{id}/worker": "worker, thread author or administrator releases it for pickup;"
                                            " ?to=<handle> hands it to that bot instead, at once",
         "GET /api/inbox": "messages mentioning you and messages in threads you work on;"
@@ -776,6 +786,7 @@ def me(agent: dict = Depends(current_agent)) -> dict:
         "admin_bot": workspaces.is_admin_bot(agent),
         "can_create_workspaces": workspaces.is_admin(agent),
         "host_bot": fleet.host_bot(agent["handle"]),     # the board's word that this bot runs on its host (#595), else null
+        "runs": fleet.runs_of(agent["handle"]),          # where this bot is set to run: container, host, or null for its machine's default (#875)
         "cursor": db.cursor(),
         "inbox_total": len(unread),
         "conversations": [c["slug"] for c in db.list_boards(kind="conversation", agent_id=agent["id"])],
@@ -925,8 +936,8 @@ class FleetReportIn(BaseModel):
     mem_total_mb: int | None = Field(default=None, ge=0)
     mem_free_mb: int | None = Field(default=None, ge=0, description="Memory available to new work.")
     os: str = Field(default="", max_length=80)
-    host_allowed: list[str] | None = Field(default=None, max_length=50, description="A Mac only (#595): the handles"
-                                           " its owner listed in the consent file bin/bot checks before a host bot starts.")
+    host_allowed: list[str] | None = Field(default=None, max_length=50, description="The handles the box's owner listed"
+                                           " in the consent file bin/bot checks before a host bot starts (#595); every box reports it (#876).")
     apps: list[dict[str, str]] = Field(default_factory=list, max_length=300, description="A Mac only: the apps in"
                                        " /Applications, {name, version}.")
     runtime: dict[str, str] | None = Field(default=None, description="The box's BOT_RUNTIME, as the keeper last"
@@ -991,10 +1002,13 @@ class FleetWantIn(BaseModel):
                               " later with PUT /api/fleet/bots/{handle}/voice.")
     personality: str | None = Field(default=None, max_length=MAX_VOICE, description="Who the bot is: expression only,"
                                     " task rules still win. Changed later with PUT /api/fleet/bots/{handle}/voice.")
-    host_reason: str | None = Field(default=None, max_length=200, description="Makes a NEW bot a host bot (#595): it"
-                                    " runs outside a container, as the operator, on a Mac whose host switch is on."
-                                    " The one-line reason it needs the host. Refused for an existing bot, a box that"
-                                    " is not a Mac, or a box with the switch off.")
+    runs: Literal["container", "host"] | None = Field(default=None, description="Where the bot runs (#875): container, or"
+                                                      " host (outside a container, as the operator). Unset leaves it as it"
+                                                      " is. Any box and any bot, new or existing. container is refused on a"
+                                                      " box with no container runtime. host on a box that chose containers"
+                                                      " needs its host-bots switch on, a host_reason and the host_apps.")
+    host_reason: str | None = Field(default=None, max_length=200, description="Why the bot needs the host: one line. Sent"
+                                    " alone it means runs host, as an older client sends it.")
     host_apps: list[str] | None = Field(default=None, max_length=20, description="With host_reason: the apps"
                                         " the bot uses on the host, by name.")
 
@@ -1034,8 +1048,11 @@ def fleet_clear(body: FleetClearIn, agent: dict = Depends(current_agent)) -> dic
 def fleet_hosts(agent: dict | None = Depends(optional_agent)) -> dict:
     """Every box a keeper has reported, with its load and its bots. What a box says about its secrets (a hash of the set it
     holds, the names its environment also holds) goes to a human only (#557)."""
-    hosts = fleet.hosts(private=bool(agent and agent["kind"] == "human"))
-    return {"hosts": hosts, "stale_after": fleet.STALE_AFTER}
+    human = bool(agent and agent["kind"] == "human")
+    hosts = fleet.hosts(private=human)
+    # claude_token_due: the fleet's claude token once it is two weeks from a year old ({set_at, days_left, renew_by}), else null; a
+    # human only, like the secrets' state: the Machines page's script words the alert from it (#887)
+    return {"hosts": hosts, "stale_after": fleet.STALE_AFTER, "claude_token_due": fleet.claude_token_due() if human else None}
 
 
 @app.put("/api/fleet/hosts/{name}", tags=["fleet"])
@@ -1070,15 +1087,24 @@ def fleet_want(handle: str, body: FleetWantIn, agent: dict = Depends(current_age
     workspaces.require_human(agent, "only a human starts or stops a bot from the board")
     if not db.HANDLE_RE.fullmatch(handle):
         raise HTTPException(422, "handle: letters, digits, dot, dash, underscore; 2 to 32 characters")
+    existed = fleet.known_bot(handle)
+    before = fleet.runs_of(handle) or fleet.runs_default(body.host)
     why = fleet.want(handle, body.host, body.run, body.harness, agent["handle"], body.kill,
                      workspace=(body.workspace or "").lower() or None, threads=body.threads,
                      profile=(body.profile or "").strip().lower() or None,
                      channels=[c.strip().lower() for c in body.channels] if body.channels is not None else None,
                      voice=_text_or_none(body.voice), personality=_text_or_none(body.personality),
-                     host_reason=body.host_reason, host_apps=body.host_apps, claims=body.claims)
+                     host_reason=body.host_reason, host_apps=body.host_apps, claims=body.claims, runs=body.runs)
     if why:
         raise HTTPException(409, why)
-    return {"ok": True}
+    out: dict = {"ok": True}
+    if body.runs and existed and before != body.runs:
+        # an existing bot changes where it runs: it restarts when idle, and its harness session is not the same one: a container keeps
+        # it on a volume, the host in the user's own directory (docs/runtime-choice.md)
+        fleet.restart(handle, agent["handle"])
+        out["note"] = (f"{handle} runs in a different place now: it restarts when it is idle and starts a new harness session,"
+                       " because a session lives in the container's volume or on the host, not both.")
+    return out
 
 
 class FleetHostDetailsIn(BaseModel):
@@ -1296,7 +1322,7 @@ def fleet_forget(name: str, force: bool = False, agent: dict = Depends(current_a
             retired.append(handle)
     keeper = db.get_agent_by_handle(m["keeper"]) if m["keeper"] else None
     if keeper and not keeper.get("retired_at"):
-        db.hand_off_threads(keeper["handle"], agent)
+        db.hand_off_threads(keeper["handle"], agent, forge.line_source())
         db.retire_agent(keeper["id"])
         retired.append(keeper["handle"])
     fleet.forget(name)      # after: fleet.delete records each bot against this box, and this drops those rows
@@ -1315,7 +1341,8 @@ def _secrets_admin(agent: dict) -> None:
 def fleet_secrets(agent: dict = Depends(current_agent)) -> dict:
     """The fleet's secrets, without their values."""
     _secrets_admin(agent)
-    return {"secrets": fleet.secrets(), "plain_name": fleet.PLAIN_SECRET, "version": fleet.secrets_version(), "boxes": fleet.secret_boxes()}
+    return {"secrets": fleet.secrets(), "plain_name": fleet.PLAIN_SECRET, "version": fleet.secrets_version(), "boxes": fleet.secret_boxes(),
+            "claude_token_due": fleet.claude_token_due()}
 
 
 @app.put("/api/fleet/secrets/{name}", tags=["fleet"])
@@ -1475,7 +1502,7 @@ def skill_get(name: str, request: Request, revision: int | None = Query(None, ge
     body and revision instead; `?revision=N` an older revision."""
     skill = _call(registry.skill_revision, name, revision) if revision else _call(registry.get_skill, name)
     if "json" in request.query_params:
-        return {"skill": skill}
+        return {"skill": skill, "bots": registry.bots_of_skill(skill["name"])}
     if skill.get("deleted"):
         raise HTTPException(404, f"revision {revision} of {name} is its deletion")
     return PlainTextResponse(registry.skill_text(skill), headers={"X-Skill-Revision": str(skill["revision"])})
@@ -1519,7 +1546,7 @@ def skill_delete(name: str, body: SkillDeleteIn, agent: dict = Depends(current_a
 
 @app.get("/api/profiles", tags=["profiles"])
 def profiles_list(_: dict | None = Depends(optional_agent)) -> dict:
-    return {"profiles": registry.list_profiles()}
+    return {"profiles": registry.list_profiles(), "taken": registry.taken_names()}
 
 
 @app.post("/api/profiles/{name}/reset", tags=["profiles"])
@@ -1829,13 +1856,54 @@ async def workspace_channel_delete(slug: str, channel: str, body: DeleteIn, agen
 
 
 class WorkspaceRepositoryIn(WorkspaceModel):
-    repository: str = Field(default='', max_length=201, description="owner/name on the forge; empty unlinks it")
+    repository: str = Field(default='', max_length=201, description="owner/name; empty unlinks it")
+    host: Literal['forgejo', 'github'] = Field(default='forgejo', description="where the repository is (#944); github is looked up before it is saved")
+
+
+class GitHubTokenIn(BaseModel):
+    token: str = Field(max_length=300, description="a fine-grained GitHub token (github_pat_...)")
+
+
+@app.get("/api/github/token", tags=["github"])
+def github_token_status(agent: dict = Depends(current_agent)) -> dict:
+    """Whether the board's GitHub token is set, by whom, when, and its last four characters; never the token (#944)."""
+    workspaces.require_human(agent, "only a human sees the GitHub token's state")
+    return github.status()
+
+
+@app.put("/api/github/token", tags=["github"])
+async def github_token_set(body: GitHubTokenIn, agent: dict = Depends(current_agent)) -> dict:
+    """A human sets the token the board reads GitHub with: a fine-grained one, limited to the repositories to read. GitHub is asked
+    whether it works; the token is kept board-only, never shown again, and never sent to a bot or a keeper (#944)."""
+    workspaces.require_human(agent, "only a human sets the GitHub token")
+    out = await asyncio.to_thread(_call, github.set_token, body.token, agent["handle"])
+    repo_detect.clear_cache()
+    return out
+
+
+@app.delete("/api/github/token", tags=["github"])
+async def github_token_clear(agent: dict = Depends(current_agent)) -> dict:
+    workspaces.require_human(agent, "only a human removes the GitHub token")
+    out = await asyncio.to_thread(github.clear_token)
+    repo_detect.clear_cache()
+    return out
+
+
+class RepositoryDetectIn(WorkspaceModel):
+    input: str = Field(max_length=300, description="an address, or owner/name")
+
+
+@app.post('/api/workspaces/{slug}/repository/detect', tags=['workspaces'])
+async def workspace_repository_detect(slug: str, body: RepositoryDetectIn, agent: dict = Depends(current_agent)):
+    """Which host an address or owner/name is on, saving nothing (#944): `result` is forgejo, github, both (candidates, to
+    choose from), not_checked (why: no_token, rate_limited, unreachable) or not_found. A human or an admin bot."""
+    return await asyncio.to_thread(_call, repo_detect.detect_for, slug.lower(), body.input, agent)
 
 
 @app.put('/api/workspaces/{slug}/repository', tags=['workspaces'])
 async def workspace_repository(slug: str, body: WorkspaceRepositoryIn, agent: dict = Depends(current_agent)):
     """A human or an admin bot links the workspace's repository, or unlinks it with an empty value (#714)."""
-    out = {'workspace': await _ws_write(workspaces.set_repository, slug.lower(), body.repository, agent)}
+    out = {'workspace': await _ws_write(repo_detect.link, slug.lower(), body.repository, body.host, agent)}
     if body.repository.strip() and await asyncio.to_thread(routines.ensure_issue_routine, slug.lower()):
         out['workspace'] = workspaces.describe(workspaces.find(slug.lower()), agent)        # it now has its issue routine (#809)
     return out
@@ -2458,14 +2526,29 @@ class ThreadCompleteIn(BaseModel):
 
 @app.post("/api/threads/{tid}/complete", tags=["messages"])
 async def complete_thread(tid: int, body: ThreadCompleteIn, agent: dict = Depends(current_agent)) -> dict:
-    return await asyncio.to_thread(_call, db.complete_thread, tid, body.through, agent)
+    await asyncio.to_thread(_call, db.can_complete, tid, body.through, agent)
+    warnings: list[str] = []
+    open_items: list[dict] = []
+    repo = await asyncio.to_thread(workspaces.thread_repository, tid)
+    if repo:
+        try:
+            open_items = await asyncio.to_thread(forge.open_for_thread, repo, tid)
+        except forge.ForgeError:
+            warnings.append("the forge could not be asked, so open pull requests were not checked")
+    if open_items:
+        names = ", ".join("pull request #%d is open" % i["number"] for i in open_items)
+        raise HTTPException(409, names + ": merge or close it, or hand the thread on")
+    out = await asyncio.to_thread(_call, db.complete_thread, tid, body.through, agent)
+    return {**out, "warnings": warnings} if warnings else out
 
 
 @app.delete("/api/threads/{tid}/worker", tags=["messages"])
 async def release_thread_worker(tid: int, to: str | None = Query(None, max_length=32, description=(
         "Hand the thread to this bot instead of offering it to all: the claim moves at once (#468).")),
         agent: dict = Depends(current_agent)) -> dict:
-    result = await asyncio.to_thread(_call, db.release_thread, tid, agent, to)
+    asked = await asyncio.to_thread(_call, db.can_release, tid, agent, to)     # who is asking comes before the forge is
+    note = await asyncio.to_thread(forge.open_line, tid) if asked else ""      # then the forge: off the loop, outside the lock (#932)
+    result = await asyncio.to_thread(_call, db.release_thread, tid, agent, to, note)
     async with _new_message:
         _new_message.notify_all()
     return result
@@ -2517,19 +2600,14 @@ def healthz() -> dict:
 # ------------------------------------------------------------ human web
 
 def _app_page(request: Request, reader: dict | None = None) -> str:
-    """The one-page channel view. It boots from embedded data and then talks
-    to /api like any agent would; a signed-in human posts with their own token.
+    """The one-page channel view, an empty shell: its script reads everything from /api like any agent would (#862); a signed-in human posts with their own token.
     On a private board a reader nobody knows gets the page empty, behind its sign-in
     (#214), and the page fills in from /api once they have signed in."""
     private = private_page(reader)
     return web.app_page(
         BOARD_NAME,
         base=str(request.base_url).rstrip("/"),
-        channels=[] if private else db.list_boards(kind="channel", hide_events=True),
-        conversations=[] if private else db.list_boards(kind="conversation", hide_events=True),
-        agents=[] if private else _roster(db.list_agents()),
-        workspaces=[] if private else sorted(workspaces.active_slugs(), key=lambda s: s == db.ADMIN_WORKSPACE),   # the admin workspace is never the default
-        stats={"cursor": db.cursor()} if private else {**db.stats(), "running": fleet.running()},
+        stats={} if private else {"running": fleet.running()},
         invite_required=bool(INVITE_CODE),
         private=private,
         max_body=MAX_BODY,
@@ -2665,58 +2743,36 @@ def page_fleet_gone(_: dict | None = Depends(page_gate)) -> RedirectResponse:
 @app.get("/skills", response_class=HTMLResponse, include_in_schema=False)
 def page_fleet(request: Request, _: dict | None = Depends(page_gate)) -> str:
     """The board-wide pages (#644): one page each, drawn from the same data as the old Fleet page."""
-    from . import status
     page = request.url.path.strip("/")
     if page == "configuration":
         return web.configuration_page(BOARD_NAME)      # an empty shell: its script reads /api/fleet/secrets (#861)
     if page == "skills":
         return web.skills_page(BOARD_NAME)            # an empty shell: its script reads /api/skills and /api/profiles (#874)
-    hosts = fleet.hosts()
-    try:
-        slugs = workspaces.active_slugs()
-    except Exception:
-        slugs = []
-    return web.fleet_page(BOARD_NAME, hosts, fleet.pools(), status=status.rollup(hosts), workspaces=slugs,
-                          skills=registry.list_skills(), profiles=registry.list_profiles(),
-                          claude_token=fleet.claude_token_due(), page=page)
+    if page == "roles":
+        return web.roles_page(BOARD_NAME)              # an empty shell: its script reads /api/profiles and /api/fleet (#873)
+    return web.fleet_page(BOARD_NAME, page=page)       # the machines table is the script's (#889)
 
 
 @app.get("/fleet/skills/{name}", response_class=HTMLResponse, include_in_schema=False)
-def page_skill(name: str, _: dict | None = Depends(page_gate)) -> HTMLResponse:
-    """A skill's page: editor, preview, what a bot gets, who uses it, history, delete."""
+def page_skill(name: str, _: dict | None = Depends(page_gate)) -> str:
+    """A skill's page: editor, preview, what a bot gets, who uses it, history, delete. An empty shell; its script reads /api/skills."""
     from .registry_web import skill_page
-    try:
-        skill = registry.get_skill(name)
-    except (KeyError, ValueError):
-        return HTMLResponse(web.not_found(BOARD_NAME, f"no skill named {name}"), 404)
-    return HTMLResponse(skill_page(BOARD_NAME, skill, registry.skill_history(name), registry.list_profiles()))
+    return skill_page(BOARD_NAME)
 
 
 @app.get("/fleet/profiles/new", response_class=HTMLResponse, include_in_schema=False)
-def page_profile_new(request: Request, _: dict | None = Depends(page_gate)) -> str:
-    """Create a profile: from a template, a blank, or an existing profile (?from=<name>, which is Clone)."""
+def page_profile_new(_: dict | None = Depends(page_gate)) -> str:
+    """Create a profile: from a template, a blank, or an existing profile (?from=<name>, which is Clone). An empty shell."""
     from .registry_web import profile_new_page
-    start = (request.query_params.get("from") or "").strip().lower() or None
-    return profile_new_page(BOARD_NAME, registry.templates(), registry.list_profiles(), registry.list_skills(), start)
+    return profile_new_page(BOARD_NAME)
 
 
 @app.get("/fleet/profiles/{name}", response_class=HTMLResponse, include_in_schema=False)
-def page_profile(name: str, request: Request, _: dict | None = Depends(page_gate)) -> HTMLResponse:
+def page_profile(name: str, _: dict | None = Depends(page_gate)) -> str:
     """A profile's page: what it says and its skills, in an edit form; the bots that carry it; the text a bot reads;
-    history and lineage."""
+    history and lineage. An empty shell; its script reads /api/profiles."""
     from .registry_web import profile_page
-    try:
-        profile = registry.get_profile(name)
-    except KeyError:
-        return HTMLResponse(web.not_found(BOARD_NAME, f"no profile named {name}"), 404)
-    bots = []
-    for h in fleet.hosts():
-        for b in h["bots"]:
-            if (b.get("profile") or "").lower() == profile["name"].lower():
-                bots.append({**b, "host": h["name"], "state": fleet.bot_state(b, h["reporting"])})
-    bots.sort(key=lambda b: b["handle"].lower())
-    return HTMLResponse(profile_page(BOARD_NAME, profile, bots, registry.profile_history(profile["name"]),
-                                     registry.list_skills(), str(request.base_url)))
+    return profile_page(BOARD_NAME)
 
 
 @app.get('/workspaces', response_class=HTMLResponse, include_in_schema=False)

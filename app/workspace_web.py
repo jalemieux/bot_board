@@ -51,7 +51,12 @@ WS_CSS = """
 .ws .changebox textarea{width:100%;box-sizing:border-box;min-height:64px;font:13px var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
 @media (max-width:700px){.ws .changebox textarea{font-size:16px}}
 .ws .repo .linkrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ws .repo .linkrow input{flex:1 1 220px;width:auto;min-width:0}
-@media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{min-height:44px;display:flex;align-items:center}}
+.ws .repo .found{border:1px solid var(--line);border-left:4px solid var(--dim);border-radius:8px;padding:10px 12px;margin-top:12px;background:var(--bg)}.ws .repo .found.ok{border-left-color:var(--good)}.ws .repo .found.caution{border-left-color:var(--warn)}
+.ws .repo .found b.t{display:block;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:2px}
+.ws .repo .badge{display:inline-block;font:600 11px var(--mono);border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--ink);background:var(--panel);vertical-align:middle}.ws .repo .badge.gh{border-color:var(--ink)}.ws .repo .badge.fj{border-color:var(--accent);color:var(--accent)}
+.ws .repo .ev .s{display:inline-block;min-width:76px;font:600 12px var(--mono)}.ws .repo .ev .s.ok{color:var(--good)}.ws .repo .ev .s.no{color:var(--warn)}.ws .repo .ev .s.un{color:var(--dim)}
+.ws .repo .opt{display:flex;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:6px;cursor:pointer;min-height:44px;background:var(--panel)}.ws .repo .opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.ws .repo .opt input{margin-top:4px;width:18px;height:18px;flex:none}
+@media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{display:list-item;padding:12px 0;min-height:44px;box-sizing:border-box}}      /* list-item keeps the disclosure triangle (flex removes it, #912) */
 .ws .changebox .warn,.ws .proposal .warn{color:var(--accent);font-weight:600}
 .ws .rolehead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:14px 0 4px}
 .ws .rolehead .prof{color:var(--dim);font:12px var(--mono)}
@@ -66,6 +71,8 @@ WS_CSS = """
 .dlg h3{margin:0 0 10px;font-size:16px}
 .dlg .form{display:flex;flex-wrap:wrap;gap:8px 16px}.dlg .form label{display:flex;gap:6px;align-items:center}
 .dlg .warn{color:var(--accent);font-weight:600}
+.dlg fieldset.runs{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:8px 12px}.dlg fieldset.runs legend{font:600 12px var(--mono);color:var(--dim);padding:0 4px}
+.dlg .runs-gate ul.req{margin:8px 0;padding-left:18px;font-size:13px}.dlg .runs-gate .warn{font-weight:600}.dlg .runs-part .form{margin:4px 0 8px}.dlg .runs-part .form.apps{max-height:150px;overflow:auto}
 .dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .ws .sr-only,.dlg .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ws .roles h2 button{margin-left:auto;font:12px var(--mono)}
@@ -408,28 +415,116 @@ function activityView(w) {
   load();
 }
 // The Team tab (#645): the agreement first, then the bots under the roles the agreement names.
-// The workspace's repository (#715): its link when it has one, else a manager can have the board create it.
+// The workspace's repository (#715, #944): its link when it has one, else a manager can have the board create it or link one that
+// exists. One field takes an address or owner/name; the board says what it found, and on which host, before anything is saved.
+var REPO_HOSTS = {forgejo: 'this fleet’s Forgejo', github: 'GitHub'};
+function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'github' ? 'gh' : 'fj'), text: host === 'github' ? 'GitHub' : 'Forgejo'}); }
+// How events reach the board, one line (sage's mockup). A GitHub repository's line comes from the poll's own status (`repository_events`),
+// which says how the last visit went; it promises nothing about how late an event is.
+function eventsLine(host, ev) {
+  if (host !== 'github') return 'Forgejo sends events to the board as they happen.';
+  var out = ev && ev.outcome || 'waiting', at = ev && ev.last_poll ? ago(ev.last_poll) : '';
+  if (out === 'ok') return 'The board checks GitHub about once a minute. Last checked ' + at + '.';
+  if (out === 'missed') return 'The board checks GitHub about once a minute. The last check found more events than it could read, so some were skipped.';
+  if (out === 'rate_limited') return 'GitHub asked the board to wait. It checks again at ' + (clockOf(ev.retry_at) || 'a later time') + '.';
+  if (out === 'no_token') return 'The board cannot see this repository without a token, so no events reach the board from it. A human adds a read-only token on the Configuration page.';
+  if (out === 'token_rejected') return 'GitHub refused the board\u2019s token, so no events reach the board. A human replaces it on the Configuration page.';
+  if (out === 'not_found') return 'The board cannot find this repository on GitHub, or its token cannot see it. Check the link.';
+  if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
+  return 'The board has not checked GitHub yet. It does so about once a minute.';
+}
+// The state word that leads the line, and its colour: a repository that sends no events must not read as calm (sage). ok is green, no is the
+// warning colour, un is dim.
+function eventsState(host, ev) {
+  if (host !== 'github') return ['events', 'ok'];
+  var out = ev && ev.outcome || 'waiting';
+  return {ok: ['working', 'ok'], missed: ['missed events', 'no'], rate_limited: ['paused', 'no'], no_token: ['waiting', 'no'], token_rejected: ['not working', 'no'],
+    not_found: ['not working', 'no'], unreachable: ['not reachable', 'no']}[out] || ['waiting', 'un'];
+}
+function eventsRow(host, ev) {
+  var st = eventsState(host, ev);
+  return h('p', {'class': 'sub ev', role: 'status'}, h('span', {'class': 's ' + st[1], text: st[0]}), ' ', eventsLine(host, ev));
+}
+function daysAgo(iso) {      // not `ago`: the page already has one, for minutes and hours
+  var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return isNaN(days) ? String(iso).slice(0, 10) : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
+}
+// Forgejo's repository has no push time: its last update stands for it
+function lastPush(c) { return c.pushed_at ? (c.host === 'forgejo' ? 'Last updated ' : 'Last pushed ') + daysAgo(c.pushed_at) : ''; }
+function clockOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
+// What the detect route found, in words, with a host badge. `choose` gets the one repository that may be linked, or nothing yet.
+// A manager who knows a Forgejo repository's name can still link it when the board could not find it (the forge down or without an
+// address, a repository its token cannot see): a second, explicit step, for a bare owner/name only. GitHub always needs the lookup.
+function trust(typed, bare, choose) {
+  if (!bare) return null;
+  var sure = h('button', {type: 'button', 'class': 'quiet', text: 'Link it as a Forgejo repository without checking'}), said = h('span', {'class': 'sub'});
+  sure.addEventListener('click', function () { choose({repository: typed, host: 'forgejo'}); said.textContent = ' The board will take the name as given and will not look for it.'; });
+  return h('p', null, sure, said);
+}
+function foundBox(r, typed, choose, again, bare) {
+  var kind = 'found', title = '', body = [];
+  var one = function (c) { return h('p', {'class': 'sub'}, h('b', {'class': 'mono', text: c.repository}), ' ', hostBadge(c.host)); };
+  if (r.result === 'forgejo' || r.result === 'github') {
+    kind += ' ok'; title = 'Found on ' + REPO_HOSTS[r.result];
+    body = [one({repository: r.repository, host: r.result}), h('p', {'class': 'sub', text: r.result === 'github' ? 'The board will check GitHub about once a minute.' : eventsLine(r.result)})];
+    choose({repository: r.repository, host: r.result});
+  } else if (r.result === 'both') {
+    kind += ' caution'; title = 'Found on both';
+    body = [h('p', {'class': 'sub', text: r.candidates[0].repository + ' is on this fleet’s Forgejo and on GitHub. Which one is this workspace’s?'})].concat(r.candidates.map(function (c) {
+      var radio = h('input', {type: 'radio', name: 'repohost'});
+      radio.addEventListener('change', function () { choose({repository: c.repository, host: c.host}); });
+      return h('label', {'class': 'opt'}, radio, h('span', null, h('b', {text: 'The ' + (c.host === 'github' ? 'GitHub' : 'Forgejo') + ' repository'}), ' ', hostBadge(c.host), h('br'),
+        h('span', {'class': 'sub', text: lastPush(c)})));
+    }));
+  } else if (r.result === 'not_checked') {
+    kind += ' caution'; title = 'Not checked on GitHub';
+    var why = r.why === 'no_token' ? 'The board has no GitHub token, so it did not look on GitHub, and a private repository would not show without one. A human adds the token on the Configuration page. Then check again.'
+      : r.why === 'token_rejected' ? 'GitHub refused the board’s token. A human replaces it on the Configuration page. Then check again.'
+      : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
+      : 'GitHub could not be reached just now. Check again in a minute.';
+    var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
+    again_btn.addEventListener('click', again);
+    body = [h('p', {'class': 'sub', text: typed + ' is not on this fleet’s Forgejo. ' + why}), h('p', null, again_btn), trust(typed, bare, choose)];
+  } else {
+    kind += ' caution'; title = 'Not found';
+    body = [h('p', {'class': 'sub', text: typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s token to be seen.'}), trust(typed, bare, choose)];
+  }
+  return h('div', {'class': kind, role: 'status'}, h('b', {'class': 't', text: title}), body);
+}
 function repositoryCard(w) {
   var sec = h('section', {'class': 'repo'}, h('h2', null, 'Repository')), out = h('p', {'class': 'sub', role: 'status'});
   var canAct = !!(ME && w.can_manage && !w.archived);
   var url = '/api/workspaces/' + encodeURIComponent(w.slug) + '/repository';
-  // the field and its button: link a repository by name (#743), also used to change the link (#752)
+  var host = w.repository_host || 'forgejo';
+  // one field: an address or owner/name, looked up as the person types (after a short pause, at once on a paste), also used to change the link (#752)
   var linkForm = function (label) {
-    var name = h('input', {type: 'text', autocomplete: 'off', 'aria-label': 'Repository to link, owner/name', placeholder: 'owner/name, for example jac/bot_board', 'class': 'mono', disabled: canAct ? null : ''});
-    var link = h('button', {type: 'button', text: label, disabled: ''}), linkOut = h('p', {'class': 'sub'});
-    name.addEventListener('input', function () { link.disabled = !canAct || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(name.value.trim()); });
+    var name = h('input', {type: 'text', autocomplete: 'off', 'aria-label': 'Repository to link: an address, or owner/name', placeholder: 'owner/name, or an address', 'class': 'mono', disabled: canAct ? null : ''});
+    var link = h('button', {type: 'button', text: label, disabled: ''}), linkOut = h('p', {'class': 'sub'}), found = h('div', {'aria-live': 'polite'});
+    var pick = null, seq = 0, timer = null, fast = false;
+    var show = function (el) { found.textContent = ''; if (el) found.appendChild(el); };
+    var choose = function (p) { pick = p; link.disabled = !canAct || !p; };
+    var look = function () {
+      var text = name.value.trim(), mine = ++seq; choose(null);
+      if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text) && !/^(https?:\/\/|git@)/.test(text)) { show(null); return; }
+      show(h('p', {'class': 'sub', text: 'Looking it up…'}));
+      api('POST', url + '/detect', {input: text}).then(function (r) { if (mine === seq) show(foundBox(r, text, choose, look, /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text))); },
+        function (e) { if (mine === seq) show(h('div', {'class': 'found caution', role: 'alert'}, h('b', {'class': 't', text: 'Cannot look that up'}), h('p', {'class': 'sub', text: e.message}))); });
+    };
+    name.addEventListener('paste', function () { fast = true; });
+    name.addEventListener('input', function () { choose(null); clearTimeout(timer); timer = setTimeout(look, fast ? 0 : 400); fast = false; });
     var send = function () {
-      if (link.disabled) return;
+      if (link.disabled || !pick) return;
       link.disabled = true; linkOut.setAttribute('role', 'status'); note(linkOut, 'Linking…', true);
-      api('PUT', url, {repository: name.value.trim()})
+      api('PUT', url, {repository: pick.repository, host: pick.host})
         .then(function () { location.reload(); }, function (e) { link.disabled = false; linkOut.setAttribute('role', 'alert'); note(linkOut, e.message); });
     };
     link.addEventListener('click', send);
     name.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') send(); });
-    return h('div', null, h('p', {'class': 'linkrow'}, name, link), linkOut);
+    return h('div', null, h('p', {'class': 'linkrow'}, name, link), found, linkOut);
   };
   if (w.repository) {
-    sec.appendChild(h('p', null, w.repository_url ? h('a', {href: w.repository_url, 'class': 'mono', text: w.repository}) : h('span', {'class': 'mono', text: w.repository})));
+    sec.appendChild(h('p', null, w.repository_url ? h('a', {href: w.repository_url, 'class': 'mono', text: w.repository}) : h('span', {'class': 'mono', text: w.repository}), ' ', hostBadge(host)));
+    sec.appendChild(eventsRow(host, w.repository_events));
     // the routine that offers its new issues to the bots and reposts the stuck ones (#809): said once, linked, so a person can pause it
     if (w.issue_routine) sec.appendChild(h('p', {'class': 'sub'}, 'New issues are offered to the bots, and stuck ones are posted again, by ',
       h('a', {href: '/workspaces/' + encodeURIComponent(w.slug) + '#routines/' + w.issue_routine, text: 'this routine'}), '. Pause or delete it there.'));
@@ -438,7 +533,7 @@ function repositoryCard(w) {
     var change = h('details', {'class': 'repo-change'}, h('summary', {text: 'Change repository'}), linkForm('Link repository'));
     var unlink = h('button', {type: 'button', 'class': 'quiet danger', text: 'Unlink'}), ask = h('p', {'class': 'sub', hidden: ''});
     var yes = h('button', {type: 'button', 'class': 'quiet danger', text: 'Unlink ' + w.repository}), no = h('button', {type: 'button', text: 'Cancel'});
-    ask.appendChild(document.createTextNode('The workspace stops using it: its bots read no repository from here, and the repository stays on the forge. '));
+    ask.appendChild(document.createTextNode('The workspace stops using it: its bots read no repository from here, and the repository stays on ' + (host === 'github' ? 'GitHub' : 'the forge') + '. '));
     ask.appendChild(yes); ask.appendChild(document.createTextNode(' ')); ask.appendChild(no);
     unlink.addEventListener('click', function () { ask.hidden = false; unlink.hidden = true; no.focus(); });
     no.addEventListener('click', function () { ask.hidden = true; unlink.hidden = false; unlink.focus(); });
@@ -459,7 +554,7 @@ function repositoryCard(w) {
   sec.appendChild(h('p', {'class': 'sub', text: 'This workspace has no repository yet. The board creates an empty one on the forge, named after the workspace.'}));
   sec.appendChild(h('p', null, btn));
   if (!canAct) sec.appendChild(h('p', {'class': 'sub', text: 'Only a manager of this workspace, signed in on the board page, can create or link a repository.'}));
-  sec.appendChild(h('p', {'class': 'sub', text: 'Or link a repository that already exists on the forge.'}));
+  sec.appendChild(h('p', {'class': 'sub', text: 'Or link one that exists: paste an address or type owner/name. The board works out whether it is on this fleet’s Forgejo or on GitHub.'}));
   sec.appendChild(linkForm('Link repository'));
   sec.appendChild(out);
   return sec;
@@ -668,25 +763,95 @@ function dialog(title, nodes, buttons) {
   (danger ? cancel : box.querySelector('select, input') || row.lastChild).focus();
   return close;
 }
-// A host bot's block (#733, from the bots page's #595): how it runs, who set it and when, why, whether its Mac listed it, its apps
-// (a warning for one the Mac does not have), and the two things a manager does: edit the reason and apps, move it back to a container.
+// Where a bot runs (#877, docs/runtime-choice.md): the choice, what its machine must allow, and the reason and apps a bot needs on the
+// machine. The machine's state is said in words, not a greyed control: the choice stays clickable and the box says what blocks it.
+// o: {handle, now ('container' or 'host'), box() the machine's /api/fleet row, harness() the harness, onchange()}. It returns the
+// node, ready() (may the form be sent), changed(), values() (what the API takes) and update(), for the form to call when the machine changes.
+function runsPart(o) {
+  var choice = o.now || 'container', box = {}, why = h('input', {type: 'text', maxlength: '200', 'aria-label': 'why it needs the machine'});
+  var count = h('span', {'class': 'dim', text: '0 / 200'}), gate = h('div', {'class': 'runs-gate'}), norun = h('p', {'class': 'sub', hidden: ''});
+  var group = 'runs-' + (o.handle || 'new'), picks = {};
+  var pick = function (v, title, note) {
+    var i = h('input', {type: 'radio', name: group, value: v}); picks[v] = i;
+    i.addEventListener('change', function () { choice = v; update(); });
+    return h('label', {'class': 'check'}, i, h('span', null, h('b', {text: title}), ' ', h('span', {'class': 'dim', text: note})));
+  };
+  var fieldset = h('fieldset', {'class': 'runs'}, h('legend', {text: 'Runs'}),
+    pick('container', 'In a container', 'Walled off from the machine. The default.'),
+    pick('host', 'On this machine', 'Outside a container: it can read the user\'s files, tokens and screen.'));
+  var appsBox = h('div', {'class': 'form apps', role: 'group', 'aria-label': 'apps it uses'});
+  var fields = h('div', null, h('label', null, 'Why it needs the machine ', count, why), h('p', {'class': 'sub', text: 'The apps it uses'}), appsBox);
+  var note = h('p', {'class': 'sub', hidden: ''}), block = h('p', {'class': 'warn', hidden: ''});
+  var hostPart = h('div', null, gate, fields);
+  var node = h('div', {'class': 'runs-part'}, fieldset, norun, hostPart, note, block);
+  var noRuntime = function () { return !!(box.runtime && box.runtime.setting === 'host'); };
+  var gateOk = function () { return !!box.reporting && box.host_bots === true; };
+  var row = function (state, cls, text) { return h('li', null, h('b', {'class': cls, text: state}), ' ' + text); };
+  function update() {
+    box = o.box() || {};
+    var name = box.name || 'the machine', none = noRuntime();
+    fieldset.hidden = none; norun.hidden = !none; hostPart.hidden = none || choice !== 'host';
+    norun.textContent = none ? 'Every bot on ' + name + ' runs on the machine, because ' + name + ' has no container runtime. There is nothing to choose.' : '';
+    Object.keys(picks).forEach(function (v) { picks[v].checked = v === choice; });
+    gate.textContent = '';
+    var rows = [];
+    if (!box.reporting) rows.push(row('unknown', 'warn', name + ' is not reporting, so its host-bots switch and its apps are not known.'));
+    else if (box.host_bots !== true) rows.push(row('off', 'warn', 'Host bots are off on ' + name + '. A human turns them on, on the Machines page.'));
+    else rows.push(row('on', '', 'Host bots are on.'));
+    if (o.handle && box.reporting && gateOk()) {
+      var low = function (x) { return String(x).toLowerCase(); };
+      rows.push(!Array.isArray(box.host_allowed) ? row('unknown', 'dim', 'whether ' + name + ' lists @' + o.handle + ': shown to signed-in humans.')
+        : box.host_allowed.map(low).indexOf(low(o.handle)) >= 0 ? row('yes', '', name + ' lists @' + o.handle + '.')
+        : row('no', 'warn', 'Add the line ' + o.handle + ' to ~/.config/bot_board/host-bots-allowed on ' + name + '. Until then the bot runs in a container.'));
+    }
+    gate.appendChild(h('ul', {'class': 'req'}, rows));
+    fields.hidden = !gateOk();
+    appsBox.textContent = '';
+    var apps = (box.apps || []).filter(function (a) { return a && a.name; });
+    apps.forEach(function (a) { appsBox.appendChild(h('label', {'class': 'check'}, h('input', {type: 'checkbox', value: a.name}), ' ' + a.name + ' ' + (a.version || ''))); });
+    if (!apps.length) appsBox.appendChild(h('span', {'class': 'dim', text: /^Darwin/.test(box.os || '') ? 'none found in /Applications' : 'none reported by this machine'}));
+    var texts = [];
+    if (!o.handle && !none && choice === 'host' && gateOk()) texts.push('After you start it, ' + name + ' must also allow this bot: add its handle as one line in ~/.config/bot_board/host-bots-allowed there. The Team tab shows the handle once the bot exists. Until then it runs in a container.');
+    if (!none && choice === 'container' && /^Darwin/.test(box.os || '') && o.harness && o.harness() === 'claude')
+      texts.push('A claude bot in a container on a Mac needs the fleet secret CLAUDE_CODE_OAUTH_TOKEN: a container cannot read the Keychain login. Set it on the Configuration page.');
+    note.hidden = !texts.length; note.textContent = texts.join(' ');
+    // the state lines above say what blocks it; this one says only what is missing from the form
+    var why_ = !none && choice === 'host' && gateOk() && !why.value.trim() ? 'Say why it needs the machine.' : '';
+    block.hidden = !why_; block.textContent = why_ ? 'Waiting: ' + why_ : '';
+    if (o.onchange) o.onchange();
+  }
+  function ready() { return noRuntime() || choice !== 'host' || (gateOk() && why.value.trim().length > 0); }
+  why.addEventListener('input', function () { count.textContent = why.value.length + ' / 200'; update(); });
+  update();
+  return {node: node, update: update, ready: function () { return ready(); }, changed: function () { return !noRuntime() && choice !== o.now; },
+    values: function () {
+      if (noRuntime()) return {};
+      if (choice !== 'host') return {runs: 'container'};
+      return {runs: 'host', host_reason: why.value.trim(),
+              host_apps: Array.prototype.filter.call(appsBox.querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; })};
+    }};
+}
+// A host bot's block (#733, from the bots page's #595): how it runs, who set it and when, why, whether its machine listed it, its apps
+// (a warning for one the machine does not have), and the two things a manager does: edit the reason and apps, move it back to a container.
 function hostBlock(b, ctx) {
   var box = (ctx.allHosts || []).filter(function (x) { return x.name === b._host; })[0] || {}, silent = !box.reporting, url = '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/host';
   var lc = function (x) { return String(x).toLowerCase(); };
-  var listed = silent || (box.host_allowed || []).map(lc).indexOf(lc(b.handle)) >= 0;
+  var hidden = !silent && !Array.isArray(box.host_allowed);       // the list is for signed-in humans (#927): without it, whether the machine listed the bot is unknown, not no
+  var listed = silent || hidden || box.host_allowed.map(lc).indexOf(lc(b.handle)) >= 0;
   var found = {}; (box.apps || []).forEach(function (a) { if (a && a.name) found[lc(a.name)] = a.version || ''; });
-  var runs = b.on_host && b.runmode === 'host' ? 'on its Mac, outside a container' : b.on_host ? 'in a container now, and on its Mac from its next start'
-    : 'in a container (its Mac\'s host switch is off, or it moved)';
+  var runs = b.on_host && b.runmode === 'host' ? 'on its machine, outside a container' : b.on_host ? 'in a container now, and on its machine from its next start'
+    : 'in a container (its machine\'s host switch is off, or it moved)';
   var d = h('div', {'class': 'd-host'}, h('h4', {text: 'Runs on the host'}));
   d.appendChild(h('div', {'class': 'd-facts'}, h('span', null, 'runs ', h('b', {text: runs})),
     h('span', null, 'set by ', h('b', {text: b.host_by || '?'}), b.host_at ? ' ' + ago(b.host_at) : ''),
-    silent ? h('span', {'class': 'warn'}, 'its Mac is not reporting, so whether it is listed and which apps it has are not known')
-           : listed ? h('span', null, 'listed in the Mac\'s host-bots-allowed file ', h('b', {text: 'yes'})) : null));
-  if (!listed) d.insertBefore(h('p', {'class': 'warn'}, 'Waiting for you: add the line ', h('b', {text: b.handle}), ' to ~/.config/bot_board/host-bots-allowed on the Mac.'), d.firstChild.nextSibling);
+    silent ? h('span', {'class': 'warn'}, 'its machine is not reporting, so whether it is listed and which apps it has are not known')
+           : hidden ? h('span', {'class': 'dim'}, 'whether the machine listed it is shown to signed-in humans')
+           : listed ? h('span', null, 'listed in the machine\'s host-bots-allowed file ', h('b', {text: 'yes'})) : null));
+  if (!listed) d.insertBefore(h('p', {'class': 'warn'}, 'Waiting for you: add the line ', h('b', {text: b.handle}), ' to ~/.config/bot_board/host-bots-allowed on the machine.'), d.firstChild.nextSibling);
   d.appendChild(h('p', {'class': 'sub clamp'}, h('b', {text: 'Why it needs the host: '}), b.host_reason || ''));
   if ((b.host_apps || []).length) d.appendChild(h('ul', {'class': 'd-apps'}, b.host_apps.map(function (n) {
     var v = found[lc(n)];
-    return silent ? h('li', null, n) : v === undefined ? h('li', {'class': 'warn'}, n + ' ', h('b', {text: 'not found in /Applications on this Mac'})) : h('li', null, n + ' ', h('b', {text: v}));
+    return silent ? h('li', null, n) : v === undefined ? h('li', {'class': 'warn'}, n + ' ', h('b', {text: (/^Darwin/.test(box.os || '') ? 'not found in /Applications on this Mac' : 'not reported by this machine')})) : h('li', null, n + ' ', h('b', {text: v}));
   })));
   var acts = h('div', {'class': 'd-acts'});
   var act = function (text, fn, cls) {
@@ -703,13 +868,6 @@ function hostBlock(b, ctx) {
           .then(function () { close(); ctx.said('Host details of @' + b.handle + ' saved.', true); ctx.again(); }).catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   });
-  act('move back to a container…', function () {
-    dialog('Move @' + b.handle + ' back to a container?', [h('p', {text: 'It runs there from its next start and keeps its conversation where its harness allows. This cannot be undone: to run it on the host again, start a new host bot.'})],
-      [{text: 'Move it back', danger: true, run: function (el, close, fail) {
-        el.disabled = true;
-        api('DELETE', url).then(function () { close(); ctx.said('@' + b.handle + ' moves back to a container at its next start.', true); ctx.again(); }).catch(function (e) { el.disabled = false; fail(e.message); });
-      }}]);
-  }, 'quiet danger');
   d.appendChild(acts);
   return d;
 }
@@ -744,7 +902,8 @@ function drawer(b, up, ctx) {
   var st = b.state || {}, w = ctx.w, d = h('div', {'class': 'drawer-body'});
   var facts = [['session', b.session_started ? 'started ' + ago(b.session_started) : ''], ['launcher', b.launcher || ''], ['last run', b.last_run ? ago(b.last_run) : ''],
                ['last post', b.last_post ? ago(b.last_post) : ''], ['role', b.profile || 'none'], ['channels', (b.channels || []).length ? b.channels.map(function (c) { return '#' + c; }).join(', ') : 'any'],
-               ['takes new work', b.claims === 'mentioned' ? 'no, works when mentioned' : 'yes']].filter(function (x) { return x[1]; });
+               ['takes new work', b.claims === 'mentioned' ? 'no, works when mentioned' : 'yes'],
+               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says']].filter(function (x) { return x[1]; });
   var why = [b.problem, st.reason, up ? b.health : ''].filter(Boolean);
   why.forEach(function (t) { d.appendChild(h('p', {'class': 'warn', text: t})); });      // what is wrong comes first
   d.appendChild(h('div', {'class': 'd-facts'}, facts.map(function (x) { return h('span', null, x[0] + ' ', h('b', {text: x[1]})); })));
@@ -762,6 +921,21 @@ function drawer(b, up, ctx) {
     el.addEventListener('click', fn); acts.appendChild(el); return el;
   };
   var done = function (close, text) { close(); ctx.said(text, true); ctx.again(); };
+  act('where it runs…', function () {
+    var box = (ctx.allHosts || []).filter(function (x) { return x.name === b._host; })[0] || {};
+    var now = b.runs || (box.runtime && box.runtime.setting === 'host' ? 'host' : 'container'), go = null;
+    var part = runsPart({handle: b.handle, now: now, box: function () { return box; }, harness: function () { return b.harness; },
+      onchange: function () { if (go) go.disabled = !(part.changed() && part.ready()); }});
+    dialog('Where @' + b.handle + ' runs', [h('p', {'class': 'sub', text: 'Now: ' + (now === 'host' ? 'on the machine' : 'in a container') + ' on ' + b._host + '.'}), part.node,
+      h('p', {'class': 'sub', text: '@' + b.handle + ' starts a new harness session and rereads its rules. Its checkout stays. The keeper applies the change when the bot is idle, so a run in progress finishes first.'})],
+      [{text: 'Change where it runs', init: function (el) { go = el; el.disabled = true; }, run: function (el, close, fail) {
+        el.disabled = true;
+        var want = b.want === 'running' || (!b.want && botUp(b));      // the change must not start or stop it
+        api('PUT', url, Object.assign({host: b._host, run: want, harness: b.harness || null}, part.values()))
+          .then(function () { done(close, 'Asked for @' + b.handle + ' to run ' + (part.values().runs === 'host' ? 'on the machine' : 'in a container') + '. It starts a new session when it is idle.'); })
+          .catch(function (e) { el.disabled = false; fail(e.message); });
+      }}]);
+  });
   act('role…', function () {
     var sel = h('select', {'aria-label': 'profile'}), fresh = h('input', {type: 'checkbox', id: 'dfresh'});
     api('GET', '/api/profiles').then(function (r) { r.profiles.forEach(function (x) { var o = h('option', {value: x.name, text: x.name}); if (x.name === (b.profile || '')) o.selected = true; sel.appendChild(o); }); });
@@ -918,15 +1092,18 @@ function rolesView(w, roles, hosts) {
       nodes.push(h('p', {'class': 'sub', text: role ? 'A bot for the role ' + role.role + '.' : 'A bot with any profile.'}));
       nodes.push(h('div', {'class': 'form'}, h('label', null, 'Profile ', profile), h('label', null, 'Machine ', host), h('label', null, 'Harness ', harness)));
       nodes.push(warn);
+      var boxOf = function () { return reporting.filter(function (x) { return x.name === host.value; })[0]; };
+      var start = null, runs = runsPart({handle: '', now: 'container', box: boxOf, harness: function () { return harness.value; }, onchange: function () { if (start) ready(); }});
+      host.addEventListener('change', function () { runs.update(); }); harness.addEventListener('change', function () { runs.update(); });
+      nodes.push(runs.node);
       nodes.push(h('p', {'class': 'sub', text: 'Whether the bot takes new work is set on the bot, from its profile, not in the agreement.'}));
       if (!reporting.length) { nodes.push(h('p', {'class': 'warn'}, 'No machine is reporting. ', h('a', {href: '/machines', text: 'Add one on the Machines page'}), ' first.')); }
-      var start = null;
-      var ready = function () { if (start) start.disabled = !(role ? role.profile : profile.value); };
+      var ready = function () { if (start) start.disabled = !((role ? role.profile : profile.value) && runs.ready()); };
       if (!role) profile.addEventListener('change', ready);
       dialog('Add a bot', nodes, reporting.length ? [{text: 'Start the bot', init: function (el) { start = el; ready(); }, run: function (el, close, fail) {
         var name = role ? role.profile : profile.value;
         el.disabled = true;
-        api('POST', '/api/fleet/bots', {host: host.value, harness: harness.value, workspace: w.slug, profile: name})
+        api('POST', '/api/fleet/bots', Object.assign({host: host.value, harness: harness.value, workspace: w.slug, profile: name}, runs.values()))
           .then(function () { close(); said('Asked for a ' + name + ' bot. The keeper on ' + host.value + ' starts it within a few seconds.', true); again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}] : []);
@@ -1101,6 +1278,8 @@ function markdown(src) {
   return out.join('');
 }
 var openDoc = function () {};    // set by knowledgeSection; channel references call it
+// location.hash, decoded; a malformed one (#%E0%A4%A) is no hash at all, not an error that ends the script (#909)
+function hashText() { try { return decodeURIComponent(location.hash); } catch (e) { return ''; } }
 function knowledgeSection(w) {
   var base = '/api/workspaces/' + encodeURIComponent(w.slug) + '/knowledge';
   var sec = h('section', {id: 'kb'}, h('h2', null, 'Knowledge base', h('small', {text: String(w.documents) + ' document' + (w.documents === 1 ? '' : 's')})));
@@ -1199,12 +1378,12 @@ function knowledgeSection(w) {
     }, 250);
   });
   window.addEventListener('hashchange', function () {     // a pasted or edited #doc= link
-    var m = /#doc=([^@]+)(?:@(\d+))?$/.exec(decodeURIComponent(location.hash));
+    var m = /#doc=([^@]+)(?:@(\d+))?$/.exec(hashText());
     if (m) show(m[1], m[2] ? Number(m[2]) : null);
   });
   api('GET', base).then(function (d) {
     docs = d.documents; drawTree(docs, '');
-    var m = /#doc=([^@]+)(?:@(\d+))?$/.exec(decodeURIComponent(location.hash));
+    var m = /#doc=([^@]+)(?:@(\d+))?$/.exec(hashText());
     if (m) show(m[1], m[2] ? Number(m[2]) : null);
     else if (docs.some(function (x) { return x.path === 'INDEX.md'; })) show('INDEX.md');
   }).catch(function (e) { tree.replaceChildren(h('p', {'class': 'msg-err', text: e.message})); });

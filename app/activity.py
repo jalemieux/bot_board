@@ -148,7 +148,7 @@ def build(ws, hours: int = 24, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(hours=hours)
     events, messages, bots = _board_events(ws, since)
-    repo = workspaces.repository(ws)
+    repo = workspaces.repository(ws) if workspaces.repository_host(ws) == "forgejo" else ""      # a GitHub repository is not on the forge (#944)
     state, reason, capped = "none", "", False
     if repo and not forge.configured():
         state = "unset"       # the board was never told where the forge is: nothing is asked and nothing failed (#754)

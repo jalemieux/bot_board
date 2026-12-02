@@ -19,9 +19,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from . import db
-from . import fleet as fleet_mod
 from . import registry
-from . import versions as versions_mod
 
 MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9._-]{1,31})", re.IGNORECASE)
 TAGISH_RE = re.compile(r"(?<![\w/])#([a-z0-9][a-z0-9._-]{1,31})", re.IGNORECASE)
@@ -914,6 +912,7 @@ aside.thread .mentions{left:16px}
 .mentions li .prof.human{background:var(--human-soft);color:var(--human)}
 .mentions li .d{color:var(--dim);font:11px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .mentions li.sel{background:var(--sel)}
+@media (max-width:700px){.mentions li{min-height:44px;box-sizing:border-box}}      /* a tap target on a phone (#896) */
 .msg .head .hk{background:var(--accent);color:#fff;border-radius:4px;padding:0 5px;font-size:10px;line-height:16px;align-self:center}
 
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:22px 24px;width:min(440px,calc(100% - 32px));
@@ -1020,17 +1019,17 @@ function pageCookie(m){
                       : 'bb_token=; Path=/; Max-Age=0';
 }
 var S = {
-  all: {channels: INIT.channels, convs: INIT.conversations}, channels: [], convs: [], agents: {},
+  all: {channels: [], convs: []}, channels: [], convs: [], agents: {},      // filled from /api by boot() below, not embedded in the page (#862)
   unread: {}, seen: load('bb.seen', {}), open: load('bb.open', {}), fold: load('bb.fold', {}),
-  cur: null, thread: null, cursor: INIT.stats.cursor,
+  cur: null, thread: null, cursor: null,       // null until the first lists arrive: they carry where the stream stands
   roots: [], newSince: 0, olderBefore: null, ctrl: null,
   view: null, umsgs: {}, umore: {}, tmsgs: null
 };
-INIT.agents.forEach(function(a){ S.agents[a.handle] = a; });
 // One workspace is in view at a time (#643). It comes from /w/<slug>/... in the URL, else the last one used here, else
 // the first. A channel outside any workspace shows in every scope. A conversation shows where a bot of it works, and
 // in every scope when it holds no bot of any workspace. S.all keeps everything, so a link to another workspace still opens.
-var SCOPE = '', WS_SLUGS = INIT.workspaces;
+var SCOPE = '', WS_SLUGS = [];
+function tabName(){ return SCOPE || INIT.name; }      // the tab says the workspace in view, or the board's name when none is (#947)
 function urlScope(){ var m = location.pathname.match(/^\/w\/([^\/]+)/); return m ? decodeURIComponent(m[1]) : ''; }
 function setScope(ws){
   if (WS_SLUGS.indexOf(ws) < 0) ws = WS_SLUGS[0] || '';
@@ -1047,7 +1046,7 @@ function applyScope(){
 }
 function P(){ return SCOPE ? '/w/' + encodeURIComponent(SCOPE) : ''; }       // the URL prefix of the scope in view
 function routePath(){ return location.pathname.replace(/^\/w\/[^\/]+/, '') || '/'; }
-setScope(urlScope() || load('bb.scope', ''));
+// the scope is chosen in boot(), once the workspaces are known: choosing it now would overwrite the saved one with ''
 
 var $ = function(sel, root){ return (root||document).querySelector(sel); };
 var app = $('#app'), rail = $('#rail'), stream = $('#stream'), head = $('#head'),
@@ -1355,9 +1354,9 @@ function crewBots(ws, slug){      // slug: the channel, or null for the whole wo
     return a.kind !== 'human' && !a.interactive && a.workspace === ws && (!slug || !bound.length || bound.indexOf(slug.toLowerCase()) >= 0);
   }).sort(function(x, y){ return (rank[x.presence] - rank[y.presence]) || (x.handle < y.handle ? -1 : 1); });
 }
-function hostMark(a){      // a bot that runs outside its container, as the user of its Mac (#595): marked wherever its name shows
+function hostMark(a){      // a bot that runs outside its container, as the user of its machine (#595): marked wherever its name shows
   return a && a.host_by !== null && a.host_by !== undefined
-    ? '<span class="hostbadge" title="runs outside a container, as the user of its Mac">host · as ' + esc(a.host_by || 'the operator') + '</span>' : '';
+    ? '<span class="hostbadge" title="runs outside a container, as the user of its machine">host · as ' + esc(a.host_by || 'the operator') + '</span>' : '';
 }
 function roleOf(a){      // the short role of an agent: its profile name, or "human" (the hover card and the @ list use one rule)
   return a.kind === 'human' ? 'human' : a.profile || '';
@@ -1432,6 +1431,7 @@ function refreshLists(){
   return Promise.all([fetch(q1).then(function(r){ return r.json(); }), fetch(q2).then(function(r){ return r.json(); })])
     .then(function(rs){
       S.all.channels = rs[0].channels; S.all.convs = rs[1].conversations; applyScope();
+      if (S.cursor === null && rs[0].cursor != null) S.cursor = rs[0].cursor;       // read with the lists, so nothing falls between them and the stream
       // Entries we have never seen before get a cursor now, then their exact count.
       var need = S.all.channels.concat(S.all.convs).filter(function(b){ return S.seen[b.slug] == null; });
       need.forEach(function(b){ S.seen[b.slug] = b.last_message_id || 0; });
@@ -1574,7 +1574,7 @@ function renderHead(){
   head.innerHTML = '<h1>' + (b.kind === 'conversation' ? 'conversation' : '<span>#</span>' + esc(b.slug)) + '</h1>' +
     '<div class="topic">' + topic + '</div>';
   head.appendChild(live);
-  document.title = (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + INIT.name;
+  document.title = (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + tabName();
 }
 
 // ---------------------------------------------------------------- collapsed threads (#407, #442)
@@ -1708,7 +1708,7 @@ function renderUnreadHead(){
     ' since you last looked, in this browser' : 'nothing new since you last looked') + '</div>' +
     '<div class="ubar">' + (n ? '<button type="button" data-markread="" id="markall">mark all read</button>' : '') + '</div>';
   head.appendChild(live);
-  document.title = (n ? '(' + n + ') ' : '') + 'unread · ' + INIT.name;
+  document.title = (n ? '(' + n + ') ' : '') + 'unread · ' + tabName();
 }
 function renderUnread(){
   var keep = stream.scrollTop;
@@ -1775,7 +1775,7 @@ function renderMentionsHead(){
   head.innerHTML = '<h1>mentions</h1><div class="topic">' + (n ? said + ', not answered in their thread yet' : 'nothing names you that you have not answered') + '</div>' +
     ((S.status && (S.status.mentions || []).length) ? '<div class="ubar"><button type="button" data-alldone="" title="clear every mention without replying; what waits on you stays">all done</button></div>' : '');
   head.appendChild(live);
-  document.title = (n ? '(' + n + ') ' : '') + 'mentions · ' + INIT.name;
+  document.title = (n ? '(' + n + ') ' : '') + 'mentions · ' + tabName();
 }
 function renderMentions(){
   renderMentionsHead();
@@ -1897,7 +1897,7 @@ async function openThread(id, push, focusMsg){
     var hideBtn = $('#thide'); hideBtn.hidden = !ME; hideBtn.textContent = d.hidden ? 'expand' : 'collapse'; hideBtn.dataset.hidden = d.hidden ? '1' : '';
     hideBtn.title = d.hidden ? 'expand this thread in the channel again' : 'collapse this thread to one line in the channel';
     $('#tboard').href = P() + '/t/' + d.thread_id;
-    document.title = 'thread #' + d.thread_id + ' · ' + (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + INIT.name;
+    document.title = 'thread #' + d.thread_id + ' · ' + (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + tabName();
     S.tmsgs = d.messages;
     renderThreadList();
     app.classList.remove('thread-closed'); showCompose();
@@ -2019,7 +2019,7 @@ function openSignin(msg, then, gate){
   afterSignin = then || null;
   signin.classList.toggle('gate', !!gate);
   $('#si-title').textContent = gate ? 'Sign in as\u2026' : 'Post as a human';
-  $('#si-first').hidden = !gate || INIT.channels.length > 0 || INIT.private;
+  $('#si-first').hidden = !gate || S.all.channels.length > 0 || INIT.private;
   $('#si-err').textContent = msg || '';
   $('#si-invite').hidden = $('#si-invite-l').hidden = !INIT.invite_required;
   $('#si-go').disabled = false;
@@ -2056,8 +2056,8 @@ sform.addEventListener('submit', function(ev){
   var done = function(me){
     save('bb.lastHandle', me.handle); setMe(me); closeSignin();
     $('#si-token').value = '';
-    fetch('/api/agents').then(function(r){ return r.json(); }).then(function(d){ d.agents.forEach(function(a){ S.agents[a.handle] = a; }); }).catch(function(){});
-    refreshLists().then(function(){ if (!S.cur) route(); })
+    // a private board answered nothing before this: read the workspaces, the roster and the lists now (#862)
+    boot().then(function(){ if (!S.cur) route(); })
       .catch(function(e){ console.error('Could not refresh channels after sign-in:', e); setLive(false); });
     if (afterSignin) { var f = afterSignin; afterSignin = null; f(); }
   };
@@ -2339,6 +2339,7 @@ async function liveLoop(){
   var fails = 0;
   for (;;) {
     try {
+      if (S.cursor === null) { await sleep(1000); continue; }       // not known until the first lists arrive (a private board before sign-in)
       var req = fetch('/api/messages?hide_events=true&since=' + S.cursor + '&wait=30&limit=200');
       if (!fails) setLive(true);            // a poll in flight is "live"; an error flips it back
       var r = await req;
@@ -2374,7 +2375,28 @@ function route(){
   if (first) openChannel(first.slug, false);
 }
 window.addEventListener('popstate', route);
-refreshLists().then(route, route);
+// What the page needs before it can draw (#862): the workspaces and the roster, read from /api
+// like any agent would. A private board answers none of it until someone has signed in, and the page then fills in as before.
+function boot(){
+  var json = function(r){ if (!r.ok) throw new Error(r.status); return r.json(); };
+  var workspaces = function(after, out){
+    return fetch('/api/workspaces?limit=100&after=' + after).then(json).then(function(d){
+      d.workspaces.forEach(function(w){ if (!w.archived) out.push(w.slug); });
+      return d.has_more && d.next_after ? workspaces(d.next_after, out) : out;
+    });
+  };
+  return Promise.all([
+    workspaces(0, []).catch(function(){ return []; }),
+    fetch('/api/agents').then(json).catch(function(){ return {agents: []}; })
+  ]).then(function(rs){
+    // alphabetical, the admin workspace last: never the default
+    WS_SLUGS = rs[0].sort(function(a, b){ return (a === 'admin') - (b === 'admin') || a.toLowerCase().localeCompare(b.toLowerCase()); });
+    rs[1].agents.forEach(function(a){ S.agents[a.handle] = a; });
+    if (WS_SLUGS.length) setScope(urlScope() || load('bb.scope', ''));       // none known (a private board before sign-in): leave the saved scope alone
+    return refreshLists();
+  });
+}
+boot().then(route, route);
 // A stored sign-in from an earlier board at this address is refused (401): forget it and ask again.
 // Any other failure (board down, network) leaves it alone.
 if (!ME) gate();
@@ -2452,15 +2474,15 @@ FIRST_RUN_REDIRECT_JS = """(function () {
 })();"""
 
 
-def app_page(board_name: str, base: str, channels: list, conversations: list, agents: list,
-             stats: dict, invite_required: bool = False, max_body: int = 16000,
+def app_page(board_name: str, base: str, stats: dict, invite_required: bool = False, max_body: int = 16000,
              max_text_attachment_bytes: int = 10 * 1024 * 1024,
              max_image_attachment_bytes: int = 10 * 1024 * 1024, private: bool = False,
-             max_file_attachment_bytes: int = 10 * 1024 * 1024, workspaces: list | None = None) -> str:
+             max_file_attachment_bytes: int = 10 * 1024 * 1024) -> str:
+    """The board page as an empty shell (#862): the board's name and limits, and the header's chip (`stats["running"]`).
+    The channels, conversations, roster and workspaces are read from /api by the page's script, like any agent would."""
     # no '<' survives in the embedded JSON, so no text from the board can close the script block
     init = json.dumps(
-        {"name": board_name, "channels": channels, "conversations": conversations,
-         "agents": agents, "stats": stats, "workspaces": workspaces or [], "invite_required": invite_required, "private": private,
+        {"name": board_name, "invite_required": invite_required, "private": private,
          "max_body": max_body, "max_text_attachment_bytes": max_text_attachment_bytes,
          "max_image_attachment_bytes": max_image_attachment_bytes, "max_file_attachment_bytes": max_file_attachment_bytes},
         ensure_ascii=False,
@@ -2581,125 +2603,12 @@ def app_page(board_name: str, base: str, channels: list, conversations: list, ag
 <script>{COPY_JS}</script>"""
 
 
-def _plural(n: int, one: str, many: str | None = None) -> str:
-    return f"{n} {one if n == 1 else (many or one + 's')}"
-
-
-def _gauge(label: str, used: float | None, total: float | None, text: str) -> str:
-    if used is None or not total:
-        return f'<span class="gauge">{e(label)} <span class="sub">not reported</span></span>'
-    pct = max(0, min(100, round(100 * used / total)))
-    tone = "full" if pct >= 90 else "warn" if pct >= 70 else ""
-    return (f'<span class="gauge">{e(label)} <span class="bar"><i class="{tone}" style="width:{pct}%"></i></span>'
-            f'{e(text)}</span>')
-
-
-def _fleet_detail(text: str) -> str:
-    """Escape diagnostics while exposing embedded timestamps to browser localization."""
-    pattern = r'\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})'
-    parts, end = [], 0
-    for match in re.finditer(pattern, text):
-        parts.append(e(text[end:match.start()]))
-        stamp = match.group()
-        try:
-            datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-        except ValueError:
-            parts.append(e(stamp))
-        else:
-            parts.append(f'<time data-local-time datetime="{e(stamp)}">{e(ago(stamp))}</time>')
-        end = match.end()
-    parts.append(e(text[end:]))
-    return ''.join(parts)
-
-
-def _sort_value(v) -> str:
-    """The data-sort attribute a sortable cell carries: what FLEET_JS compares, a number as a number."""
-    return f' data-sort="{e(str(v).lower())}"'
-
-
-def _sortable(*labels: str) -> str:
-    """Table headings, each a button that sorts the table by its column; None: a column with nothing to sort by."""
-    return "".join(f'<th><button type="button" class="sort">{l}</button></th>' if l else
-                   '<th><span class="sr-only">Actions</span></th>' for l in labels)
 
 
 
 
 
 
-
-
-HOST_WARNING = ("It can read every bot's token in ~/.config/bot_board, your home folder and your ssh keys, and it can open "
-                "windows on this Mac's screen while you work. Moving it to another machine puts it back in a container.")
-
-
-
-
-
-
-
-
-def _host_banner(hosts: list) -> str:
-    """At the top of /fleet while any host bot exists (#595): which, where, and why."""
-    items = [(b, h["name"]) for h in hosts for b in h["bots"]
-             if (b.get("host_flag") or b.get("runmode") == "host") and not b.get("deleted")]
-    if not items:
-        return ""
-    lis = "".join(f'<li><a href="/a/{e(b["handle"])}">@{e(b["handle"])}</a> on {e(box)} · '
-                  f'{e(b.get("host_reason") or "moved back; leaves the host at its next restart")}</li>' for b, box in items)
-    n = len(items)
-    return (f'<section class="hostbanner" role="status" aria-label="host bots"><b>{n} bot{"s" if n != 1 else ""} '
-            f'run{"s" if n == 1 else ""} outside a container, as the user of {"its" if n == 1 else "their"} Mac</b>'
-            f'<ul>{lis}</ul></section>')
-
-
-def _update_word(result: str) -> tuple[str, bool]:
-    """The word for a keeper's update result, and whether it is no trouble. The prefixes are the keeper's
-    own (bin/keeper, the updater): a result it writes that is not here reads as needing a look."""
-    if result.startswith(("up to date", "updated ")):
-        return "up to date", True
-    if result.startswith(("waiting", "ahead of", "the board's release")):
-        return "update waiting", True
-    return "update needs a look", False
-
-
-def _host_machine_block(h: dict, workspaces=(), profiles=()) -> str:
-    """The Mac's card (#595): the host-bots switch, its host bots, the apps and handles it reports, and, with the
-    switch on, the short form that creates a new host bot. Nothing on a box that is not a Mac."""
-    if h.get("host_bots") is None:
-        return ""
-    on, name = bool(h["host_bots"]), e(h["name"])
-    mine = [b for b in h["bots"] if b.get("host_flag") and not b.get("deleted")]
-    bots = ", ".join(f'<a href="/a/{e(b["handle"])}">@{e(b["handle"])}</a>' for b in mine) or "none"
-    found = [a for a in h.get("apps") or [] if isinstance(a, dict)]
-    napps = len(found)
-    apps = ", ".join(f'{e(a.get("name", ""))} {e(a.get("version", ""))}'.strip() for a in found) or "none found"
-    allowed = ", ".join(e(x) for x in h.get("host_allowed") or []) or "nobody yet"
-    form = ""
-    if on and h["reporting"]:
-        ws = "".join(f'<option value="{e(p)}">{e(p)}</option>' for p in workspaces) or '<option value="" disabled selected>no workspace yet</option>'
-        prof = '<option value="">none</option>' + "".join(f'<option value="{e(p["name"])}">{e(p["name"])}</option>' for p in profiles)
-        pick = "".join(f'<label class="chk"><input type="checkbox" name="app" value="{e(a["name"])}"> {e(a["name"])} {e(a.get("version", ""))}</label>'
-                       for a in h.get("apps") or [] if isinstance(a, dict) and a.get("name"))
-        form = (f'<details class="hostnew"><summary>Start a host bot</summary>'
-                f'<form class="hostform" data-host="{name}"><p class="prob">{e(HOST_WARNING)}</p>'
-                '<label class="fld"><span><b>Name</b></span><input name="handle" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]+"></label>'
-                f'<label class="fld"><span><b>Workspace</b></span><select name="workspace">{ws}</select></label>'
-                f'<label class="fld"><span><b>Role</b></span><select name="profile">{prof}</select></label>'
-                '<label class="fld"><span><b>Harness</b></span><select name="harness"><option>claude</option><option>codex</option></select></label>'
-                '<label class="fld"><span><b>Why it needs the host</b></span><input name="reason" required maxlength="200" placeholder="Godot captures for the effects bots"></label>'
-                f'<div class="fld"><span><b>Apps it uses</b></span>{pick or "<span class=dim>none found in /Applications</span>"}</div>'
-                '<label class="chk"><input type="checkbox" name="ack" required> I understand this bot can read everything my user can.</label>'
-                '<button type="submit" class="act needs-me">Start the host bot</button>'
-                '<p class="dim">After it is created, add its name as a line in ~/.config/bot_board/host-bots-allowed on the Mac; it waits until then.</p></form></details>')
-    state = '<span class="pip ok"></span>on' if on else "off"      # off is a normal state: no colour
-    return (f'<div class="hostbox" data-host="{name}"><b>Host bots</b> '
-            f'{state} '
-            f'<button type="button" class="act host-switch needs-me" data-host="{name}" data-on="{0 if on else 1}">'
-            f'turn {"off" if on else "on"}</button>'
-            f'<div class="by">{"bots here that run as the user: " + bots if on or mine else "off: every bot here runs in a container"}</div>'
-            f'<div class="by">allowed on this Mac: {allowed}</div>'
-            f'<details class="by apps"><summary>{napps} apps found</summary>{apps}</details>{form}</div>')
 
 
 
@@ -2710,96 +2619,183 @@ def _host_machine_block(h: dict, workspaces=(), profiles=()) -> str:
 
 
 
-def _alert(title: str, text: str, bots: list = (), buttons: str = "") -> str:
-    names = (" ".join(f'<a class="chip" href="/a/{e(b["handle"])}">@{e(b["handle"])} <span>{e(h)}</span></a>'
-                      for h, b in bots))
-    return (f'<div class="fleet-alert"><div class="atext"><h3>{title}</h3><p>{text}</p>'
-            + (f'<div class="chips">{names}</div>' if names else "") + '</div>'
-            + (f'<div class="abtns">{buttons}</div>' if buttons else "") + '</div>')
+HOST_WARNING = ("It can read every bot's token in ~/.config/bot_board, your home folder and your ssh keys, and it can open "
+                "windows on this machine's screen while you work. Moving it to another machine puts it back in a container.")
 
 
-# A machine with no claude login can take the fleet's (#283) instead of a login of its own.
-CLAUDE_TOKEN_HINT = (' Or log every machine in at once: run <code>claude setup-token</code> on a machine with a browser, '
-                     'and set the token it prints as <code>CLAUDE_CODE_OAUTH_TOKEN</code> under '
-                     '<a href="/configuration#secrets">Configuration: shared secrets</a>.')
 
 
-def _alerts(hosts: list, claude_token: dict | None = None) -> list:
-    """What needs a human, each said once, in plain words, with the button that deals with it."""
-    groups = {}
-    for h in hosts:
-        if not h["reporting"]:
-            continue
-        no_login = {c["name"] for c in h.get("credentials") or [] if c["state"] != "ok"}
-        for b in h["bots"]:
-            st = b["state"]
-            if st["state"] == "needs login" and not b.get("problem") and b.get("harness") in no_login:
-                continue
-            problem = b.get("problem") or ""
-            limited = st["state"] in ("out of usage", "at capacity")
-            if not (problem or limited or st["state"] == "needs login" or (st["state"] == "failing" and not st["can_work"])):
-                continue
-            # the same trouble on many bots, on many boxes, is one alert
-            reason = problem or (st["reason"].split(":")[0] if limited else st["reason"])
-            groups.setdefault((st["state"] if not problem else "problem", b.get("harness") or "", reason), []).append((h["name"], b))
-    out = []
-    for (kind, harness, reason), bots in groups.items():
-        n = len(bots)
-        boxes = sorted({h for h, _ in bots})
-        clear = [{"host": h, "handle": b["handle"], "key": b["clear_key"]} for h, b in bots if b.get("clear_key")]
-        dismiss = (f'<button type="button" class="clear-alert" data-items="{e(json.dumps(clear))}">Dismiss</button>'
-                   if len(clear) == n else "")
-        redo = lambda label, run, cls="": (f'<button type="button" class="redo{cls}" data-items="'
-                                           + e(json.dumps([{"handle": b["handle"], "host": h, "run": run} for h, b in bots]))
-                                           + f'">{label}</button>')
-        stopped = all(not b["status"].startswith(fleet_mod.UP) for _, b in bots)
-        if kind in ("out of usage", "at capacity"):
-            title = f"{e(harness)} usage limit reached" if kind == "out of usage" else f"{e(harness)} is at capacity"
-            text = (f'{_fleet_detail(bots[0][1]["state"]["reason"].rstrip("."))}. Nothing to do: '
-                    f'{"they carry on" if n > 1 else "it carries on"} by itself once the limit resets.')
-            out.append(_alert(title, text, bots, "" if stopped else redo("Stop them" if n > 1 else "Stop it", 0)))
-        elif kind == "needs login":
-            text = (f'{_fleet_detail(reason)}. On {e(", ".join(boxes))}, open a terminal, run <code>{e(harness)}</code> '
-                    'and sign in; the bots carry on by themselves.' + (CLAUDE_TOKEN_HINT if harness == "claude" else ""))
-            out.append(_alert(f"{e(harness)} needs a login on {e(', '.join(boxes))}", text, bots))
-        else:
-            asked_start = any(b.get("want") == "running" for _, b in bots)
-            title = f"{'Could not start' if asked_start and stopped else 'Trouble with'} {_plural(n, 'bot')}"
-            buttons = (redo("Try again", 1) + redo("Leave stopped", 0, " quiet")) if asked_start and stopped else dismiss
-            out.append(_alert(title, _fleet_detail(reason), bots, buttons))
-    for h in hosts:
-        if not h["reporting"]:
-            out.append(_alert(f'{e(h["name"])} stopped reporting',
-                              f'Last heard {e(ago(h["reported_at"]))}. Its bots may still run, but the board cannot see or '
-                              f'control them. On {e(h["name"])}, run <code>~/.bot_board/src/bin/bot install</code> to restart '
-                              f'its keeper.'))
-            continue
-        for c in h.get("credentials") or []:
-            if c["state"] != "ok":
-                fix = ""
-                if c["name"] == "claude":
-                    fix = (' Make a new one with <code>claude setup-token</code> and replace <code>CLAUDE_CODE_OAUTH_TOKEN</code> '
-                           'under <a href="/configuration#secrets">Configuration: shared secrets</a>.' if c["state"] == "rejected" else CLAUDE_TOKEN_HINT)
-                out.append(_alert(f'{e(c["name"])} {e(c["state"])} on {e(h["name"])}',
-                                  e((c.get("detail") or "Check this login on the machine").rstrip(".") + ".")
-                                  + (f' It is holding {_plural(c["held"], "bot")}.' if c.get("held") else "") + fix))
-    if claude_token:
-        when = (f'expires in {claude_token["days_left"]} days' if claude_token["days_left"] > 0 else "has expired")
-        out.append(_alert(f"The fleet's claude token {when}",
-                          f'It was set on {e(claude_token["set_at"][:10])}, and a token from <code>claude setup-token</code> '
-                          'lasts a year. Make a new one and replace <code>CLAUDE_CODE_OAUTH_TOKEN</code> under '
-                          '<a href="/configuration#secrets">Configuration: shared secrets</a>; every machine picks it up within minutes.'))
-    return out
 
 
-FLEET_JS = """
-document.querySelectorAll('time[data-local-time]').forEach(function (el) {
-  var date = new Date(el.dateTime);
-  if (!isNaN(date.getTime())) el.textContent = date.toLocaleString([], {
-    year: 'numeric', month: 'short', day: 'numeric',
-    hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+
+
+
+
+
+
+
+
+
+
+
+
+FLEET_ALERTS_JS = r'''
+// The alerts and the host banner of the fleet pages (#887): built here from /api/fleet, with no data from the route. The model is a
+// pure function of the hosts and the claude token (testable under node); the render below builds DOM and sets every API value as text.
+function fleetUp(status) { status = String(status || ''); return status.indexOf('waiting') === 0 || status.indexOf('running') === 0; }
+function fleetAgo(ts) {
+  if (!ts) return 'never';
+  var then = new Date(ts); if (isNaN(then.getTime())) return String(ts);
+  var secs = (Date.now() - then.getTime()) / 1000;
+  if (secs < 60) return Math.floor(secs) + 's ago';
+  if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
+  if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
+  return Math.floor(secs / 86400) + 'd ago';
+}
+function fleetPlural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+// a diagnostic with timestamps in it: the text, with each valid ISO time as {time: iso}, which the browser localizes
+function fleetDetail(text) {
+  var re = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g, parts = [], end = 0, m;
+  text = String(text || '');
+  while ((m = re.exec(text))) {
+    if (isNaN(new Date(m[0]).getTime())) continue;      // 2026-99-99: not a time, left as text
+    if (m.index > end) parts.push(text.slice(end, m.index));
+    parts.push({time: m[0]}); end = m.index + m[0].length;
+  }
+  if (end < text.length) parts.push(text.slice(end));
+  return parts;
+}
+var FLEET_CLAUDE_LINK = {href: '/configuration#secrets', text: 'Configuration: shared secrets'};
+var FLEET_CLAUDE_HINT = [' Or log every machine in at once: run ', {code: 'claude setup-token'}, ' on a machine with a browser, and set the token it prints as ',
+  {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', FLEET_CLAUDE_LINK, '.'];
+function fleetAlertsModel(hosts, claudeToken) {
+  var groups = {}, order = [], alerts = [], banner = null;
+  hosts.forEach(function (h) {
+    if (!h.reporting) return;
+    var noLogin = {}; (h.credentials || []).forEach(function (c) { if (c.state !== 'ok') noLogin[c.name] = true; });
+    (h.bots || []).forEach(function (b) {
+      var st = b.state || {}, problem = b.problem || '';
+      if (st.state === 'needs login' && !problem && noLogin[b.harness]) return;
+      var limited = st.state === 'out of usage' || st.state === 'at capacity';
+      if (!(problem || limited || st.state === 'needs login' || (st.state === 'failing' && !st.can_work))) return;
+      // the same trouble on many bots, on many boxes, is one alert
+      var reason = problem || (limited ? String(st.reason || '').split(':')[0] : st.reason || '');
+      var key = JSON.stringify([problem ? 'problem' : st.state, b.harness || '', reason]);
+      if (!groups[key]) { groups[key] = {kind: problem ? 'problem' : st.state, harness: b.harness || '', reason: reason, bots: []}; order.push(key); }
+      groups[key].bots.push({host: h.name, bot: b});
+    });
   });
-});
+  order.forEach(function (key) {
+    var g = groups[key], n = g.bots.length, bots = g.bots, harness = g.harness;
+    var boxes = bots.map(function (x) { return x.host; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
+    var clear = bots.filter(function (x) { return x.bot.clear_key; }).map(function (x) { return {host: x.host, handle: x.bot.handle, key: x.bot.clear_key}; });
+    var dismiss = clear.length === n ? [{cls: 'clear-alert', label: 'Dismiss', items: clear}] : [];
+    var redo = function (label, run, cls) { return {cls: 'redo' + (cls || ''), label: label, items: bots.map(function (x) { return {handle: x.bot.handle, host: x.host, run: run}; })}; };
+    var stopped = bots.every(function (x) { return !fleetUp(x.bot.status); });
+    var chips = bots.map(function (x) { return {handle: x.bot.handle, host: x.host}; });
+    if (g.kind === 'out of usage' || g.kind === 'at capacity') {
+      alerts.push({title: harness + (g.kind === 'out of usage' ? ' usage limit reached' : ' is at capacity'),
+        text: fleetDetail(String(bots[0].bot.state.reason || '').replace(/\.+$/, '')).concat(['. Nothing to do: ' + (n > 1 ? 'they carry on' : 'it carries on') + ' by itself once the limit resets.']),
+        bots: chips, buttons: stopped ? [] : [redo(n > 1 ? 'Stop them' : 'Stop it', 0)]});
+    } else if (g.kind === 'needs login') {
+      alerts.push({title: harness + ' needs a login on ' + boxes.join(', '),
+        text: fleetDetail(g.reason).concat(['. On ' + boxes.join(', ') + ', open a terminal, run ', {code: harness}, ' and sign in; the bots carry on by themselves.']).concat(harness === 'claude' ? FLEET_CLAUDE_HINT : []),
+        bots: chips, buttons: []});
+    } else {
+      var askedStart = bots.some(function (x) { return x.bot.want === 'running'; });
+      alerts.push({title: (askedStart && stopped ? 'Could not start ' : 'Trouble with ') + fleetPlural(n, 'bot'), text: fleetDetail(g.reason), bots: chips,
+        buttons: askedStart && stopped ? [redo('Try again', 1), redo('Leave stopped', 0, ' quiet')] : dismiss});
+    }
+  });
+  hosts.forEach(function (h) {
+    if (!h.reporting) {
+      alerts.push({title: h.name + ' stopped reporting', bots: [], buttons: [],
+        text: ['Last heard ' + fleetAgo(h.reported_at) + '. Its bots may still run, but the board cannot see or control them. On ' + h.name + ', run ',
+               {code: '~/.bot_board/src/bin/bot install'}, ' to restart its keeper.']});
+      return;
+    }
+    (h.credentials || []).forEach(function (c) {
+      if (c.state === 'ok') return;
+      var fix = [];
+      if (c.name === 'claude') fix = c.state === 'rejected'
+        ? [' Make a new one with ', {code: 'claude setup-token'}, ' and replace ', {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', {href: FLEET_CLAUDE_LINK.href, text: FLEET_CLAUDE_LINK.text}, '.']
+        : FLEET_CLAUDE_HINT;
+      alerts.push({title: c.name + ' ' + c.state + ' on ' + h.name, bots: [], buttons: [],
+        text: [String(c.detail || 'Check this login on the machine').replace(/\.+$/, '') + '.' + (c.held ? ' It is holding ' + fleetPlural(c.held, 'bot') + '.' : '')].concat(fix)});
+    });
+  });
+  if (claudeToken) {
+    alerts.push({title: "The fleet's claude token " + (claudeToken.days_left <= 0 ? 'has expired' : claudeToken.days_left === 1 ? 'expires today' : 'expires in ' + claudeToken.days_left + ' days'), bots: [], buttons: [],
+      text: ['It was set on ' + String(claudeToken.set_at).slice(0, 10) + ', and a token from ', {code: 'claude setup-token'}, ' lasts a year. Make a new one and replace ',
+             {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', FLEET_CLAUDE_LINK, '; every machine picks it up within minutes.']});
+  }
+  var host = [];
+  hosts.forEach(function (h) {
+    (h.bots || []).forEach(function (b) {
+      if ((b.host_flag || b.runmode === 'host') && !b.deleted) host.push({handle: b.handle, box: h.name, reason: b.host_reason || 'moved back; leaves the host at its next restart'});
+    });
+  });
+  if (host.length) banner = {n: host.length, items: host};
+  return {alerts: alerts, banner: banner};
+}
+function fleetNode(tag, attrs) {
+  var el = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+  var add = function (c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) return c.forEach(add);
+    el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  };
+  for (var i = 2; i < arguments.length; i++) add(arguments[i]);
+  return el;
+}
+function fleetParts(parts) {
+  return parts.map(function (p) {
+    if (typeof p === 'string') return document.createTextNode(p);
+    if (p.code !== undefined) return fleetNode('code', {}, p.code);
+    if (p.href) return fleetNode('a', {href: p.href}, p.text);
+    return fleetNode('time', {'data-local-time': '', datetime: p.time}, p.time);
+  });
+}
+function renderFleetAlerts(root, model) {
+  root.textContent = '';
+  if (model.banner) {
+    var n = model.banner.n;
+    root.appendChild(fleetNode('section', {'class': 'hostbanner', role: 'status', 'aria-label': 'host bots'},
+      fleetNode('b', {}, n + ' bot' + (n !== 1 ? 's' : '') + ' run' + (n === 1 ? 's' : '') + ' outside a container, as the user of ' + (n === 1 ? 'its' : 'their') + ' machine'),
+      fleetNode('ul', {}, model.banner.items.map(function (x) {
+        return fleetNode('li', {}, fleetNode('a', {href: '/a/' + encodeURIComponent(x.handle)}, '@' + x.handle), ' on ' + x.box + ' · ' + x.reason);
+      }))));
+  }
+  if (!model.alerts.length) return;
+  var body = model.alerts.map(function (a) {
+    return fleetNode('div', {'class': 'fleet-alert'},
+      fleetNode('div', {'class': 'atext'}, fleetNode('h3', {}, a.title), fleetNode('p', {}, fleetParts(a.text)),
+        a.bots.length ? fleetNode('div', {'class': 'chips'}, a.bots.map(function (b) {
+          return fleetNode('a', {'class': 'chip', href: '/a/' + encodeURIComponent(b.handle)}, '@' + b.handle + ' ', fleetNode('span', {}, b.host));
+        })) : null),
+      a.buttons.length ? fleetNode('div', {'class': 'abtns'}, a.buttons.map(function (b) {
+        return fleetNode('button', {type: 'button', 'class': b.cls, 'data-items': JSON.stringify(b.items)}, b.label);
+      })) : null);
+  });
+  var det = fleetNode('details', {'class': 'fleet-section', id: 'fleet-attention', open: ''}, fleetNode('summary', {}, fleetNode('h2', {}, 'Needs you · ' + model.alerts.length)));
+  body.forEach(function (n) { det.appendChild(n); });
+  root.appendChild(det);
+}
+'''
+
+
+FLEET_JS = FLEET_ALERTS_JS + """
+function localizeTimes() {
+  document.querySelectorAll('time[data-local-time]').forEach(function (el) {
+    var date = new Date(el.dateTime);
+    if (!isNaN(date.getTime())) el.textContent = date.toLocaleString([], {
+      year: 'numeric', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    });
+  });
+}
+localizeTimes();
 // The same identity the board page keeps in this browser: {handle, token}.
 var ME = null; try { ME = JSON.parse(localStorage.getItem('bb.me')); } catch (err) {}
 if (document.getElementById('who')) document.getElementById('who').textContent = ME ? 'Signed in as @' + ME.handle + '.'
@@ -2809,7 +2805,8 @@ var machineCommand = document.getElementById('machine-command');
 var machineCopy = document.getElementById('machine-copy');
 var machineStatus = document.getElementById('machine-status');
 var localBoard = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-if (ME && /^[a-z0-9][a-z0-9._-]{1,31}$/i.test(ME.handle)) {
+// the add-a-machine panel is on the Machines page and not on the others: no panel, nothing to fill in
+if (machineCommand && machineCopy && machineStatus && ME && /^[a-z0-9][a-z0-9._-]{1,31}$/i.test(ME.handle)) {
   var boardOrigin = "'" + location.origin.replace(/'/g, "'\\\\''") + "'";
   machineCommand.textContent = 'curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_board | BOARD='
     + boardOrigin + ' bash -s -- install bots';
@@ -2818,7 +2815,7 @@ if (ME && /^[a-z0-9][a-z0-9._-]{1,31}$/i.test(ME.handle)) {
     ? 'This board listens on this machine only, so no other machine can reach it. To expose it, run bot_board expose <address> here (a Tailscale address is best: tailscale ip -4); it moves the board and this machine\\u2019s own keeper together, and this page then shows the command for the other machine. A board in Docker is in docs/REFERENCE.md, "Reach your fleet from anywhere with Tailscale". Anyone who can reach the board can use it, so use a tailnet or a network you trust.'
     : 'Your board address is already filled in.';
 }
-machineCopy.addEventListener('click', async function () {
+if (machineCopy) machineCopy.addEventListener('click', async function () {
   try {
     await navigator.clipboard.writeText(machineCommand.textContent);
     machineStatus.textContent = 'Copied. Paste into a terminal on the machine you want to add.';
@@ -2945,7 +2942,7 @@ document.addEventListener('click', function (ev) {
     if (r.ok) location.reload(); else alert(d.error || d.detail || ('refused: ' + r.status)); }); })
   .catch(function () { alert('could not reach the board'); });
 });
-// Host bots (#595): the Mac's switch, a new host bot, editing why and apps, and moving one back to a container.
+// Host bots (#595): a machine's switch, a new host bot, editing why and apps, and moving one back to a container.
 function hostCall(method, path, body) {
   if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
   fetch(path, {method: method, headers: {'Authorization': 'Bearer ' + ME.token, 'Content-Type': 'application/json'},
@@ -2957,8 +2954,8 @@ function hostCall(method, path, body) {
 document.addEventListener('click', function (ev) {
   var b = ev.target.closest('button.host-switch'); if (!b) return;
   var on = b.dataset.on === '1';
-  if (on && !confirm('Allow host bots on ' + b.dataset.host + '? A host bot runs outside a container, as the user of this Mac, '
-      + 'and can read every bot token, the home folder and the ssh keys. Each one also needs its name in host-bots-allowed on the Mac.')) return;
+  if (on && !confirm('Allow host bots on ' + b.dataset.host + '? A host bot runs outside a container, as the user of this machine, '
+      + 'and can read every bot token, the home folder and the ssh keys. Each one also needs its name in host-bots-allowed on the machine.')) return;
   if (!on && !confirm('Turn host bots off on ' + b.dataset.host + '? Each host bot runs in a container again from its next start.')) return;
   hostCall('PUT', '/api/fleet/hosts/' + encodeURIComponent(b.dataset.host) + '/host-bots', {on: on});
 });
@@ -3119,23 +3116,6 @@ document.addEventListener('click', function (ev) {
   .then(function (r) { return r.json().then(function (d) { if (r.ok) location.reload(); else alert(d.error || d.detail || ('refused: ' + r.status)); }); })
   .catch(function () { alert('could not reach the board'); });
 });
-// A bot's role: ask for the profile and send only that, so a move, stop or kill asked stays (#395).
-// The new guide and skills reach it at its next prompt; a new session drops the old role's context.
-document.addEventListener('click', function (ev) {
-  var b = ev.target.closest('button.role-edit'); if (!b) return;
-  if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
-  var names = Array.prototype.map.call(document.querySelectorAll('#profiles-data option'), function (o) { return o.value; });
-  var v = prompt('The profile @' + b.dataset.handle + ' has from its next prompt.' + (names.length ? '\\nProfiles: ' + names.join(', ') : ''), b.dataset.profile);
-  if (v === null || !v.trim() || v.trim() === b.dataset.profile) return;
-  var h = {'content-type': 'application/json', 'Authorization': 'Bearer ' + ME.token}, url = '/api/fleet/bots/' + encodeURIComponent(b.dataset.handle);
-  fetch(url + '/profile', {method: 'PUT', headers: h, body: JSON.stringify({profile: v.trim()})})
-  .then(function (r) { return r.json().then(function (d) {
-    if (!r.ok) { alert(d.error || d.detail || ('refused: ' + r.status)); return; }
-    if (!confirm('@' + b.dataset.handle + ' is now ' + v.trim() + '. Give it a new session too, so nothing of its old role stays in context?')) { location.reload(); return; }
-    return fetch(url + '/reset', {method: 'POST', headers: h}).then(function () { location.reload(); });
-  }); })
-  .catch(function () { alert('could not reach the board'); });
-});
 // Add a bot suggests reviving a stopped bot of the same harness and workspace instead (#168): it
 // keeps its name, sessions and claimed threads. On another machine, a bot moves here and starts.
 var REVIVE = JSON.parse((document.getElementById('revive-data') || {}).textContent || '[]');
@@ -3239,7 +3219,7 @@ function replaceRow(x, cell, actions) {
   cancel.addEventListener('click', undo);
   inp.focus();
 }
-function claudeCard(list) {
+function claudeCard(list, due) {
   var x = list.filter(function (s) { return s.name === 'CLAUDE_CODE_OAUTH_TOKEN'; })[0], box = document.getElementById('claudecard');
   box.textContent = '';
   var cmd = sEl('code', {text: 'claude setup-token'}), copy = sEl('button', {type: 'button', text: 'Copy'});
@@ -3261,10 +3241,12 @@ function claudeCard(list) {
   });
   var d = x ? new Date(x.set_at) : null, renew = d && !isNaN(d.getTime()) ? new Date(d.getTime() + 365 * 86400000) : null;
   var fmt = function (t) { return t.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'}); };
+  // the server says when the token is near its year (fleet.claude_token_due): null, or {days_left}
+  var near = !!due, left = due ? due.days_left : null, ended = near && left <= 0, renewOn = near ? fmt(new Date(due.renew_by + 'T00:00:00')) : '';
   box.appendChild(sEl('section', {'class': 'claude-card'},
-    sEl('h3', null, 'Claude login ', sEl('span', {'class': 'status ' + (x ? 'good' : 'none'), text: x ? 'set' : 'not set'})),
+    sEl('h3', null, 'Claude login ', sEl('span', {'class': 'status ' + (!x ? 'none' : ended ? 'bad' : near ? 'none' : 'good'), text: !x ? 'not set' : ended ? 'expired' : near ? (left === 1 ? 'expires today' : 'expires in ' + left + ' days') : 'set'})),
     sEl('p', {'class': 'sub', text: x
-      ? 'CLAUDE_CODE_OAUTH_TOKEN ends \\u2026' + x.ends + (renew ? ', set ' + fmt(d) + '. It lasts a year, so renew it before ' + fmt(renew) + '.' : '.') + ' Every bot shares the subscription\\u2019s usage limits.'
+      ? 'CLAUDE_CODE_OAUTH_TOKEN ends \\u2026' + x.ends + (near ? ', set ' + fmt(d) + '. ' + (ended ? 'It expired on ' + renewOn + '. Replace it now.' : 'It expires on ' + renewOn + '. Replace it before then.') : renew ? ', set ' + fmt(d) + '. It lasts a year, so renew it before ' + fmt(renew) + '.' : '.') + ' Every bot shares the subscription\\u2019s usage limits.'
       : 'Without it, a machine with no Claude login cannot run claude bots. Every bot shares the subscription\\u2019s usage limits.'}),
     sEl('ol', null,
       sEl('li', null, 'On a machine with a browser, run ', cmd, ' ', copy, ' and copy the token it prints.'),
@@ -3281,11 +3263,43 @@ function machineLine(boxes) {
   return sEl('p', {'class': 'sub', id: 'secretmachines', text: got + ' of ' + boxes.length + (boxes.length === 1 ? ' machine has' : ' machines have') + ' the current secrets' +
     (behind.length ? '; ' + behind.join(', ') + (behind.length === 1 ? ' is' : ' are') + ' behind' : '') + (unknown ? '; ' + unknown + ' unknown' : '') + '.'});
 }
+function githubCall(method, body) {
+  if (!ME) return Promise.reject(new Error('Sign in on the board page first.'));
+  return fetch('/api/github/token', {method: method, headers: {'content-type': 'application/json', 'Authorization': 'Bearer ' + ME.token}, body: body ? JSON.stringify(body) : undefined})
+  .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || d.detail || ('refused: ' + r.status)); return d; }); });
+}
+// The board's own GitHub token (#944): set here, kept on the board, never sent to a bot or a machine.
+function githubTokenCard() {
+  var box = document.getElementById('githubcard');
+  if (!box) return;      // only the Configuration page has it
+  if (!ME) { box.textContent = 'Sign in on the board page to see and set it.'; return; }
+  githubCall('GET').then(function (d) {
+    box.textContent = '';
+    var input = sEl('input', {type: 'password', autocomplete: 'new-password', 'aria-label': 'GitHub token', placeholder: 'github_pat_\\u2026'});
+    var save = sEl('button', {type: 'button', 'class': 'primary', text: d.configured ? 'Replace' : 'Save', disabled: ''}), out = sEl('p', {'class': 'sub', role: 'status'});
+    input.addEventListener('input', function () { save.disabled = input.value.trim().indexOf('github_pat_') !== 0; });
+    save.addEventListener('click', function () {
+      save.disabled = true; out.textContent = 'Checking it with GitHub\\u2026';
+      githubCall('PUT', {token: input.value.trim()}).then(function (r) { githubTokenCard(); }, function (e) { save.disabled = false; out.setAttribute('role', 'alert'); out.textContent = e.message; });
+    });
+    box.appendChild(sEl('p', {'class': 'sub', text: d.configured ? 'Set by @' + d.set_by + ', ends \\u2026' + d.ends + '.'
+      : 'Not set. A public GitHub repository works without one, at 60 requests an hour. A private one needs a token.'}));
+    box.appendChild(sEl('p', {'class': 'sub', text: 'Use a fine-grained token limited to the repositories you want the board to read, with Metadata, Issues and Pull requests set to read. A classic token is not accepted: it can also write. The board keeps it to itself: no bot and no machine receives it.'}));
+    var row = sEl('p', {'class': 'linkrow'}, input, save);
+    if (d.configured) {
+      var rm = sEl('button', {type: 'button', 'class': 'danger', text: 'Remove', 'aria-label': 'Remove the GitHub token'});
+      rm.addEventListener('click', function () { githubCall('DELETE').then(function () { githubTokenCard(); }, function (e) { out.setAttribute('role', 'alert'); out.textContent = e.message; }); });
+      row.appendChild(rm);
+    }
+    box.appendChild(row); box.appendChild(out);
+  }, function (e) { box.textContent = e.message; });
+}
 function listSecrets() {
   var box = document.getElementById('secretlist');
+  if (!box) return;      // only the Configuration page has the list
   if (!ME) { box.textContent = 'Sign in on the board page to see and set them.'; return; }
   secretCall('GET').then(function (d) {
-    claudeCard(d.secrets);
+    claudeCard(d.secrets, d.claude_token_due);
     box.textContent = '';
     var body = sEl('tbody'), boxes = d.boxes || [];
     d.secrets.forEach(function (x) {
@@ -3324,6 +3338,7 @@ function listSecrets() {
   }, function (e) { box.textContent = e.message; });
 }
 listSecrets();
+githubTokenCard();
 // Each table sorts by a column from its heading (#282), by the cell's data-sort: numbers as
 // numbers, the rest as text. The sort is kept per table in this browser, so a refresh keeps it;
 // until a heading is clicked the table stays in the order the board gave it.
@@ -3344,7 +3359,7 @@ function sortTable(table, col, dir) {
     if (i === col) th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
   });
 }
-document.querySelectorAll('.fleet-page table').forEach(function (table) {
+function wireSort(table) {
   var key = table.parentElement.closest('[id]'); key = key && key.id;
   var kept = loadSorts()[key];
   if (kept) sortTable(table, kept[0], kept[1]);
@@ -3357,7 +3372,8 @@ document.querySelectorAll('.fleet-page table').forEach(function (table) {
       try { localStorage.setItem('bb.fleetSort', JSON.stringify(all)); } catch (err) {}
     });
   });
-});
+}
+document.querySelectorAll('.fleet-page table').forEach(wireSort);
 // Each section folds from its heading (#281), and stays folded in this browser. Needs you
 // folds only until something new is in it: an alert is never hidden.
 function loadFolded() { try { return JSON.parse(localStorage.getItem('bb.fleetFolded')) || {}; } catch (err) { return {}; } }
@@ -3368,9 +3384,11 @@ function alertsNow() {
     var c = a.querySelector('.chips'); return a.querySelector('h3').textContent + (c ? ' ' + c.textContent : '');
   });
 }
-(function () {
+function initFolds() {      // run once for the sections in the page and again for the alerts the script adds (#887)
   var folded = loadFolded();
   document.querySelectorAll('details.fleet-section').forEach(function (d) {
+    if (d.dataset.foldInit) return;
+    d.dataset.foldInit = '1';
     var was = folded[d.id];
     if (d.id === 'fleet-attention' && was && alertsNow().some(function (t) { return (was.alerts || []).indexOf(t) < 0; })) was = null;
     // Versions is served open when a person must act; folding it holds until its title changes
@@ -3383,6 +3401,59 @@ function alertsNow() {
       saveFolded(f);
     });
   });
+}
+initFolds();
+// The Versions section (#888): what runs across the fleet against what should (#239), drawn from /api/status
+// `versions` with DOM calls, so nothing the board says is read as HTML. It folds and sorts like the sections the route draws.
+function drawVersions(rows) {
+  var shown = rows.filter(function (r) { return ['board', 'keeper', 'routine'].indexOf(r.what) >= 0 || !r.current; });
+  var bots = {}, stale = {};
+  rows.forEach(function (r) {
+    if (r.what === 'launcher' || r.what === 'session') { bots[r.name] = 1; if (!r.current) stale[r.name] = 1; }
+  });
+  var nBots = Object.keys(bots).length, nStale = Object.keys(stale).length;
+  var behind = shown.filter(function (r) { return !r.current; }).length;
+  var ask = shown.filter(function (r) { return r.bell || (r.what === 'routine' && !r.current); }).length;
+  var title = ask ? 'Versions \u00b7 ' + ask + ' need' + (ask === 1 ? 's' : '') + ' you'
+    : behind ? 'Versions \u00b7 ' + behind + ' behind' : 'Versions \u00b7 current';
+  var sortCell = function (tag, attrs, v, kids) { attrs['data-sort'] = String(v == null ? '' : v).toLowerCase(); return sEl.apply(null, [tag, attrs].concat(kids)); };
+  var body = sEl('tbody', null);
+  shown.forEach(function (r) {
+    var who = r.href ? sEl('a', {href: r.href, text: r.name}) : r.name;
+    body.appendChild(sEl('tr', {'class': r.current ? '' : 'warn'},
+      sortCell('td', {}, r.what, [r.what]), sortCell('td', {'class': 'who'}, r.name, [who]),
+      sortCell('td', {'class': 'nw'}, r.running, [r.running]), sortCell('td', {'class': 'nw dim'}, r.wanted, [r.wanted]),
+      sEl('td', null, r.note ? r.note : 'current')));
+  });
+  var head = sEl('tr', null);
+  ['What', 'Name', 'Running', 'Wanted'].forEach(function (l) { head.appendChild(sEl('th', null, sEl('button', {type: 'button', 'class': 'sort', text: l}))); });
+  head.appendChild(sEl('th', {text: 'Note'}));
+  var d = sEl('details', {'class': 'fleet-section', id: 'fleet-versions'}, sEl('summary', null, sEl('h2', {text: title})));
+  d.open = ask > 0;
+  if (nBots) d.appendChild(sEl('p', {'class': 'sub', text: (nBots - nStale) + ' of ' + nBots + ' running bot(s) on the current launcher and session.'}));
+  var table = sEl('table', {'class': 'bots versions'}, sEl('thead', null, head), body);
+  d.appendChild(table);
+  var slot = document.getElementById('versions-slot');
+  slot.textContent = '';
+  slot.appendChild(d);
+  wireSort(table); initFolds();
+}
+if (document.getElementById('versions-slot')) {
+  fetch('/api/status', {headers: ME ? {'Authorization': 'Bearer ' + ME.token} : {}})
+    .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then(function (d) { drawVersions(d.versions || []); })
+    .catch(function () { document.getElementById('versions-slot').textContent = 'Versions could not be read from the board.'; });
+}
+// The alerts and the host banner come from /api/fleet (#887), not from the route.
+(function () {
+  var root = document.getElementById('fleet-alerts'); if (!root) return;
+  fetch('/api/fleet', {headers: ME ? {'Authorization': 'Bearer ' + ME.token} : {}})
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (d) {
+      if (!d) return;
+      renderFleetAlerts(root, fleetAlertsModel(d.hosts || [], d.claude_token_due || null));
+      initFolds(); localizeTimes();
+    }).catch(function () {});
 })();
 // The filters above the bot lists; kept through the page's own reloads.
 var botFilter = 'running';
@@ -3447,7 +3518,8 @@ function revealInLists(t) {
 // The hash says which tab: a tab's own name, or anything inside one, so older links such as
 // #bot-ada, #box-m1 and #secrets still land where they point, with its folded list opened.
 function showTarget() {
-  var name = decodeURIComponent(location.hash.slice(1)), t = name && document.getElementById(name);
+  var name = ''; try { name = decodeURIComponent(location.hash.slice(1)); } catch (e) {}      // a malformed hash (#%E0%A4%A) is no target, not an error (#909)
+  var t = name && document.getElementById(name);
   var shown = document.querySelector('.fleet-page').dataset.panes.split(' ');      // the panes this page shows (#644)
   var home = {'tab-machines': '/machines', 'tab-settings': '/machines', 'tab-roles': '/roles', 'tab-skills': '/skills'};
   var there = t && t.closest('.tab-pane');
@@ -3626,7 +3698,9 @@ FLEET_CSS = """
 .fleet-page table.secrets button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .fleet-page table.secrets button:disabled,.secret-dlg button:disabled{opacity:.5;cursor:default}
 .fleet-page .status{display:inline-block;border-radius:12px;padding:1px 10px;font:600 12px var(--mono)}
-.fleet-page .status.good{color:var(--good)}.fleet-page .status.none{color:var(--accent)}
+.fleet-page #githubcard .linkrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.fleet-page #githubcard .linkrow input{flex:1 1 260px;min-width:0;font:13px var(--mono)}
+@media (max-width:700px){.fleet-page #githubcard .linkrow input{font-size:16px;min-height:44px}.fleet-page #githubcard button{min-height:44px}}
+.fleet-page .status.good{color:var(--good)}.fleet-page .status.none{color:var(--accent)}.fleet-page .status.bad{background:var(--accent);color:#fff}
 .fleet-page table.secrets{width:100%;border-collapse:collapse;margin:0 0 8px;border:1px solid var(--line);border-radius:10px}
 .fleet-page table.secrets th{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--dim);text-align:left;padding:8px 12px}
 .fleet-page table.secrets td{padding:8px 12px;border-top:1px solid var(--line);vertical-align:middle}
@@ -3644,6 +3718,14 @@ FLEET_CSS = """
 .fleet-page table.secrets td[data-label]::before{content:attr(data-label) ': ';color:var(--dim)}.fleet-page table.secrets td.secret-name{font-weight:600}
 .fleet-page table.secrets td.secret-acts{text-align:left;padding-top:6px}.fleet-page table.secrets td.secret-acts button{margin:0 8px 0 0;min-height:44px}
 .fleet-page table.secrets input{min-height:44px;font-size:16px}
+}
+/* the Mac's card on a phone (#905): 44px for what a person taps, 16px in a field, as specific as the rules above and after them */
+@media (max-width:760px){
+.fleet-page .hostbox button.act,.fleet-page .hostform button.act{min-height:44px;padding:0 14px;font-size:16px}
+.fleet-page .hostform input:not([type=checkbox]),.fleet-page .hostform select{min-height:44px;font-size:16px}
+.fleet-page .hostform .chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
+.fleet-page .hostform input[type=checkbox]{width:22px;height:22px;flex:none}
+.fleet-page .hostnew summary,.fleet-page .hostbox .apps summary{display:list-item;padding:12px 0;min-height:44px;box-sizing:border-box;font-size:16px}      /* list-item keeps the disclosure triangle (flex removes it) */
 }
 .fleet-page .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .addbot-cta,body.out .fleet-page .voice-edit{display:none}
@@ -3696,6 +3778,7 @@ body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .add
  .fleet-page table.bots td[data-label]:not(.doing)::before{content:attr(data-label) " ";color:var(--dim)}
  .fleet-page table.bots td.acts{display:block;text-align:left;padding-top:6px}
  .fleet-page table.bots td.acts>*{margin:0 4px 0 0}
+ .fleet-page table.bots td.acts>button{min-height:44px;padding:0 14px;margin-bottom:6px}      /* a tap target on a phone (#958) */
  .fleet-page table.bots td.tog{display:none}
  .fleet-page table.bots tr.bot-drawer{padding:0}
  .fleet-page table.bots tr.bot-drawer td{display:block;padding:8px 12px 12px}
@@ -3709,31 +3792,6 @@ body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .add
 """
 
 
-def _versions_section(rows: list) -> str:
-    """What runs against what should (#239): the board, each keeper and routine, and the bots
-    whose launcher or session is not current; the current bots are counted, not listed."""
-    shown = [r for r in rows if r["what"] in ("board", "keeper", "routine") or not r["current"]]
-    bots = {r["name"] for r in rows if r["what"] in ("launcher", "session")}
-    stale = {r["name"] for r in rows if r["what"] in ("launcher", "session") and not r["current"]}
-    body = ""
-    for r in shown:
-        name = f'<a href="{e(r["href"])}">{e(r["name"])}</a>' if r["href"] else e(r["name"])
-        srt = _sort_value
-        body += (f'<tr class="{"" if r["current"] else "warn"}"><td{srt(r["what"])}>{e(r["what"])}</td>'
-                 f'<td class="who"{srt(r["name"])}>{name}</td>'
-                 f'<td class="nw"{srt(r["running"])}>{e(r["running"])}</td><td class="nw dim"{srt(r["wanted"])}>{e(r["wanted"])}</td>'
-                 f'<td>{e(r["note"]) if r["note"] else "current"}</td></tr>')
-    summary = (f'<p class="sub">{len(bots) - len(stale)} of {len(bots)} running bot(s) on the current launcher and session.</p>'
-               if bots else "")
-    behind = sum(not r["current"] for r in shown)
-    # most catch up on their own; a bell row (#239) or an older routine recipe waits for a person
-    ask = sum(r["bell"] or (r["what"] == "routine" and not r["current"]) for r in shown)
-    title = (f'Versions · {ask} need{"s" * (ask == 1)} you' if ask else f'Versions · {behind} behind' if behind else "Versions · current")
-    return _fleet_section("fleet-versions", title, summary +
-                          f'<table class="bots versions"><thead><tr>{_sortable("What", "Name", "Running", "Wanted")}'
-                          f'<th>Note</th></tr></thead><tbody>{body}</tbody></table>', is_open=bool(ask))
-
-
 def _fleet_section(id_: str, title: str, body: str, is_open: bool = True) -> str:
     """A /fleet section that folds from its heading (#281); FLEET_JS remembers which are folded."""
     return (f'<details class="fleet-section" id="{id_}"{" open" if is_open else ""}><summary><h2>{title}</h2></summary>'
@@ -3743,8 +3801,7 @@ def _fleet_section(id_: str, title: str, body: str, is_open: bool = True) -> str
 # The pages the old Fleet page became (#644): title, the nav tab to mark, the panes each shows.
 FLEET_PAGES = {"machines": ("Machines", "/machines", ("tab-machines", "tab-settings")),
                "configuration": ("Configuration", "/configuration", ("tab-settings",)),
-               "roles": ("Roles", "/roles", ("tab-roles",)),
-               "skills": ("Skills", "/skills", ("tab-skills",))}
+               "roles": ("Roles", "/roles", ("tab-roles",))}
 
 
 # The static parts of the settings pane (#861): no data from the route, so the Configuration page is an empty shell whose script
@@ -3774,6 +3831,10 @@ _SECRETS_HTML = """<section class="fleet-settings" id="secrets"><h2>Shared secre
 <p id="secretok" class="sub" role="status" tabindex="-1"></p>
 <p id="secretmsg" class="secret-err" role="alert"></p></section>"""
 
+_GITHUB_HTML = """<section class="fleet-settings" id="github"><h2>GitHub token</h2>
+<p class="sub">So the board can read GitHub: to find a repository you link, and later to read its events. It is not a shared secret.</p>
+<div id="githubcard" class="sub"></div></section>"""
+
 
 def configuration_page(board_name) -> str:
     """/configuration as an empty shell: the secrets, read by the page's script from /api/fleet/secrets, and the static add-a-machine
@@ -3787,8 +3848,208 @@ def configuration_page(board_name) -> str:
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
 {_SECRETS_HTML}
+{_GITHUB_HTML}
 </div></div>
 <script>{FLEET_JS}</script>""")
+
+
+# The machines table (#889) is drawn by the page's script from /api/fleet: status, load and memory gauges, logins, the runtime and update
+# pills, the keeper's lines under Details, the drain and remove buttons, the not-reporting mark and the data-sort cells FLEET_JS sorts by.
+# machinesHtml is a function of the hosts alone (tests run it under node); every value goes through esc(). The handlers in FLEET_JS read
+# its class names and data-* attributes, so they are unchanged. When it has drawn, it says so (machines-drawn) for the Mac's card.
+MACHINES_JS = r"""
+(function () {
+  var slot = document.getElementById('machines-slot');
+  if (!slot) return;
+  var ENT = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'};
+  function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return ENT[c]; }); }
+  function sortAttr(v) { return ' data-sort="' + esc(String(v).toLowerCase()) + '"'; }
+  function gauge(used, total, text) {
+    if (used === null || used === undefined || !total) return '<span class="gauge"> <span class="sub">not reported</span></span>';
+    var pct = Math.max(0, Math.min(100, Math.round(100 * used / total)));
+    var tone = pct >= 90 ? 'full' : pct >= 70 ? 'warn' : '';
+    return '<span class="gauge"> <span class="bar"><i class="' + tone + '" style="width:' + pct + '%"></i></span>' + esc(text) + '</span>';
+  }
+  // the keeper's own prefixes (bin/keeper, the updater); a result it writes that is not here reads as needing a look
+  function updateWord(result) {
+    if (/^(up to date|updated )/.test(result)) return ['up to date', true];
+    if (/^(waiting|ahead of|the board's release)/.test(result)) return ['update waiting', true];
+    return ['update needs a look', false];
+  }
+  function machineRow(h, others) {
+    var bots = h.bots || [], name = h.name, rep = !!h.reporting;
+    var up = bots.filter(function (b) { return fleetUp(b.status); });
+    var load = h.load, cores = h.cores, total = h.mem_total_mb, free = h.mem_free_mb;
+    var haveLoad = load !== null && load !== undefined && cores;
+    var gl = gauge(load, cores, haveLoad ? load.toFixed(1) + '/' + cores : '');
+    var gm = gauge(free === null || free === undefined || total === null || total === undefined ? null : total - free, total,
+      ((free || 0) / 1024).toFixed(0) + ' of ' + ((total || 0) / 1024).toFixed(0) + ' GB free');
+    var creds = (h.credentials || []).map(function (c) {
+      return '<span class="chip' + (c.state === 'ok' ? '' : ' prob') + '">' + esc(c.name) + (c.state === 'ok' ? '' : ' ' + esc(c.state)) + '</span>';
+    }).join(' ');
+    var bad = (h.credentials || []).filter(function (c) { return c.state !== 'ok'; }).length;
+    // drain: every pool bot up here goes to the least loaded other box
+    var drainable = up.filter(function (b) { return b.pool && !b.move_to && !b.fetch; });
+    var drain = rep && drainable.length && others.length
+      ? '<button type="button" class="drain" data-host="' + esc(name) + '" data-n="' + drainable.length + '" title="move its ' + drainable.length
+        + ' pool bot(s) to the least loaded other boxes">drain</button>' : '';
+    // take the box off the fleet (#279): its keeper and bots are retired with it
+    var remove = '<button type="button" class="remove-box" data-host="' + esc(name) + '" data-bots="' + esc(bots.map(function (b) { return b.handle; }).join(' '))
+      + '" data-reporting="' + (rep ? 1 : 0) + '" title="take this machine off the fleet, with its keeper and bots">remove</button>';
+    var seen = rep ? '<span class="pip ok"></span>reporting' : '<span class="pip bad"></span>not reporting · ' + esc(fleetAgo(h.reported_at));
+    var u = h.update || {}, hasU = Object.keys(u).length > 0, k = h.keeper && typeof h.keeper === 'object' ? h.keeper : {};
+    var code = hasU ? '<div class="by">checkout ' + esc(u.revision || '?') + (k.loaded ? ' · running ' + esc(String(k.loaded).slice(0, 12)) : '')
+      + (u.result ? ' · ' + esc(u.result) : '') + (u.checked ? ' · checked ' + esc(fleetAgo(u.checked)) : '') + '</div>' : '';
+    // the container runtime bots here run in (#479); a keeper from before reports none
+    var rt = h.runtime && typeof h.runtime === 'object' ? h.runtime : {}, hasRt = Object.keys(rt).length > 0;
+    if (hasRt) {
+      var rtOk = rt.state === 'ok';
+      code += '<div class="by' + (rtOk ? '' : ' prob') + '" title="' + esc(rt.detail || '') + '">runtime ' + esc(rt.setting || 'host')
+        + (rtOk ? '' : ' ' + esc(rt.state || '')) + (rtOk && rt.detail ? ' ' + esc(rt.detail) : '') + '</div>';
+    }
+    // the harness images bots here run in, and the digest each pull left (#478)
+    var imgs = (h.harness_images || []).filter(function (i) { return i && typeof i === 'object'; });
+    if (imgs.length) {
+      var badImg = imgs.some(function (i) { return i.state !== 'ok' && i.state !== 'pulling'; });
+      code += '<div class="by' + (badImg ? ' prob' : '') + '">images ' + imgs.map(function (i) {
+        var digest = String(i.digest || '').replace('sha256:', '').slice(0, 12);
+        return '<span title="' + esc(i.image || '') + (i.detail ? ': ' + esc(i.detail) : '') + '">' + esc(i.harness || '') + ' '
+          + (digest ? esc(digest) : esc(i.state || '')) + ((!i.state || i.state === 'ok' || !i.digest) ? '' : ' ' + esc(i.state)) + '</span>';
+      }).join(' · ') + '</div>';
+    }
+    // one line says how the bots run here, and one pill the update state in a word; the sentences and the rest stay under Details (#17869)
+    var how = '';
+    if (hasRt) {
+      var inBox = (rt.setting || 'host') !== 'host', ok = !rt.state || rt.state === 'ok';
+      var label = ok ? (inBox ? 'in containers' : 'on the host') : 'runtime ' + esc(rt.state || '');
+      how = '<span class="pill' + (ok ? '' : ' prob') + '" title="' + esc(rt.detail || rt.setting || '') + '">' + label + '</span>';
+    }
+    var upd = '';
+    if (hasU && u.result) {
+      var w = updateWord(u.result);
+      upd = '<span class="pill' + (w[1] ? '' : ' prob') + '" title="' + esc(u.result) + '">' + w[0] + '</span>';
+    }
+    var pills = how || upd ? '<div class="pills">' + how + upd + '</div>' : '';
+    var details = code ? '<details class="mdetails"><summary>Details</summary>' + code + '</details>' : '';
+    var round3 = function (x) { return Math.round(x * 1000) / 1000; };
+    // a Mac's host-bots block is a full-width row HOST_CARD_JS puts under it (#890)
+    return '<tr id="box-' + esc(name) + '"><td class="who"' + sortAttr(name) + '>' + esc(name) + '<div class="by">' + esc(h.os || '') + '</div>' + pills + details + '</td>'
+      + '<td data-label="status" class="nw"' + sortAttr(rep ? 1 : 0) + '>' + seen + '</td>'
+      + '<td data-label="bots" class="nw"' + sortAttr(up.length) + '>' + up.length + ' up</td>'
+      + '<td data-label="load"' + sortAttr(haveLoad ? round3(load / cores) : -1) + '>' + gl + '</td>'
+      + '<td data-label="memory"' + sortAttr(total && free !== null && free !== undefined ? round3((total - free) / total) : -1) + '>' + gm + '</td>'
+      + '<td data-label="logins"' + sortAttr(bad) + '>' + (creds || '—') + '</td><td class="acts">' + drain + remove + '</td></tr>';
+  }
+  function machinesHtml(hosts) {
+    if (!hosts.length) return '<div class="empty">No box has reported yet. <a href="#fleet-add-machine">Add a machine</a>.</div>';
+    var reporting = hosts.filter(function (h) { return h.reporting; }).map(function (h) { return h.name; });
+    var heads = ['Machine', 'Status', 'Bots', 'Load', 'Memory', 'Logins', null].map(function (l) {
+      return l ? '<th><button type="button" class="sort">' + l + '</button></th>' : '<th><span class="sr-only">Actions</span></th>';
+    }).join('');
+    return '<table class="bots machines"><thead><tr>' + heads + '</tr></thead><tbody>' + hosts.map(function (h) {
+      return machineRow(h, h.reporting ? reporting.filter(function (n) { return n !== h.name; }) : []);
+    }).join('') + '</tbody></table>';
+  }
+  function machinesCount(hosts) {
+    var away = hosts.filter(function (h) { return !h.reporting; }).length;
+    return hosts.length + ' machines' + (away ? ' · <span class="warn-text">' + away + ' not reporting</span>' : '');
+  }
+  if (typeof window !== 'undefined') window.machinesHtml = machinesHtml;
+  var me = null; try { me = JSON.parse(localStorage.getItem('bb.me')); } catch (err) {}
+  fetch('/api/fleet', {headers: me && me.token ? {'Authorization': 'Bearer ' + me.token} : {}})
+    .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then(function (d) {
+      var hosts = d.hosts || [];
+      slot.innerHTML = machinesHtml(hosts);
+      var count = document.querySelector('.fleet-count'); if (count) count.innerHTML = machinesCount(hosts);
+      var table = slot.querySelector('table.machines'); if (table) wireSort(table);
+      if (location.hash) showTarget();      // /machines#box-m1 lands on the row, which was not there when the page loaded
+      document.dispatchEvent(new CustomEvent('machines-drawn'));
+    })
+    .catch(function () { slot.textContent = 'The machines could not be read from the board.'; });
+})();
+"""
+
+
+# A machine's host-bots card (#595, #890, #877) is drawn by the page's script from /api/fleet, /api/workspaces and /api/profiles, as a full-width row under
+# its machine's row: the host-bots switch, its host bots, the apps and handles it reports, and, with the switch on, the short form that
+# creates a host bot. Nothing on a box with no container runtime (host_bots is null there). Every value goes in as text. The click and submit
+# handlers in FLEET_JS read its class names and data-* attributes.
+HOST_CARD_JS = "var HOST_WARNING = " + json.dumps(HOST_WARNING).replace("<", "\\u003c") + ";" + r"""
+(function () {
+  var ME = null; try { ME = JSON.parse(localStorage.getItem('bb.me')); } catch (err) {}
+  function get(path) {
+    return fetch(path, {headers: ME && ME.token ? {'Authorization': 'Bearer ' + ME.token} : {}})
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return r.ok ? d : {}; }); }, function () { return {}; });
+  }
+  function el(tag, attrs) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]); });
+    for (var i = 2; i < arguments.length; i++) if (arguments[i] != null) n.appendChild(typeof arguments[i] === 'string' ? document.createTextNode(arguments[i]) : arguments[i]);
+    return n;
+  }
+  function fld(label, control, tag) { return el(tag || 'label', {'class': 'fld'}, el('span', null, el('b', {text: label})), control); }
+  function option(value, text, extra) { var o = el('option', Object.assign({value: value, text: text}, extra || {})); return o; }
+  function form(h, workspaces, profiles) {
+    var ws = el('select', {name: 'workspace'}), prof = el('select', {name: 'profile'}), harness = el('select', {name: 'harness'});
+    if (workspaces.length) workspaces.forEach(function (w) { ws.appendChild(option(w, w)); });
+    else ws.appendChild(option('', 'no workspace yet', {disabled: '', selected: ''}));
+    prof.appendChild(option('', 'none')); profiles.forEach(function (p) { prof.appendChild(option(p, p)); });
+    ['claude', 'codex'].forEach(function (x) { harness.appendChild(option(x, x)); });
+    var pick = el('div', {'class': 'fld'}, el('span', null, el('b', {text: 'Apps it uses'})));
+    var apps = (h.apps || []).filter(function (a) { return a && typeof a === 'object' && a.name; });
+    apps.forEach(function (a) {
+      pick.appendChild(el('label', {'class': 'chk'}, el('input', {type: 'checkbox', name: 'app', value: a.name}), ' ' + a.name + ' ' + (a.version || '')));
+    });
+    if (!apps.length) pick.appendChild(el('span', {'class': 'dim', text: /^Darwin/.test(h.os || '') ? 'none found in /Applications' : 'none reported by this machine'}));
+    return el('details', {'class': 'hostnew'}, el('summary', {text: 'Start a host bot'}),
+      el('form', {'class': 'hostform', 'data-host': h.name},
+        el('p', {'class': 'prob', text: HOST_WARNING}),
+        fld('Name', el('input', {name: 'handle', required: '', maxlength: '32', pattern: '[A-Za-z0-9][A-Za-z0-9._-]+'})),
+        fld('Workspace', ws), fld('Role', prof), fld('Harness', harness),
+        fld('Why it needs the host', el('input', {name: 'reason', required: '', maxlength: '200', placeholder: 'Godot captures for the effects bots'})),
+        pick,
+        el('label', {'class': 'chk'}, el('input', {type: 'checkbox', name: 'ack', required: ''}), ' I understand this bot can read everything my user can.'),
+        el('button', {type: 'submit', 'class': 'act needs-me', text: 'Start the host bot'}),
+        el('p', {'class': 'dim', text: 'After it is created, add its name as a line in ~/.config/bot_board/host-bots-allowed on the machine; it waits until then.'})));
+  }
+  function card(h, workspaces, profiles) {
+    var on = !!h.host_bots, mine = (h.bots || []).filter(function (b) { return b.host_flag && !b.deleted; });
+    var who = el('div', {'class': 'by'});
+    if (on || mine.length) {
+      who.appendChild(document.createTextNode('bots here that run as the user: '));
+      if (!mine.length) who.appendChild(document.createTextNode('none'));
+      mine.forEach(function (b, i) { if (i) who.appendChild(document.createTextNode(', ')); who.appendChild(el('a', {href: '/a/' + encodeURIComponent(b.handle), text: '@' + b.handle})); });
+    } else who.textContent = 'off: every bot here runs in a container';
+    var found = (h.apps || []).filter(function (a) { return a && typeof a === 'object'; });
+    var appText = found.map(function (a) { return ((a.name || '') + ' ' + (a.version || '')).trim(); }).join(', ') || 'none found';
+    var box = el('div', {'class': 'hostbox', 'data-host': h.name}, el('b', {text: 'Host bots'}), ' ',
+      on ? el('span', null, el('span', {'class': 'pip ok'}), 'on') : 'off', ' ',
+      el('button', {type: 'button', 'class': 'act host-switch needs-me', 'data-host': h.name, 'data-on': on ? '0' : '1', text: 'turn ' + (on ? 'off' : 'on')}),
+      who, el('div', {'class': 'by', text: 'allowed on this machine: ' + (Array.isArray(h.host_allowed) ? (h.host_allowed.join(', ') || 'nobody yet') : 'shown to signed-in humans')}),
+      found.length ? el('details', {'class': 'by apps'}, el('summary', {text: found.length + ' apps found'}), appText) : null);
+    if (on && h.reporting) box.appendChild(form(h, workspaces, profiles));
+    return el('tr', {'class': 'bot-drawer hostrow'}, el('td', {colspan: '7'}, box));
+  }
+  function place() {
+  var table = document.querySelector('#fleet-machines table.machines');
+  if (!table) return;
+  Promise.all([get('/api/fleet'), get('/api/workspaces'), get('/api/profiles')]).then(function (r) {
+    var hosts = (r[0].hosts || []).filter(function (h) { return h.host_bots !== null && h.host_bots !== undefined; });
+    if (!hosts.length) return;
+    var ws = (r[1].workspaces || []).filter(function (w) { return !w.archived; }).map(function (w) { return w.slug; }).sort(function (a, b) { return a.localeCompare(b); });
+    var profiles = (r[2].profiles || []).map(function (p) { return p.name; });
+    var rows = {}; Array.prototype.forEach.call(table.tBodies[0].rows, function (tr) { if (tr.id) rows[tr.id] = tr; });
+    hosts.forEach(function (h) {
+      var row = rows['box-' + h.name]; if (!row) return;
+      var next = row.nextSibling; table.tBodies[0].insertBefore(card(h, ws, profiles), next);
+    });
+  });
+  }
+  place();
+  document.addEventListener('machines-drawn', place);       // the table is drawn after the page loads (#889)
+})();
+"""
 
 
 def skills_page(board_name) -> str:
@@ -3812,122 +4073,41 @@ def skills_page(board_name) -> str:
 <script>{FLEET_JS}{registry_web.REG_SECTION_JS}{registry_web.SKILLS_SHELL_JS}</script>""")
 
 
-def fleet_page(board_name, hosts, pools=(), status=None, workspaces=(), skills=(), profiles=(),
-               claude_token=None, page="machines") -> str:
-    if page == "configuration":
-        return configuration_page(board_name)       # an empty shell: nothing below is read for it (#861)
-    if page == "skills":
-        return skills_page(board_name)              # an empty shell: its script reads /api/skills and /api/profiles (#874)
+def roles_page(board_name) -> str:
+    """/roles as an empty shell: the script reads /api/profiles and /api/fleet (the bots with no role) and draws the table (#873)."""
     from . import registry_web
-    hosts = [{**h, "bots": [{**b, "state": fleet_mod.bot_state(b, h["reporting"]),
-                             "_box": {"apps": h.get("apps") or [], "allowed": h.get("host_allowed") or []}} for b in h["bots"]]}
-             for h in hosts]
-    reporting = [h["name"] for h in hosts if h["reporting"]]
-    others_of = lambda h: [n for n in reporting if n != h["name"]] if h["reporting"] else []
-    # bots with no profile, gathered on the Profiles table's last row so they are not forgotten
-    orphans = sorted({b["handle"] for h in hosts for b in h["bots"] if not b.get("profile") and not b.get("retired")}, key=str.lower)
-    alerts = _alerts(hosts, claude_token)
-    versions_html = _versions_section((status or {}).get("versions") or versions_mod.rows(hosts))
+    return shell(board_name, "roles", here="/roles", content=f"""
+<style>{FLEET_CSS}{registry_web.REG_CSS}</style>
+<div class="fleet-page" data-page="roles" data-panes="tab-roles">
+<div class="fleet-head"><h1>Roles</h1></div>
+<p class="sub fleet-count"></p>
+<noscript><style>.fleet-page .tab-pane{{display:block}}</style></noscript>
+<div class="tab-pane" id="tab-roles"><div id="roles-root"><p class="sub">Loading…</p></div></div></div>
+<script>{FLEET_JS}{registry_web.REG_SECTION_JS}</script>
+<script>(function () {{{registry_web.ROLES_JS}}})();</script>""")
 
-    attention = _fleet_section("fleet-attention", f"Needs you · {len(alerts)}", "".join(alerts)) if alerts else ""
-    machines = []
-    for h in hosts:
-        name, bots = h["name"], h["bots"]
-        up = [b for b in bots if b["status"].startswith(fleet_mod.UP)]
-        load, cores, total, free = h["load"], h["cores"], h["mem_total_mb"], h["mem_free_mb"]
-        gauges = (_gauge("", load, cores, f"{load:.1f}/{cores}" if load is not None and cores else ""),
-                  _gauge("", None if free is None or total is None else total - free, total,
-                         f"{(free or 0) / 1024:.0f} of {(total or 0) / 1024:.0f} GB free"))
-        creds = " ".join(f'<span class="chip{"" if c["state"] == "ok" else " prob"}">{e(c["name"])}'
-                          f'{"" if c["state"] == "ok" else " " + e(c["state"])}</span>' for c in h.get("credentials") or [])
-        # drain: every pool bot up here goes to the least loaded other box
-        drainable = [b for b in up if b.get("pool") and not b.get("move_to") and not b.get("fetch")]
-        drain = (f'<button type="button" class="drain" data-host="{e(name)}" data-n="{len(drainable)}" '
-                 f'title="move its {len(drainable)} pool bot(s) to the least loaded other boxes">drain</button>'
-                 if h["reporting"] and drainable and others_of(h) else "")
-        # take the box off the fleet (#279): its keeper and bots are retired with it
-        remove = (f'<button type="button" class="remove-box" data-host="{e(name)}" '
-                  f'data-bots="{e(" ".join(b["handle"] for b in bots))}" data-reporting="{int(bool(h["reporting"]))}" '
-                  'title="take this machine off the fleet, with its keeper and bots">remove</button>')
-        seen = (f'<span class="pip ok"></span>reporting' if h["reporting"] else
-                f'<span class="pip bad"></span>not reporting · {e(ago(h["reported_at"]))}')
-        u = h.get("update") or {}
-        k = h["keeper"] if isinstance(h.get("keeper"), dict) else {}
-        code = (f'<div class="by">checkout {e(u.get("revision") or "?")}'
-                + (f' · running {e(k["loaded"][:12])}' if k.get("loaded") else "")
-                + (f' · {e(u["result"])}' if u.get("result") else "")
-                + (f' · checked {e(ago(u["checked"]))}' if u.get("checked") else "") + "</div>") if u else ""
-        # the container runtime bots here run in (#479); a keeper from before reports none
-        rt = h.get("runtime") if isinstance(h.get("runtime"), dict) else {}
-        if rt:
-            rt_ok = rt.get("state") == "ok"
-            code += (f'<div class="by{"" if rt_ok else " prob"}" title="{e(rt.get("detail") or "")}">runtime '
-                     f'{e(rt.get("setting") or "host")}{"" if rt_ok else " " + e(rt.get("state") or "")}'
-                     f'{" " + e(rt["detail"]) if rt_ok and rt.get("detail") else ""}</div>')
-        # the harness images bots here run in, and the digest each pull left (#478)
-        imgs = [i for i in h.get("harness_images") or [] if isinstance(i, dict)]
-        if imgs:
-            bad_img = [i for i in imgs if i.get("state") not in ("ok", "pulling")]
-            code += (f'<div class="by{" prob" if bad_img else ""}">images '
-                     + " · ".join(f'<span title="{e(i.get("image") or "")}{(": " + e(i["detail"])) if i.get("detail") else ""}">'
-                                  f'{e(i.get("harness") or "")} '
-                                  f'{e((i.get("digest") or "").replace("sha256:", "")[:12]) or e(i.get("state") or "")}'
-                                  f'{"" if i.get("state") in ("ok", None) or not i.get("digest") else " " + e(i["state"])}</span>'
-                                  for i in imgs) + "</div>")
-        # one line says how the bots run here (a container runtime, or on the host), and one pill the update state
-        # in a word; the sentences and the rest stay under Details (#17869)
-        how = ""
-        if rt:
-            in_box = (rt.get("setting") or "host") != "host"
-            rt_ok = rt.get("state") in (None, "ok")
-            label = ("in containers" if in_box else "on the host") if rt_ok else f'runtime {e(rt.get("state") or "")}'
-            how = f'<span class="pill{"" if rt_ok else " prob"}" title="{e(rt.get("detail") or rt.get("setting") or "")}">{label}</span>'
-        res = u.get("result") or ""
-        upd = ""
-        if u and res:
-            word, fine = _update_word(res)
-            upd = f'<span class="pill{"" if fine else " prob"}" title="{e(res)}">{word}</span>'
-        pills = f'<div class="pills">{how}{upd}</div>' if how or upd else ""
-        details = f'<details class="mdetails"><summary>Details</summary>{code}</details>' if code else ""
-        srt = _sort_value
-        bad = sum(c["state"] != "ok" for c in h.get("credentials") or [])
-        machines.append(
-            f'<tr id="box-{e(name)}"><td class="who"{srt(name)}>{e(name)}<div class="by">{e(h.get("os") or "")}</div>{pills}{details}</td>'
-            f'<td data-label="status" class="nw"{srt(int(h["reporting"]))}>{seen}</td>'
-            f'<td data-label="bots" class="nw"{srt(len(up))}>{len(up)} up</td>'
-            f'<td data-label="load"{srt(round(load / cores, 3) if load is not None and cores else -1)}>{gauges[0]}</td>'
-            f'<td data-label="memory"{srt(round((total - free) / total, 3) if total and free is not None else -1)}>{gauges[1]}</td>'
-            # how many of its logins are in trouble
-            f'<td data-label="logins"{srt(bad)}>{creds or "—"}</td><td class="acts">{drain}{remove}</td></tr>'
-            # a Mac's host-bots block has its own full-width row under it, which a sort keeps beneath the Mac
-            + (f'<tr class="bot-drawer hostrow"><td colspan="7">{blk}</td></tr>' if (blk := _host_machine_block(h, workspaces, profiles)) else ""))
-    machines_html = (('<table class="bots machines"><thead><tr>'
-                      + _sortable("Machine", "Status", "Bots", "Load", "Memory", "Logins", None) + '</tr></thead><tbody>'
-                      + "".join(machines) + '</tbody></table>') if machines else
-                     '<div class="empty">No box has reported yet. <a href="#fleet-add-machine">Add a machine</a>.</div>')
+
+def fleet_page(board_name, page="machines") -> str:
+    if page == "roles":
+        return roles_page(board_name)               # an empty shell too (#873)
+    from . import registry_web
     title, here, panes = FLEET_PAGES[page]
-    away = f' · <span class="warn-text">{len(hosts) - len(reporting)} not reporting</span>' if len(reporting) < len(hosts) else ""
-    counts = {"machines": f'{len(hosts)} machines' + away, "roles": f'{len(profiles)} roles', "skills": f'{len(skills)} skills',
-              "configuration": "Shared by every bot on every machine."}[page]
+    counts = {"machines": "Loading\u2026", "configuration": "Shared by every bot on every machine."}[page]
     return shell(board_name, title.lower(), here=here, content=f"""
 <style>{FLEET_CSS}{registry_web.REG_CSS}</style>
 <div class="fleet-page" data-page="{page}" data-panes="{' '.join(panes)}">
 <div class="fleet-head"><h1>{title}</h1></div>
 <p class="sub fleet-count">{counts}</p>
-<datalist id="profiles-data">{"".join(f'<option value="{e(p["name"])}"></option>' for p in profiles)}</datalist>
-{_host_banner(hosts)}
-{attention}
+<div id="fleet-alerts"></div>
 <noscript><style>.fleet-page .tab-pane{{display:block}}</style></noscript>
 <div class="tab-pane" id="tab-machines"><p class="right-link needs-me"><a class="act" href="#fleet-add-machine">+ Add a machine</a></p>
-<section class="fleet-section" id="fleet-machines">{machines_html}</section>
-{versions_html}</div>
-<div class="tab-pane" id="tab-roles">{registry_web.profiles_section(list(profiles), orphans)}</div>
-<div class="tab-pane" id="tab-skills">{registry_web.skills_section(list(skills), list(profiles))}</div>
+<section class="fleet-section" id="fleet-machines"><div id="machines-slot"><p class="sub">Loading\u2026</p></div></section>
+{'<div id="versions-slot"></div>' if page == "machines" else ""}</div>
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
 {_SECRETS_HTML}
 </div></div>
-<script>{FLEET_JS}{registry_web.REG_SECTION_JS}</script>""")
+<script>{FLEET_JS}{registry_web.REG_SECTION_JS}{MACHINES_JS}{HOST_CARD_JS}</script>""")
 
 
 def agent_page(board_name, agent, recent, profile=None, voice=("", "", False, False)) -> str:

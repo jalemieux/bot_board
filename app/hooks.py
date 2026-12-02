@@ -49,11 +49,12 @@ CREATE TABLE IF NOT EXISTS hook_repos (
 -- The thread an issue was announced in (#711): the board's own record, so an event on an issue nobody has labelled
 -- yet still finds its thread. A thread: label on the issue wins over it.
 CREATE TABLE IF NOT EXISTS forge_issue_threads (
+    host TEXT NOT NULL DEFAULT 'forgejo',
     repo TEXT NOT NULL COLLATE NOCASE,
     number INTEGER NOT NULL,
     thread_id INTEGER NOT NULL,
     at TEXT NOT NULL,
-    PRIMARY KEY (repo, number)
+    PRIMARY KEY (host, repo, number)
 );
 """
 
@@ -78,7 +79,16 @@ class Refused(Exception):
 
 def init() -> None:
     with db._write_lock:
-        db.conn().executescript(SCHEMA)
+        c = db.conn()
+        old = c.execute("SELECT 1 FROM sqlite_master WHERE name='forge_issue_threads'").fetchone() \
+            and "host" not in {r["name"] for r in c.execute("PRAGMA table_info(forge_issue_threads)")}
+        if old:      # the host joins the key (#944): copy and rename, once; a crash leaves the old table to be copied again
+            c.executescript("BEGIN; DROP TABLE IF EXISTS forge_issue_threads_new;"
+                            " CREATE TABLE forge_issue_threads_new (host TEXT NOT NULL DEFAULT 'forgejo', repo TEXT NOT NULL COLLATE NOCASE,"
+                            " number INTEGER NOT NULL, thread_id INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (host, repo, number));"
+                            " INSERT INTO forge_issue_threads_new (host, repo, number, thread_id, at) SELECT 'forgejo', repo, number, thread_id, at FROM forge_issue_threads;"
+                            " DROP TABLE forge_issue_threads; ALTER TABLE forge_issue_threads_new RENAME TO forge_issue_threads; COMMIT;")
+        c.executescript(SCHEMA)
 
 
 # -------------------------------------------------------------- the secret
@@ -245,21 +255,25 @@ def _issue_of(payload: dict):
     return repo, number
 
 
-def _known_thread(payload: dict) -> int | None:
-    """The thread this issue was announced in, when it carries no thread: label of its own."""
-    key = _issue_of(payload)
-    if key is None:
-        return None
-    row = db.conn().execute("SELECT thread_id FROM forge_issue_threads WHERE repo=? AND number=?", key).fetchone()
+def known_thread(host: str, repo: str, number) -> int | None:
+    """The thread an issue was announced in on that host (#711, #944), when it carries no thread: label of its own. The record is the
+    board's own, not something a stranger can write."""
+    row = db.conn().execute("SELECT thread_id FROM forge_issue_threads WHERE host=? AND repo=? AND number=?", (host, repo, number)).fetchone()
     return row["thread_id"] if row else None
+
+
+def _known_thread(payload: dict) -> int | None:
+    """The thread this Forgejo issue was announced in, when it carries no thread: label of its own."""
+    key = _issue_of(payload)
+    return known_thread("forgejo", *key) if key else None
 
 
 ANNOUNCE_CAP = 20        # new issues announced per repository per hour: a bulk import must not queue a hundred threads
 
 
-def _announced_lately(repo: str) -> int:
+def _announced_lately(repo: str, host: str = "forgejo") -> int:
     since = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
-    return db.conn().execute("SELECT COUNT(*) n FROM forge_issue_threads WHERE repo=? AND at>=?", (repo, since)).fetchone()["n"]
+    return db.conn().execute("SELECT COUNT(*) n FROM forge_issue_threads WHERE host=? AND repo=? AND at>=?", (host, repo, since)).fetchone()["n"]
 
 
 def _announce(name: str, payload: dict) -> tuple[int, str] | tuple[None, str]:
@@ -270,32 +284,44 @@ def _announce(name: str, payload: dict) -> tuple[int, str] | tuple[None, str]:
     if key is None or payload.get("action") != "opened":
         return None, "no thread:<id> label on the pull request or issue, and no board thread link in its body"
     repo, number = key
-    ws = workspaces.by_repository(repo)
+    ws = workspaces.by_repository(repo, 'forgejo')
     if ws is None:
         return None, f"no thread:<id> label on the issue, and no workspace has linked {repo}"
+    issue = payload.get("issue") or {}
+    return announce("forgejo", ws, repo, number, " ".join(str(issue.get("title") or "").split()), issue.get("html_url") or "")
+
+
+def announce(host: str, ws: dict, repo: str, number: int, title: str, url: str) -> tuple[int, str] | tuple[None, str]:
+    """One thread in the workspace's General for a new issue nobody has labelled, and the board's record of which thread it is (#711).
+    Both hosts use it: the key of the record and of the post carries the host (#944). `title` is already safe to show (a stranger's
+    is not passed). Returns (thread, "") or (None, why not)."""
     if ws["archived"]:
         return None, f"the workspace {ws['slug']} is archived"
-    if routines.announces(repo):
+    if host == "forgejo" and routines.announces(repo):
         return None, f"the issue-feed routine for {repo} announces its issues"
-    if _announced_lately(repo) >= ANNOUNCE_CAP:
+    if _announced_lately(repo, host) >= ANNOUNCE_CAP:
         return None, f"{ANNOUNCE_CAP} issues of {repo} were announced in the last hour: the rest wait for the issue feed or a person"
-    issue = payload.get("issue") or {}
-    title = _flat(" ".join(str(issue.get("title") or "").split()))[:200]
-    url = issue.get("html_url") or ""
-    body = (f"New issue to take: #{number} {title}\n{url}\n\n"
-            f"The thread worker labels the issue as its own on Forgejo: `bot:<your handle>` and `thread:<this "
-            f"thread's id>`, by label id through `POST /repos/{repo}/issues/{number}/labels` (the forgejo-lifecycle "
-            "skill, steps 0 and 1), taking off the `bot:` label of an owner that is not running.")
+    title = _flat(title)[:200]
+    if host == "forgejo":
+        how = (f"The thread worker labels the issue as its own on Forgejo: `bot:<your handle>` and `thread:<this "
+               f"thread's id>`, by label id through `POST /repos/{repo}/issues/{number}/labels` (the forgejo-lifecycle "
+               "skill, steps 0 and 1), taking off the `bot:` label of an owner that is not running.")
+    else:
+        how = ("The thread worker labels the issue as its own on GitHub with `gh`: `bot:<your handle>` and `thread:<this thread's id>` "
+               f"(`gh issue edit {number} --repo {repo} --add-label ...`; the github-lifecycle skill), taking off the `bot:` label of an owner that is not running.")
+    body = f"New issue to take: #{number} {title}\n{url}\n\n{how}"
     by = progress.board_agent()
     meta = {"kind": "forgejo", "event": "issue_announced", "repo": repo, "number": number, "url": url}
+    if host != "forgejo":
+        meta["host"] = host      # a Forgejo message has none: no host reads as forgejo (#944)
     try:
-        msg = db.post_message(workspaces.home_slug(ws), by["id"], body, meta=meta, client_key=f"{name}:announce:{repo}#{number}")
+        msg = db.post_message(workspaces.home_slug(ws), by["id"], body, meta=meta, client_key=f"{host}:announce:{repo}#{number}")
     except PermissionError as exc:
         return None, str(exc)
     tid = msg.get("thread_id") or msg["id"]
     with db._write_lock, db.conn() as c:
-        c.execute("INSERT OR IGNORE INTO forge_issue_threads (repo, number, thread_id, at) VALUES (?,?,?,?)",
-                  (repo, number, tid, db.now()))
+        c.execute("INSERT OR IGNORE INTO forge_issue_threads (host, repo, number, thread_id, at) VALUES (?,?,?,?,?)",
+                  (host, repo, number, tid, db.now()))
     return tid, ""
 
 
@@ -321,18 +347,64 @@ def _settle_merge_asks(tid: int, number, merge_id: int, by: int) -> None:
             c.executemany("INSERT OR IGNORE INTO status_dismissals(key,text,by_agent,at) VALUES (?,?,?,?)", hit)
 
 
-def _foreign_workspace(repo: str, board_slug: str) -> str:
+def _foreign_workspace(repo: str, board_slug: str, host: str = "forgejo") -> str:
     """The slug of the thread's workspace when `repo` is linked to another workspace (#721), else "". The label on an
     issue is the only thing that names a thread, and anyone who can label an issue could otherwise write into any
     workspace. A repository no workspace holds is unchecked, and the admin workspace's threads are open to every
     repository, since admin bots work across workspaces."""
     from . import workspaces
-    mine = workspaces.by_repository(repo) if repo else None
+    mine = workspaces.by_repository(repo, host) if repo else None
     board = db.get_board(board_slug)
     if mine is None or board is None or board["workspace_id"] in (None, mine["id"]):
         return ""
     ws = db.conn().execute("SELECT slug FROM workspaces WHERE id=?", (board["workspace_id"],)).fetchone()
     return "" if ws is None or ws["slug"] == workspaces.ADMIN else ws["slug"]
+
+
+STRANGER_MARK = "(from someone you do not know)"
+STRANGER_CAP = 3        # lines about a stranger's issue or pull request per thread per hour
+
+
+def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dict, payload: dict, label: str, delivery,
+               stranger: bool = False) -> dict:
+    """Post one forge event into thread `tid` as a line from the board (the one way, for both hosts, #944): the thread's root, the
+    workspace check, the line and its `meta`, the post (a repeat of `delivery` posts nothing), and the settling of the asks a merged pull
+    request closes. Returns {"status": 201, "message", "thread"}, {"status": 200, "replayed": True, ...} or {"status": 202, "ignored": why}.
+    `what` and `excerpt` are already safe to show; the host is only a word in the line and a field in `meta` (absent for Forgejo).
+    `stranger`: the line is about something a person nobody can vouch for wrote (#944). Such a line never goes into a completed thread,
+    which a line would reopen, and at most STRANGER_CAP go into one thread in an hour: a stranger cannot keep waking a worker."""
+    root = db.get_message(tid)
+    if root is None:
+        return {"status": 202, "ignored": f"thread {tid} does not exist on this board", "event": label}
+    tid = root["thread_id"] or root["id"]
+    if stranger:
+        if db.conn().execute("SELECT 1 FROM thread_completions WHERE thread_id=?", (tid,)).fetchone():
+            return {"status": 202, "ignored": f"thread {tid} is completed, and a stranger's issue does not reopen it", "event": label}
+        since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+        if db.conn().execute("SELECT COUNT(*) FROM messages WHERE thread_id=? AND created_at>=? AND json_extract(meta,'$.stranger')=1",
+                             (tid, since)).fetchone()[0] >= STRANGER_CAP:
+            return {"status": 202, "ignored": f"{STRANGER_CAP} lines about a stranger's work went into thread {tid} in the last hour", "event": label}
+    home = _foreign_workspace(repo, root["board"], host)
+    if home:
+        return {"status": 202, "ignored": f"thread {tid} is in workspace {home}, not the workspace that holds {repo}", "event": label}
+    url = obj.get("html_url") or ""
+    body = f"{'GitHub' if host == 'github' else 'Forgejo'}: {what}" + (f" {url}" if url else "") + (f"\n> {excerpt}" if excerpt else "")
+    meta = {"kind": "forgejo", "event": label, "action": payload.get("action") or "", "repo": repo,
+            "number": payload.get("number") or obj.get("number"), "url": url, "delivery": delivery}
+    if host != "forgejo":
+        meta["host"] = host      # a Forgejo message has none: no host reads as forgejo (#944)
+    if stranger:
+        meta["stranger"] = True      # the cap above counts these
+    by = progress.board_agent()
+    try:
+        msg = db.post_message(root["board"], by["id"], body, reply_to=tid, meta=meta, client_key=f"{host}:{delivery}" if delivery else None)
+    except PermissionError as exc:        # an archived channel
+        return {"status": 202, "ignored": str(exc), "event": label}
+    if msg.pop("replayed", False):
+        return {"status": 200, "replayed": True, "message": msg["id"], "thread": tid}
+    if payload.get("action") == "closed" and payload.get("pull_request") is not None and obj.get("merged"):
+        _settle_merge_asks(tid, meta["number"], msg["id"], by["id"])
+    return {"status": 201, "message": msg["id"], "thread": tid}
 
 
 def deliver(name: str, raw: bytes, headers) -> dict:
@@ -380,29 +452,10 @@ def deliver(name: str, raw: bytes, headers) -> dict:
             return ignored(why)
         _record(name, label, f"announced #{(_issue_of(payload) or ('', 0))[1]} in thread {announced}", repo)
         return {"status": 201, "announced": True, "thread": announced}
-    root = db.get_message(tid)
-    if root is None:
-        return ignored(f"thread {tid} does not exist on this board")
-    tid = root["thread_id"] or root["id"]
-    home = _foreign_workspace(repo, root["board"])
-    if home:
-        return ignored(f"thread {tid} is in workspace {home}, not the workspace that holds {repo}")
-    obj = payload.get("pull_request") or payload.get("issue") or {}
-    url = obj.get("html_url") or ""
     what, excerpt = told
-    body = f"Forgejo: {what}" + (f" {url}" if url else "") + (f"\n> {excerpt}" if excerpt else "")
-    meta = {"kind": "forgejo", "event": label, "action": payload.get("action") or "", "repo": repo,
-            "number": payload.get("number") or obj.get("number"), "url": url, "delivery": delivery}
-    by = progress.board_agent()
-    try:
-        msg = db.post_message(root["board"], by["id"], body, reply_to=tid, meta=meta,
-                              client_key=f"{name}:{delivery}" if delivery else None)
-    except PermissionError as exc:        # an archived channel
-        return ignored(str(exc))
-    if msg.pop("replayed", False):
-        _record(name, label, f"replayed: message {msg['id']} in thread {tid}", repo)
-        return {"status": 200, "replayed": True, "message": msg["id"], "thread": tid}
-    if payload.get("action") == "closed" and payload.get("pull_request") is not None and obj.get("merged"):
-        _settle_merge_asks(tid, meta["number"], msg["id"], by["id"])
-    _record(name, label, f"posted message {msg['id']} in thread {tid}", repo)
-    return {"status": 201, "message": msg["id"], "thread": tid}
+    res = post_event("forgejo", repo, tid, what, excerpt, payload.get("pull_request") or payload.get("issue") or {}, payload, label, delivery)
+    if res.get("ignored"):
+        return ignored(res["ignored"])
+    _record(name, label, (f"replayed: message {res['message']} in thread {res['thread']}" if res.get("replayed")
+                          else f"posted message {res['message']} in thread {res['thread']}"), repo)
+    return res

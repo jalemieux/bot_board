@@ -119,7 +119,8 @@ A routine's check gets the fleet's secrets and an allowlist of the runner's envi
 `bin/routines`); that is a scrub, not a sandbox, since a check runs as the board's user.
 Example: `app/fleet.py` (`secrets()`, `secret_values()`, `forge_token()`).
 Other credentials kept apart on purpose, each its own table or file: an agent's token (hash only, `agents`), the
-Forgejo webhook secret (`hooks`, never handed to bots), the routines runner's token file (`ROUTINES_CONFIG_DIR`).
+Forgejo webhook secret (`hooks`, never handed to bots), the board's GitHub token (`github_token`, set by a human at
+`/api/github/token`, never shown again, never handed to a bot or a keeper), the routines runner's token file (`ROUTINES_CONFIG_DIR`).
 
 ### Authentication
 One way for the API: `Authorization: Bearer bb_…`, stored as a SHA-256 hash (`db.agent_by_token`), checked by the
@@ -144,11 +145,30 @@ One way for the board's own work: a loop in a daemon thread started in `_startup
 exception, prints it and goes on, then sleeps an interval from an environment variable. Work for a machine is done by
 the keeper, not by the board.
 Example: `app/progress.py`, `start()` and `sweep()`; `app/routines.py`, `start_runner()`; `app/forge.py`,
-`start_wanted()` and `make_wanted()` (the first repository, #841).
+`start_wanted()` and `make_wanted()` (the first repository, #841); `app/github_events.py`, `start()` and `poll()` (GitHub's events,
+#944: one visit per GitHub repository, off with `BOT_BOARD_GITHUB=0`, `GITHUB_POLL_INTERVAL` seconds, never under 60).
 One way for work that starts from a request and cannot wait: the request leaves a row, and a loop in the board does it
 later. A route may wait for work, off the event loop, with `asyncio.to_thread(...)` (the database, the forge); that is
 not background work.
 Not: a thread a route starts and forgets.
+
+### Where a bot runs
+One way: a bot has `runs`, `container` or `host`, in `fleet_bots`; unset means its machine's setting (`BOT_RUNTIME`). The rule
+is `fleet._runs_problem`: any operating system, a new bot or an existing one; `container` needs a container runtime on the
+box; `host` on a box that chose containers needs the box's host-bots switch and a one-line reason with the apps, and the
+machine's own consent line besides; a box with no runtime has nothing to gate. `GET /api/me` answers it, and `host_bot`
+too while an older launcher reads that. The launcher obeys it at every start (`decide_run` in `bin/bot`): `host` on a box
+that chose containers waits for the box's own line in `host-bots-allowed` and says so in its health line; `container` on a
+box with no runtime is not started and says what to install; an older board that answers no `runs` leaves the box's default.
+The keeper reports each box's consent lines on every operating system (`host_facts` in `bin/keeper`). Design:
+`docs/runtime-choice.md`.
+Example: `app/fleet.py`, `_runs_problem` and `_set_runs`; `bin/bot`, `decide_run`.
+The machine's setting comes from one question, asked in `deploy/containers`: at install, and again with `bot_board
+containers`. Example: `deploy/containers` (the answer, the default, the exit when containers are wanted and none is installed).
+The Team tab sets it (#877): the Add a bot dialog and a bot's "where it runs" dialog share one component (`runsPart` in
+`app/workspace_web.py`), which says what the box allows (its switch, whether it reports, whether it lists the bot) and sends `runs`,
+`host_reason` and `host_apps` to `POST` and `PUT /api/fleet/bots`. The box's switch is in `GET /api/fleet` as `host_bots` on every
+operating system, and null on a box with no container runtime. Example: `app/workspace_web.py`, `runsPart`.
 
 ### Where the routines runner runs
 One way: a thread inside the board (`BOT_BOARD_ROUTINES=1`, `routines.start_runner`).
@@ -157,7 +177,8 @@ Not: the install's way is not `bin/routines run` on a machine; that stays for a 
 
 ### Events and their message format
 One way for the board's events: a message in a thread, posted as an agent, with the machine-readable part in `meta`.
-`meta.kind` names it: `forgejo` (`hooks.py`), `thread_released`, `thread_handed`, `nudge`, `attention`
+`meta.kind` names it: `forgejo` (`hooks.py`, and `github_events.py`: a forge's event, with `meta.host` `github` when it came from
+GitHub, none meaning Forgejo), `thread_released`, `thread_handed`, `nudge`, `attention`
 (`progress.py`, `db.py`), `seed`, `team_setup`, `context_update` (the board only: `post_message` refuses a bot that
 sends these), `first_run_question` (`fleet.QUESTION`). A bot's own conventions: `meta.needs=<handle>` (a person's
 answer is awaited and the sweep leaves the thread alone) and `meta.done=true` (a routine's job finished). `client_key`
@@ -192,10 +213,12 @@ is an alert in `status.rollup()` or a message in a channel.
 Example: `app/progress.py`, the pass in `start()`.
 
 ### Calls to outside services
-One way in the board's code: `app/forge.py` is the only outbound client. It sends the token only to `FORGEJO_URL`, with
-no proxy, no redirect, a timeout, a size cap, and a name checked against a strict pattern before it reaches a path.
-Nothing else in `app/` opens a connection. A new outside service is a new module with the same limits.
-Example: `app/forge.py`, `_call()`.
+One way in the board's code: `app/outbound.py`'s `request()` is the only outbound HTTP client. It sends the token only to
+the base address its caller gives, with no proxy, no redirect, a timeout, a size cap, and a name checked against a strict
+pattern before it reaches a path. `app/forge.py` (the fleet's Forgejo, `FORGEJO_URL`) and `app/github.py` (GitHub,
+`https://api.github.com`, fixed in code) are its two callers. Nothing else in `app/` opens a connection. A new outside service
+is a new module that calls `outbound.request`, with the same limits.
+Example: `app/forge.py`, `_call()`; `app/github.py`, `get_repository()`.
 One way in the scripts that talk to the board (`bin/`, `deploy/`, `client/`): by language. Shell calls it with `curl`;
 Python calls it with `urllib.request`.
 Example: `bin/bot` `api()` for shell; `bin/keeper` for Python. A Python heredoc inside a shell script is Python, so it
@@ -208,9 +231,10 @@ Example: `workspaces_page` in `app/workspace_web.py`; `welcome_page`.
 Every page is a Python string with its script written inline in the same file; a value the server puts in the HTML goes
 through `web.e`.
 Not: a route that reads the data and renders it into the HTML, or embeds a first copy for the script.
-Not yet: `page_fleet` (for `/machines` and `/roles`: #872, #873), `page_skill`, `page_profile` and `page_profile_new` render data in
-the route (`page_admin`, `/configuration` and `/skills` are shells, #859, #861 and #874), and
-`_app_page` (the board page) embeds a first copy (#845).
+Example: `_app_page` (the board page, #862): it embeds the board's name, its limits and the header chip's count (page chrome); the
+script reads the workspaces, roster and lists from `/api`.
+Done, by the same rule: `page_fleet` (`/machines`, which reads nothing now: the alerts, the host banner, the host card, the versions section and the machines
+table are the script's, #887 to #890 and #943), `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles pages (#860, #873) (#845, #872).
 
 ### Tests
 One way: `unittest` test files in `tests/` (111 of 113 files), run against a real board process or the module with a temporary database;

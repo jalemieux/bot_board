@@ -156,7 +156,7 @@ def ensure_issue_routine(slug: str) -> int | None:
         ws = workspaces.find(slug)
         repo = workspaces.repository(ws)
         forge = fleet.forge_url()
-        if not repo or not forge or ws["archived"] or issue_routine_of(repo):
+        if not repo or not forge or ws["archived"] or workspaces.repository_host(ws) != "forgejo" or issue_routine_of(repo):
             return None
         owner = db.get_agent_by_id(ws["owner_id"])
         if not owner:
@@ -407,7 +407,8 @@ def _workspace_repository(rc: dict) -> str:
     """The repository of the workspace a recipe names (`workspace`, or `project` as older ones wrote it), or "" (#716)."""
     name = rc.get("workspace") or rc.get("project")
     try:
-        return workspaces.repository(workspaces.find(name.lower())) if isinstance(name, str) else ""
+        ws = workspaces.find(name.lower()) if isinstance(name, str) else None
+        return workspaces.repository(ws) if ws is not None and workspaces.repository_host(ws) == "forgejo" else ""
     except KeyError:
         return ""     # no such workspace: the checks that follow say so
 

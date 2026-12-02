@@ -7,33 +7,24 @@ repository (docs/workspace-repository.md). The board holds a token that can writ
 - only two calls exist: create under the token's own account, and get one repository."""
 from __future__ import annotations
 
-import json
-import re
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
-from . import db, fleet, routines, workspaces
+from . import db, fleet, outbound, routines, workspaces
 
 OWNER = "fleet"             # the account the bots' token belongs to: a new repository is fleet/<slug>
 TIMEOUT = 10                # seconds, for the whole call
 MAX_BYTES = 1_000_000       # a forge answer larger than this is refused
-_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")      # starts with a letter or digit: "." and ".." cannot match
 
 
-class ForgeError(Exception):
+class ForgeError(outbound.Error):
     """Why the forge could not be asked or did not do it, in words a manager can read."""
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None     # the 3xx is raised as an HTTPError below, and no header is sent on
-
-
-# ProxyHandler({}): no HTTP_PROXY or HTTPS_PROXY from the board's environment, so the token goes to the forge and nowhere else
-_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+# the request function, the redirect refusal and the no-proxy opener are app/outbound.py's, shared with the GitHub client (#944)
+_NoRedirect = outbound.NoRedirect
+_opener = outbound.OPENER
 _make = threading.Lock()      # one board process: a double click or the first box's report cannot both create
 
 
@@ -43,10 +34,7 @@ def configured() -> bool:
 
 
 def valid_name(part: str) -> str:
-    if not isinstance(part, str) or not _PART.fullmatch(part) or part.lower().endswith(".git"):
-        raise ForgeError(f"{part!r} is not a name the forge client will send: letters, digits, dot, dash and underscore, "
-                         "starting with a letter or digit")
-    return part
+    return outbound.valid_part(part, "forge", ForgeError)
 
 
 def _base() -> str:
@@ -64,25 +52,9 @@ def _call(method: str, path: str, body: dict | None = None, read: bool = False, 
     token = fleet.forge_token(read=read)
     if not token:
         raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page")
-    req = urllib.request.Request(base + path, method=method, headers={"Authorization": "token " + token, "Accept": "application/json"},
-                                 data=json.dumps(body).encode() if body is not None else None)
-    if body is not None:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with _opener.open(req, timeout=timeout or TIMEOUT) as r:
-            status, raw = r.status, r.read(MAX_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        status, raw = exc.code, exc.read(MAX_BYTES + 1)
-        if 300 <= status < 400:
-            raise ForgeError(f"the forge answered with a redirect ({status}); the client does not follow one with its token") from exc
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise ForgeError(f"the forge did not answer: {getattr(exc, 'reason', exc)}") from exc
-    if len(raw) > MAX_BYTES:
-        raise ForgeError("the forge's answer was larger than the client accepts")
-    try:
-        return status, (json.loads(raw.decode("utf-8")) if raw.strip() else None)
-    except (UnicodeDecodeError, ValueError):
-        return status, None
+    status, data, _ = outbound.request(base, method, path, {"Authorization": "token " + token, "Accept": "application/json"}, body,
+                                       timeout or TIMEOUT, MAX_BYTES, "forge", ForgeError, _opener)
+    return status, data
 
 
 def get_repository(owner: str, name: str, read: bool = False, timeout: float | None = None) -> dict | None:
@@ -94,7 +66,8 @@ def get_repository(owner: str, name: str, read: bool = False, timeout: float | N
     if status != 200 or not isinstance(data, dict):
         raise ForgeError(f"the forge answered {status} when asked for {owner}/{name}")
     return {"full_name": str(data.get("full_name") or f"{owner}/{name}"),
-            "owner": str((data.get("owner") or {}).get("login") or ""), "empty": bool(data.get("empty"))}
+            "owner": str((data.get("owner") or {}).get("login") or ""), "empty": bool(data.get("empty")),
+            "pushed_at": str(data.get("updated_at") or "")}      # Forgejo's repository has no push time: its last update stands for it
 
 
 def create_repository(name: str, timeout: float | None = None) -> str:
@@ -240,3 +213,54 @@ def recent_activity(full_name: str, since: str, timeout: float | None = None) ->
         if isinstance(p, dict) and _after(p.get("updated_at"), since) and isinstance(p.get("number"), int):
             reviews[p["number"]] = _list(full_name, f"/pulls/{p['number']}/reviews", timeout)
     return {"pulls": pulls, "issues": issues, "commits": commits, "reviews": reviews}
+
+
+def open_for_thread(full_name: str, thread_id: int, timeout: float | None = None) -> list[dict]:
+    """The open pull requests of a repository that carry the label `thread:<id>` (#931): [{number, title}]. Issues are left out on
+    purpose: follow-up issues carry the thread label too. The label
+    is the one owner of the mapping from work to a board thread; the board keeps no table. Read only, with the read token when there is
+    one. The path is built here: the repository passes the name check and the label is made from an integer, so nothing a caller
+    holds reaches the URL. Raises ForgeError when the forge cannot be asked: the caller decides what that means (completion goes
+    on, with a warning)."""
+    if not isinstance(thread_id, int) or isinstance(thread_id, bool) or thread_id < 1:
+        raise ForgeError("a thread id is a positive number")
+    q = urllib.parse.urlencode({"state": "open", "type": "pulls", "labels": "thread:%d" % thread_id, "limit": 50})
+    status, data = _call("GET", _repo_path(full_name, "/issues?" + q), read=True, timeout=timeout or 5)
+    if status != 200 or not isinstance(data, list):
+        raise ForgeError(f"the forge answered {status} when asked for the open pull requests of thread {thread_id}")
+    out = []
+    for i in data:
+        if isinstance(i, dict) and isinstance(i.get("number"), int):
+            out.append({"number": i["number"], "title": str(i.get("title") or "")})
+    return out
+
+
+def open_line(thread_id: int, timeout: float = 2.0, failed: list | None = None) -> str:
+    """The line a release or hand-off notice adds (#932): "Open on the forge for this thread: PR #858 (title), PR #860 (title)."
+    Numbers and titles only, titles on one line with their @handles flattened so they mention nobody. "" when nothing is open, when the
+    workspace has no repository, or when the forge cannot be asked in `timeout` seconds: a release is never blocked or changed by the
+    forge. Call it before taking the write lock, never under it. `failed` is a list the caller keeps across several threads: once the
+    forge failed, the rest are not asked, so a dead forge costs one timeout."""
+    if failed:
+        return ""
+    try:
+        repo = workspaces.thread_repository(thread_id)
+        items = open_for_thread(repo, thread_id, timeout=timeout) if repo else []
+    except Exception:       # a hand-off must go through whatever the forge or the lookup does
+        if failed is not None:
+            failed.append(1)
+        return ""
+    if not items:
+        return ""
+    parts = []
+    for i in items[:10]:
+        title = db.MENTION_RE.sub(r"\1", " ".join(i["title"].split()))[:100]
+        parts.append("PR #%d (%s)" % (i["number"], title))
+    more = " and %d more" % (len(items) - 10) if len(items) > 10 else ""
+    return "Open on the forge for this thread: " + ", ".join(parts) + more + "."
+
+
+def line_source():
+    """open_line for a loop over threads (a bot stopped with several): after the first failure it asks no more (#932)."""
+    failed: list = []
+    return lambda tid: open_line(tid, failed=failed)
