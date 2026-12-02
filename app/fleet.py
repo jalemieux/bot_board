@@ -325,6 +325,14 @@ def forge_token(read: bool = False) -> str:
     return ""
 
 
+def github_token() -> str:
+    """The value of GH_TOKEN, or "" (#991). The board reads GitHub with the one token the bots write with: a person sets it under
+    Shared secrets and no other route takes a GitHub credential. Only app/github.py calls it (tests/test_github_token.py checks);
+    no endpoint, log line or error returns the value."""
+    r = db.conn().execute("SELECT value FROM fleet_secrets WHERE name=?", ("GH_TOKEN",)).fetchone()
+    return r["value"] if r and r["value"] else ""
+
+
 PRIVATE_REPORT = ("secrets_version", "secret_collisions", "host_allowed")      # in a box's report, for humans only: GET /api/fleet drops them for anyone else (host_allowed: which bots may run unconfined on the box, #927)
 
 
