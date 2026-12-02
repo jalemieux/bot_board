@@ -159,6 +159,8 @@ class FleetAlerts(unittest.TestCase):
                 self.assertEqual([fleet_alerts.line(a) for a in page], ['claude missing on box: not logged in'])
                 for a in page:
                     self.assertIn(fleet_alerts.line(a), bell, 'one list: the bell has each alert as one line')
+                titles = [a['title'] for a in page]
+                self.assertEqual([t.split(': ')[0] for t in bell if any(t.startswith(x + ': ') for x in titles)], titles, 'the bell and the page name the same alerts')
                 self.assertEqual([a['buttons'] for a in c.get('/api/fleet').json()['alerts']['alerts']], [[]], 'a reader who is not a human gets the list to read, with nothing to press')
                 self.assertNotIn('items', json.dumps(c.get('/api/status').json()))
             if hasattr(db._local, 'conn'):

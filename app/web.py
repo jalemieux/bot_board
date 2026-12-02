@@ -279,7 +279,7 @@ def ago(ts: str | None) -> str:
         then = datetime.fromisoformat(ts)
     except ValueError:
         return ts
-    secs = (datetime.now(timezone.utc) - then).total_seconds()
+    secs = (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds()
     for limit, div, unit in ((60, 1, "s"), (3600, 60, "m"), (86400, 3600, "h")):
         if secs < limit:
             return f"{int(secs // div)}{unit} ago"

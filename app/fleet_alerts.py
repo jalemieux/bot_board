@@ -2,7 +2,7 @@
 points. `build` is a pure function of the hosts (as `fleet.hosts()` gives them, each bot with its `state` and `clear_key`) and
 the claude token's due date. Two readers use it: `status.rollup` takes each alert's one line and key for the bell and /admin,
 and `GET /api/fleet` gives a human the whole list for the Machines page, which only draws it (its buttons send each item's
-own key, so the list holds human-only data and is never on the open /api/status).
+own key; pressing them is for a human, so a reader who is not one gets the list with no buttons. It is not on the open /api/status).
 
 An alert is {title, text: [parts], bots: [{handle, host}], buttons: [{cls, label, items}], href}. A part is a string, {code},
 {href, text} or {time}, which the page sets as text and the browser localizes."""
@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from . import fleet
+from . import fleet, web
 
 CLAUDE_LINK = {"href": "/configuration#secrets", "text": "Configuration: shared secrets"}
 CLAUDE_HINT = [" Or log every machine in at once: run ", {"code": "claude setup-token"}, " on a machine with a browser, and set the token it prints as ",
@@ -40,20 +40,6 @@ def _detail(text) -> list:
     if end < len(text):
         parts.append(text[end:])
     return parts
-
-
-def _ago(ts) -> str:
-    if not ts:
-        return "never"
-    try:
-        then = datetime.fromisoformat(ts)
-    except ValueError:
-        return str(ts)
-    secs = (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds()
-    for limit, div, unit in ((60, 1, "s"), (3600, 60, "m"), (86400, 3600, "h")):
-        if secs < limit:
-            return f"{int(secs // div)}{unit} ago"
-    return f"{int(secs // 86400)}d ago"
 
 
 def _rt_down(h: dict) -> bool:
@@ -120,7 +106,7 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
         box = f"/machines#box-{h['name']}"
         if not h.get("reporting"):
             alerts.append({"title": f"{h['name']} stopped reporting", "bots": [], "buttons": [], "href": box,
-                           "text": [f"Last heard {_ago(h.get('reported_at'))}. Its bots may still run, but the board cannot see or control them. On {h['name']}, run ",
+                           "text": [f"Last heard {web.ago(h.get('reported_at'))}. Its bots may still run, but the board cannot see or control them. On {h['name']}, run ",
                                     {"code": "~/.bot_board/src/bin/bot install"}, " to restart its keeper."]})
             continue
         if _rt_down(h):

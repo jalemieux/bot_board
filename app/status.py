@@ -16,7 +16,6 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from . import db, fleet, workspaces
-from .web import ago
 
 RUNNER_STALE = 15 * 60      # an enabled routine whose runner has not been seen for this long is not running
 
@@ -37,11 +36,6 @@ _VOLATILE = re.compile(r"\d+(\.\d+)?\s*(s|sec|secs|seconds?|m|min|mins|minutes?|
 
 def key_of(text: str, href: str) -> str:
     return hashlib.sha1((href + "\n" + _VOLATILE.sub("#", text)).encode()).hexdigest()[:16]
-
-
-def _token_when(due: dict) -> str:
-    left = due["days_left"]      # the same words as the Machines page and the Claude card (#880)
-    return "has expired" if left <= 0 else "expires today" if left == 1 else f"expires in {left} days"
 
 
 def _item(text: str, href: str, where: str) -> dict:
