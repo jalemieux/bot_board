@@ -485,12 +485,12 @@ _runtime = {"at": 0.0, "for": None, "state": None}
 _OWN_CONTEXT = os.environ.get("DOCKER_CONTEXT", "")     # what the keeper was started with, if anything
 
 
-def runtime_state():
+def runtime_state(fresh=False):
     """The box's BOT_RUNTIME (#479, unit D of #306), as /fleet shows it: {setting, state, detail}.
     Unset or `host` is the host path. `container` is Apple's container tool. Anything else is
     the command of a docker-compatible CLI (Colima, Docker Engine): a name on PATH or a path.
     state is ok, missing (no such command) or down (the command is there, its engine is not).
-    Checked every RUNTIME_EVERY seconds, or at once when the setting changes."""
+    Checked every RUNTIME_EVERY seconds, or at once when the setting changes, or when `fresh` (a caller that just saw it fail)."""
     value = setting("BOT_RUNTIME").strip()
     # DOCKER_CONTEXT in the config pins which engine `docker` means (`colima` on a Mac that also
     # has Docker Desktop, #479). bin/bot sources the config, so its runs follow an exported one;
@@ -502,7 +502,7 @@ def runtime_state():
         os.environ["DOCKER_CONTEXT"] = ctx
     elif not ctx:
         os.environ.pop("DOCKER_CONTEXT", None)
-    if time.time() - _runtime["at"] < RUNTIME_EVERY and _runtime["for"] == (value, ctx):
+    if not fresh and time.time() - _runtime["at"] < RUNTIME_EVERY and _runtime["for"] == (value, ctx):
         return _runtime["state"]
     if value in ("", "host"):
         got = {"setting": "host", "state": "ok", "detail": ""}
@@ -853,6 +853,12 @@ class Credentials:
             if have is None:
                 return "unknown", f"the runtime {rt} is not on the keeper's PATH"
             if have.returncode:
+                # a failed inspect is a missing image only when the engine answers: ask the runtime again, now, as the box reports it (#968)
+                engine = runtime_state(fresh=True)
+                if engine["state"] != "ok":
+                    return "unknown", (f"the {rt} runtime is {engine['state']}"
+                                       + (f" ({engine['detail']})" if engine["detail"] else "")
+                                       + f", so the {name} image cannot be checked; start it, and the keeper checks the image again")
                 return "missing", f"no {name} image here yet; the keeper pulls {harness_image(name)}"
             cmd = in_image(cmd)
         elif not shutil.which(cmd[0], path=env.get("PATH")):
