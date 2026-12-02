@@ -26,6 +26,7 @@ import json
 import os
 import re
 import stat
+import time
 
 from . import db
 from .errors import Conflict      # one class for every module (#844)
@@ -224,7 +225,8 @@ def _check_name(name: str) -> str:
     return name
 
 
-_shipped_cache: dict[str, tuple] = {}      # path -> (mtime_ns, size, the shipped skill or None)
+_shipped_cache: dict[str, tuple] = {}      # path -> (mtime_ns, size, the shipped skill or None, when it was last checked)
+SHIPPED_RECHECK = 1.0      # seconds a file is trusted unchanged: base_skills() asks for every skill on every prompt
 
 
 def shipped_skill(name: str) -> dict | None:
@@ -235,6 +237,9 @@ def shipped_skill(name: str) -> dict | None:
     name = _check_name(name)
     folder = os.path.join(SKILLS_DIR, name)
     path = os.path.join(folder, "SKILL.md")
+    hit = _shipped_cache.get(path)
+    if hit and time.monotonic() - hit[3] < SHIPPED_RECHECK:
+        return hit[2]
     try:
         st = os.lstat(path)
         if (not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(os.lstat(folder).st_mode) or st.st_size > MAX_BODY + 4096
@@ -244,6 +249,7 @@ def shipped_skill(name: str) -> dict | None:
         return None
     hit = _shipped_cache.get(path)
     if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        _shipped_cache[path] = (*hit[:3], time.monotonic())
         return hit[2]
     found = None
     try:
@@ -257,7 +263,7 @@ def shipped_skill(name: str) -> dict | None:
                      "base": front.get("base") is True, "hash": hashlib.sha256(raw).hexdigest()}
     except (OSError, UnicodeDecodeError, ValueError):
         pass
-    _shipped_cache[path] = (st.st_mtime_ns, st.st_size, found)
+    _shipped_cache[path] = (st.st_mtime_ns, st.st_size, found, time.monotonic())
     return found
 
 
@@ -379,9 +385,16 @@ def put_skill(name: str, body: str, fields: dict | None, base_revision: int, rea
         base = fields["base"] if "base" in fields else bool(current) and _is_base(name)
         if base:
             stored["base"] = True
-        ship = shipped_skill(name)
-        if ship:
-            stored["shipped_hash"] = ship["hash"]      # what an override was made against: the page can say the shipped one changed since
+        # What an override was made against, so the page can say the shipped one changed since. An edit of an override keeps
+        # it; the file's hash is taken only when the write starts the override: no row, or a revision that says use the file.
+        row = _current_row(name)
+        fields_now = json.loads(row["fields"] or "{}") if row is not None and not row["deleted"] else {}
+        if fields_now.get("use") != "shipped" and fields_now.get("shipped_hash"):
+            stored["shipped_hash"] = fields_now["shipped_hash"]
+        elif not fields_now or fields_now.get("use") == "shipped":
+            ship = shipped_skill(name)
+            if ship:
+                stored["shipped_hash"] = ship["hash"]
         c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
                   (name, current + 1, json.dumps(stored), body.strip() + "\n", (reason or "")[:500],
                    agent["id"] if agent else None, db.now()))

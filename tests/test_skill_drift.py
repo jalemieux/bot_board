@@ -17,6 +17,8 @@ class Drift(Base):
         self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup)
         self.old, registry.SKILLS_DIR = registry.SKILLS_DIR, self.dir.name
         self.addCleanup(setattr, registry, 'SKILLS_DIR', self.old)
+        self.oldwait, registry.SHIPPED_RECHECK = registry.SHIPPED_RECHECK, 0       # a file changed by the test is seen at once
+        self.addCleanup(setattr, registry, 'SHIPPED_RECHECK', self.oldwait)
         self.human = self.register('jac', 'human')
 
     def ship(self, name, text):

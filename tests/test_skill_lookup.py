@@ -20,6 +20,8 @@ class SkillLookup(Base):
         self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup)
         self.old, registry.SKILLS_DIR = registry.SKILLS_DIR, self.dir.name
         self.addCleanup(setattr, registry, 'SKILLS_DIR', self.old)
+        self.oldwait, registry.SHIPPED_RECHECK = registry.SHIPPED_RECHECK, 0       # a file changed by the test is seen at once
+        self.addCleanup(setattr, registry, 'SHIPPED_RECHECK', self.oldwait)
         registry._shipped_cache.clear()
         self.human = self.register('jac', 'human')
 
@@ -59,6 +61,32 @@ class SkillLookup(Base):
         self.ship('alpha', SKILL.replace('Step one.', 'Changed in a release.'))
         os.utime(Path(self.dir.name) / 'alpha' / 'SKILL.md', (2, 2))
         self.assertIn('Mine.', self.get()['body'], 'the override still wins over a changed shipped one')
+
+    def test_editing_an_override_keeps_the_hash_it_was_made_against_and_a_new_override_takes_the_files(self):
+        self.ship('alpha')
+        first = registry.shipped_skill('alpha')['hash']
+        self.call('PUT', '/api/skills/alpha', {'body': 'Mine.', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=self.human)
+        self.ship('alpha', SKILL.replace('Step one.', 'Moved on.'))
+        os.utime(Path(self.dir.name) / 'alpha' / 'SKILL.md', (5, 5))
+        self.call('PUT', '/api/skills/alpha', {'body': 'Mine again.', 'fields': {'description': 'd'}, 'base_revision': 1, 'reason': 'y'}, auth=self.human)
+        import json
+        fields = lambda rev: json.loads(db.conn().execute('SELECT fields FROM skills WHERE name=? AND revision=?', ('alpha', rev)).fetchone()[0])
+        self.assertEqual(fields(2)['shipped_hash'], first, 'the marker survives an edit: the file moved after the first one')
+        self.assertNotEqual(registry.shipped_skill('alpha')['hash'], first)
+        with db._write_lock, db.conn() as c:       # going back to the file, then editing again, starts a new override
+            c.execute("INSERT INTO skills(name,revision,fields,body,reason,created_at) VALUES ('alpha',3,'{\"use\": \"shipped\"}','','back',?)", (db.now(),))
+        self.call('PUT', '/api/skills/alpha', {'body': 'New.', 'fields': {'description': 'd'}, 'base_revision': 3, 'reason': 'z'}, auth=self.human)
+        self.assertEqual(fields(4)['shipped_hash'], registry.shipped_skill('alpha')['hash'])
+
+    def test_a_file_is_checked_once_a_second_not_on_every_call(self):
+        registry.SHIPPED_RECHECK = 60
+        self.ship('alpha')
+        self.assertIn('Step one.', registry.shipped_skill('alpha')['body'])
+        self.ship('alpha', SKILL.replace('Step one.', 'Step two.'))
+        os.utime(Path(self.dir.name) / 'alpha' / 'SKILL.md', (6, 6))
+        self.assertIn('Step one.', registry.shipped_skill('alpha')['body'], 'inside the window the listing is reused')
+        registry.SHIPPED_RECHECK = 0
+        self.assertIn('Step two.', registry.shipped_skill('alpha')['body'])
 
     def test_a_revision_that_says_use_shipped_reads_the_file_and_a_skill_with_no_file_is_mine(self):
         self.ship('alpha')
