@@ -212,6 +212,17 @@ class Poller(Base):
         self.assertTrue(lines[1].startswith("GitHub: gina approved PR #9 (Add search)") and "> lgtm" in lines[1], lines[1])
         self.assertEqual(len(lines), 2)
 
+    def test_a_merge_comes_from_the_feed_as_merged_not_closed(self):
+        """Found on jalemieux/curunir (jac's try, PR #659): GitHub's events feed says action `merged` for a merge. It was ignored."""
+        self.start()
+        self.pulls[9] = {"number": 9, "title": "Add search", "body": "b", "author_association": "MEMBER", "merged": True,
+                         "html_url": "https://github.com/acme/site/pull/9", "labels": [{"name": f"thread:{self.tid}"}]}
+        self.feed.append(ev(101, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9, "url": "x"}}, actor="bob"))
+        self.poll()
+        (line,) = self.thread_lines()
+        self.assertEqual(line["body"], "GitHub: bob merged PR #9 (Add search) https://github.com/acme/site/pull/9")
+        self.assertEqual(line["meta"]["action"], "closed")
+
     def test_the_thread_comes_from_the_label_only_never_from_a_link_in_the_body(self):
         self.start()
         evil = issue(7, "t")

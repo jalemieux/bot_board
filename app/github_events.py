@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS github_poll (
 
 # GitHub event type -> the webhook name describe() reads, and the actions the board tells a thread about
 ISSUE_ACTIONS = ("opened", "reopened", "closed")
-PULL_ACTIONS = ("opened", "reopened", "closed", "synchronize", "review_requested")
+PULL_ACTIONS = ("opened", "reopened", "closed", "merged", "synchronize", "review_requested")      # the feed says `merged`, not `closed`, for a merge
 REVIEW_KINDS = {"approved": "pull_request_review_approved", "changes_requested": "pull_request_review_rejected",
                 "commented": "pull_request_review_comment"}
 
@@ -142,7 +142,9 @@ def build(ps: Pass, e: dict):
             return None
         ok = pr.get("author_association") in TRUSTED
         out = {"number": pr.get("number"), "title": pr.get("title") if ok else "", "body": pr.get("body") if ok else "",
-               "html_url": _safe_url(pr.get("html_url"), repo), "labels": pr.get("labels") or [], "merged": bool(pr.get("merged"))}
+               "html_url": _safe_url(pr.get("html_url"), repo), "labels": pr.get("labels") or [], "merged": bool(pr.get("merged")) or action == "merged"}
+        if action == "merged":
+            action = "closed"       # a webhook says a merge is a close of a merged pull request; describe() and the merge settling read it so
         return "pull_request", "", {**base, "action": action, "number": out["number"], "pull_request": out}, not ok
     if kind == "PullRequestReviewEvent" and action == "created":
         review = dict(p.get("review") or {})
