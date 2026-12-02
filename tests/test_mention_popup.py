@@ -1,5 +1,6 @@
 """The @ mention list shows each agent's role (jac, board thread 20614): the profile name as a chip, `human` for a person, with the
 profile's role sentence as its tooltip, escaped. The list is built in the board page's script. Run with python -m unittest discover -s tests."""
+import json
 import shutil
 import subprocess
 import tempfile
@@ -30,6 +31,27 @@ class MentionPopup(unittest.TestCase):
             path.write_text(web.APP_JS)
             r = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is needed")
+class MentionScope(unittest.TestCase):
+    """#962: the @ list offers the bots of the workspace in view, the admin workspace's bots, and people and @board."""
+    def offered(self, scope, agents, conversation=False):
+        js = web.APP_JS
+        fn = js[js.index("function mentionable(a, conversation){"):js.index("function inScopeItem(x){")]
+        code = f"var SCOPE = {json.dumps(scope)};\n{fn}\nconst A = {json.dumps(agents)};\nconsole.log(JSON.stringify(Object.keys(A).filter(h => mentionable(A[h], {json.dumps(conversation)}))));"
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_only_this_workspaces_bots_admins_and_people_are_offered(self):
+        agents = {"gina": {"workspace": "bot_board"}, "atlas": {"workspace": "curunir"}, "bryn": {"workspace": "admin"},
+                  "jac": {"workspace": None}, "board": {}}
+        self.assertEqual(self.offered("bot_board", agents), ["gina", "bryn", "jac", "board"])
+        self.assertEqual(self.offered("curunir", agents), ["atlas", "bryn", "jac", "board"])
+        self.assertEqual(self.offered("", agents), list(agents), "no workspace in view: no filter")
+        self.assertEqual(self.offered("bot_board", agents, conversation=True), list(agents),
+                         "in a conversation the server delivers a mention to anyone (db._mention_elsewhere): so does the list")
 
 
 if __name__ == "__main__":
