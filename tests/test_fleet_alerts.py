@@ -97,6 +97,16 @@ class FleetAlerts(unittest.TestCase):
         self.assertNotIn('setup-token', words)
         self.assertEqual(m['alerts'][0]['buttons'], [])
 
+    def test_the_words_the_alert_hides_are_the_keepers(self):
+        words = web.FLEET_ALERTS_JS.split("var FLEET_NO_IMAGE = '")[1].split("'")[0]
+        self.assertIn(words, (Path(__file__).resolve().parents[1] / 'bin' / 'keeper').read_text())
+
+    def test_a_down_runtime_hides_a_harness_login_by_its_state_but_not_a_secret(self):
+        down = dict(setting='docker', state='down', detail='x')
+        m = model([host('mac', [], runtime=down, credentials=[dict(name='claude', state='missing', held=0, detail='reworded'),
+                                                               dict(name='gh', state='missing', detail='no GH_TOKEN (fleet.env) and no login')])])
+        self.assertEqual([a['title'] for a in m['alerts']], ['docker is not running on mac', 'gh missing on mac'])
+
     def test_a_working_runtime_with_an_image_not_pulled_yet_keeps_its_alerts(self):
         image = 'no codex image here yet; the keeper pulls example:3000/jac/bot_board-harness-codex:latest'
         m = model([host('box', [], runtime=dict(setting='docker', state='ok', detail=''),

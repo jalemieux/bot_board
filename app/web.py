@@ -2670,7 +2670,11 @@ var FLEET_CLAUDE_HINT = [' Or log every machine in at once: run ', {code: 'claud
   {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', FLEET_CLAUDE_LINK, '.'];
 // a box whose container runtime is down or missing cannot see or pull its harness images: that one cause is the alert, not an alert per image (#970)
 function fleetRtDown(h) { var rt = h.runtime && typeof h.runtime === 'object' ? h.runtime : {}; return (rt.setting || 'host') !== 'host' && (rt.state === 'down' || rt.state === 'missing'); }
-function fleetNoImage(text) { return /\bimage here yet\b/.test(String(text || '')); }
+var FLEET_NO_IMAGE = 'image here yet';      // the words of the keeper's check() when a harness image is not on the box: tests/test_fleet_alerts.py reads bin/keeper for them
+var FLEET_IN_IMAGE = ['claude', 'codex', 'opencode', 'copilot'];      // the logins the keeper checks inside the harness image; gh is not one
+function fleetNoImage(text) { return String(text || '').indexOf(FLEET_NO_IMAGE) >= 0; }
+// a login of a harness that is 'missing' while the runtime is down was never reached: the image could not be looked at
+function fleetCredNoImage(h, c) { return fleetRtDown(h) && c.state === 'missing' && FLEET_IN_IMAGE.indexOf(c.name) >= 0; }
 function fleetAlertsModel(hosts, claudeToken) {
   var groups = {}, order = [], alerts = [], banner = null;
   hosts.forEach(function (h) {
@@ -2720,7 +2724,7 @@ function fleetAlertsModel(hosts, claudeToken) {
     }
     var held = 0;
     if (fleetRtDown(h)) {
-      (h.credentials || []).forEach(function (c) { if (fleetNoImage(c.detail)) held += c.held || 0; });
+      (h.credentials || []).forEach(function (c) { if (fleetCredNoImage(h, c)) held += Number(c.held) || 0; });
       var rt = h.runtime;
       alerts.push({title: rt.setting + ' is ' + (rt.state === 'down' ? 'not running' : 'not installed') + ' on ' + h.name, bots: [], buttons: [],
         text: [String(rt.detail || '').replace(/\.+$/, '') + (rt.detail ? '. ' : '') + 'The bots here run in containers, so none can start until it is ' + (rt.state === 'down' ? 'running' : 'installed')
@@ -2728,7 +2732,7 @@ function fleetAlertsModel(hosts, claudeToken) {
     }
     (h.credentials || []).forEach(function (c) {
       if (c.state === 'ok') return;
-      if (fleetRtDown(h) && fleetNoImage(c.detail)) return;
+      if (fleetCredNoImage(h, c)) return;
       var fix = [];
       if (c.name === 'claude') fix = c.state === 'rejected'
         ? [' Make a new one with ', {code: 'claude setup-token'}, ' and replace ', {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', {href: FLEET_CLAUDE_LINK.href, text: FLEET_CLAUDE_LINK.text}, '.']
