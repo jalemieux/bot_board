@@ -996,6 +996,20 @@ function wsSwitcher(btn, menu, onPick) {
   }
 }
 """
+# One rule for where a link ends, in the board page's script and the knowledge document view's (#981): the text it cuts is already escaped.
+URL_END_JS = r"""
+// A link ends before the punctuation a sentence puts after it ("see https://x.y/z."): [the link, what follows it].
+// A quote that closes the sentence arrives as an entity; a ')' is part of the link only when it closes a '(' in it.
+function urlEnd(u){
+  var tail = '';
+  for (;;) {
+    var m = u.match(/(?:[.,;:!?]|&quot;|&#39;|&gt;)$/);
+    if (m) { tail = m[0] + tail; u = u.slice(0, -m[0].length); continue; }
+    if (/\)$/.test(u) && u.split(')').length > u.split('(').length) { tail = ')' + tail; u = u.slice(0, -1); continue; }
+    return [u, tail];
+  }
+}
+"""
 APP_JS = r"""
 (function(){
 'use strict';
@@ -1120,17 +1134,7 @@ function inline(h){   // h is escaped text; code spans are left alone
     });
   }).join('');
 }
-// A link ends before the punctuation a sentence puts after it ("see https://x.y/z."): [the link, what follows it] (#981).
-// The text is already escaped, so a quote or a bracket that closes the sentence arrives as an entity; a ')' is part of the link only when it closes a '(' in it.
-function urlEnd(u){
-  var tail = '';
-  for (;;) {
-    var m = u.match(/(?:[.,;:!?]|&quot;|&#39;|&gt;)$/);
-    if (m) { tail = m[0] + tail; u = u.slice(0, -m[0].length); continue; }
-    if (/\)$/.test(u) && u.split(')').length > u.split('(').length) { tail = ')' + tail; u = u.slice(0, -1); continue; }
-    return [u, tail];
-  }
-}
+/*URL_END*/
 function cells(line){   // "| a | b |" -> ["a","b"]; \| is a literal pipe, and so is one inside `code`
   var out = [], cur = '', code = false;
   line = line.trim().replace(/^\|/, '').replace(/\|$/, '');
@@ -2421,6 +2425,7 @@ else fetch('/api/me', {headers: {'Authorization': 'Bearer ' + ME.token}}).then(f
 liveLoop();
 })();
 """
+APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1)
 
 
 def hero_html(base: str) -> str:

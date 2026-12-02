@@ -40,8 +40,8 @@ class LinkEnd(unittest.TestCase):
         js = workspace_web.WS_JS
         code = func(js, "esc") + func(js, "inline") + func(js, "urlEnd")
         got = hrefs(code, "inline(x)")
-        # this view takes no ')' inside an address and links only after a space or '(': not what #981 is about
-        for i in (0, 1, 2, 5, 6):
+        # this view links only after a space or '(': a quote in front of an address stays plain, which #981 is not about
+        for i in (0, 1, 2, 3, 5, 6):
             self.assertEqual(got[i][1], WANT[i], TEXTS[i])
 
 
