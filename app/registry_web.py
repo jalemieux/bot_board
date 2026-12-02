@@ -148,6 +148,7 @@ REG_CSS = """
 .fleet-page .reg .chip{text-decoration:none;color:var(--ink)}
 .fleet-page .reg .chip .star{color:var(--accent)}
 .fleet-page .reg .acts a.act{text-decoration:none;display:inline-block}
+@media(max-width:760px){.fleet-page .reg .acts .act,.fleet-page .reg .acts button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 14px;margin:0 6px 6px 0}}      /* a tap target on a phone (#958): after the rule above, as specific */
 .fleet-page .reg a.addbot-btn{text-decoration:none}
 body.out .fleet-page .needs-me,body.out .fleet-page details#addskill{display:none}
 .fleet-page details#addskill>summary{list-style:none;cursor:pointer}
