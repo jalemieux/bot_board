@@ -119,6 +119,21 @@ assert.ok(fj.textContent.includes('Forgejo sends events to the board as they hap
 """)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
+    def test_a_failing_check_does_not_read_as_calm(self):
+        r = run(COMMON + """
+const row = ev => repositoryCard({slug: 'game', can_manage: false, repository: 'acme/site', repository_host: 'github', repository_events: ev}).all('span').find(s => (s.attrs['class'] || '').startsWith('s '));
+for (const [outcome, word, cls] of [['ok', 'working', 'ok'], ['rate_limited', 'paused', 'no'], ['no_token', 'waiting', 'no'], ['token_rejected', 'not working', 'no'],
+    ['not_found', 'not working', 'no'], ['unreachable', 'not reachable', 'no'], ['missed', 'missed events', 'no']]) {
+  const s = row({outcome}); assert.equal(s.textContent, word, outcome); assert.equal(s.attrs['class'], 's ' + cls, outcome);
+}
+assert.equal(row(undefined).attrs['class'], 's un', 'not checked yet is dim, not a fault');
+const fj = repositoryCard({slug: 'game', can_manage: false, repository: 'jac/x', repository_host: 'forgejo'}).all('span').find(s => (s.attrs['class'] || '').startsWith('s '));
+assert.equal(fj.textContent, 'events');
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        css = workspace_web.WS_CSS
+        self.assertIn(".ws .repo .ev .s.no{color:var(--warn)}", css)
+
     def test_one_function_is_named_ago_on_the_page_and_the_cards_days_are_its_own(self):
         js = workspace_web.WS_JS
         self.assertEqual(js.count("function ago("), 1, "a second `ago` would silently replace the first (sage saw '3 d ago')")

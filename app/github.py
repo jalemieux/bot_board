@@ -42,7 +42,7 @@ def forget_limit() -> None:
     global _blocked_until, _remaining, _limit, _reset
     with _limit_lock:
         _blocked_until = 0.0
-    _remaining = _limit = _reset = None
+        _remaining = _limit = _reset = None
 
 
 def _wait_until(got: dict) -> float:

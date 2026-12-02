@@ -54,6 +54,7 @@ WS_CSS = """
 .ws .repo .found{border:1px solid var(--line);border-left:4px solid var(--dim);border-radius:8px;padding:10px 12px;margin-top:12px;background:var(--bg)}.ws .repo .found.ok{border-left-color:var(--good)}.ws .repo .found.caution{border-left-color:var(--warn)}
 .ws .repo .found b.t{display:block;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:2px}
 .ws .repo .badge{display:inline-block;font:600 11px var(--mono);border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--ink);background:var(--panel);vertical-align:middle}.ws .repo .badge.gh{border-color:var(--ink)}.ws .repo .badge.fj{border-color:var(--accent);color:var(--accent)}
+.ws .repo .ev .s{display:inline-block;min-width:76px;font:600 12px var(--mono)}.ws .repo .ev .s.ok{color:var(--good)}.ws .repo .ev .s.no{color:var(--warn)}.ws .repo .ev .s.un{color:var(--dim)}
 .ws .repo .opt{display:flex;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:6px;cursor:pointer;min-height:44px;background:var(--panel)}.ws .repo .opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.ws .repo .opt input{margin-top:4px;width:18px;height:18px;flex:none}
 @media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{display:list-item;padding:12px 0;min-height:44px;box-sizing:border-box}}      /* list-item keeps the disclosure triangle (flex removes it, #912) */
 .ws .changebox .warn,.ws .proposal .warn{color:var(--accent);font-weight:600}
@@ -432,6 +433,18 @@ function eventsLine(host, ev) {
   if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
   return 'The board has not checked GitHub yet. It does so about once a minute.';
 }
+// The state word that leads the line, and its colour: a repository that sends no events must not read as calm (sage). ok is green, no is the
+// warning colour, un is dim.
+function eventsState(host, ev) {
+  if (host !== 'github') return ['events', 'ok'];
+  var out = ev && ev.outcome || 'waiting';
+  return {ok: ['working', 'ok'], missed: ['missed events', 'no'], rate_limited: ['paused', 'no'], no_token: ['waiting', 'no'], token_rejected: ['not working', 'no'],
+    not_found: ['not working', 'no'], unreachable: ['not reachable', 'no']}[out] || ['waiting', 'un'];
+}
+function eventsRow(host, ev) {
+  var st = eventsState(host, ev);
+  return h('p', {'class': 'sub ev', role: 'status'}, h('span', {'class': 's ' + st[1], text: st[0]}), ' ', eventsLine(host, ev));
+}
 function daysAgo(iso) {      // not `ago`: the page already has one, for minutes and hours
   var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
   return isNaN(days) ? String(iso).slice(0, 10) : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
@@ -511,7 +524,7 @@ function repositoryCard(w) {
   };
   if (w.repository) {
     sec.appendChild(h('p', null, w.repository_url ? h('a', {href: w.repository_url, 'class': 'mono', text: w.repository}) : h('span', {'class': 'mono', text: w.repository}), ' ', hostBadge(host)));
-    sec.appendChild(h('p', {'class': 'sub', role: 'status', text: eventsLine(host, w.repository_events)}));
+    sec.appendChild(eventsRow(host, w.repository_events));
     // the routine that offers its new issues to the bots and reposts the stuck ones (#809): said once, linked, so a person can pause it
     if (w.issue_routine) sec.appendChild(h('p', {'class': 'sub'}, 'New issues are offered to the bots, and stuck ones are posted again, by ',
       h('a', {href: '/workspaces/' + encodeURIComponent(w.slug) + '#routines/' + w.issue_routine, text: 'this routine'}), '. Pause or delete it there.'));
