@@ -1247,7 +1247,19 @@ function inline(t) {
       return /^https?:/.test(href) ? '<a href="' + href + '" target="_blank" rel="noopener">' + label + '</a>'
                                     : '<a href="#doc=' + href + '" data-doc="' + href + '">' + label + '</a>';
     })
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, function (m, pre, url) {
+      var cut = urlEnd(url); return pre + '<a href="' + cut[0] + '" target="_blank" rel="noopener">' + cut[0] + '</a>' + cut[1];
+    });
+}
+// A link ends before the punctuation a sentence puts after it (#977); the text is escaped, so a closing quote is an entity.
+// The same rule as urlEnd in the board page's script (app/web.py), which cannot be shared: two pages, two scripts.
+function urlEnd(u) {
+  var tail = '';
+  for (;;) {
+    var m = u.match(/(?:[.,;:!?]|&quot;|&#39;|&gt;)$/);
+    if (!m) return [u, tail];
+    tail = m[0] + tail; u = u.slice(0, -m[0].length);
+  }
 }
 function markdown(src) {
   var out = [], lines = String(src).replace(/\r\n/g, '\n').split('\n'), i = 0, list = null, para = [];
