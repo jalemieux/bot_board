@@ -192,8 +192,8 @@ def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
             return "announced" if tid else "ignored: " + why
         return "ignored: no thread:<id> label"
     if stranger:
-        what += " (from someone you do not know)"
-    res = hooks.post_event("github", repo, tid, what, excerpt, obj, payload, e.get("type", ""), str(e.get("id")))
+        what += " " + hooks.STRANGER_MARK
+    res = hooks.post_event("github", repo, tid, what, excerpt, obj, payload, e.get("type", ""), str(e.get("id")), stranger)
     return "ignored: " + res["ignored"] if res.get("ignored") else "replayed" if res.get("replayed") else "posted"
 
 

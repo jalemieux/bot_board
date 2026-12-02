@@ -132,6 +132,20 @@ class Poller(Base):
         self.assertEqual(self.poll(), "ok")
         self.assertGreater(count() - before, first, "the next visit goes on from where it stopped")
 
+    def test_lines_about_a_strangers_work_do_not_reopen_a_thread_and_are_capped_per_hour(self):
+        self.start()
+        self.assoc[("issue", 20)] = "NONE"
+        self.call('POST', f'/api/threads/{self.tid}/complete', {'through': self.tid}, auth=self.human, expected=200)
+        self.feed.append(ev(101, "IssuesEvent", {"action": "closed", "issue": issue(20, "t", [f"thread:{self.tid}"])}, actor="mallory"))
+        self.poll()
+        self.assertEqual(self.thread_lines(), [], "a stranger's work does not reopen a completed thread")
+        self.call('POST', '/api/messages', {'channel': 'game', 'reply_to': self.tid, 'body': 'back to it'}, auth=self.human, expected=201)
+        for i in range(8):
+            self.feed.append(ev(200 + i, "IssuesEvent", {"action": "reopened" if i % 2 else "closed", "issue": issue(20, "t", [f"thread:{self.tid}"])}, actor="mallory"))
+        self.poll()
+        lines = [m for m in self.thread_lines() if "someone you do not know" in m["body"]]
+        self.assertEqual(len(lines), hooks.STRANGER_CAP, "no more than the cap in an hour")
+
     def test_a_login_that_is_not_a_login_is_not_printed(self):
         self.start()
         self.feed.append(ev(101, "IssuesEvent", {"action": "closed", "issue": issue(7, "t", [f"thread:{self.tid}"])}, actor="evil <b>@everyone"))

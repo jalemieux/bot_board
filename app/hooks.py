@@ -361,15 +361,29 @@ def _foreign_workspace(repo: str, board_slug: str, host: str = "forgejo") -> str
     return "" if ws is None or ws["slug"] == workspaces.ADMIN else ws["slug"]
 
 
-def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dict, payload: dict, label: str, delivery) -> dict:
+STRANGER_MARK = "(from someone you do not know)"
+STRANGER_CAP = 5        # lines about a stranger's issue or pull request per thread per hour
+
+
+def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dict, payload: dict, label: str, delivery,
+               stranger: bool = False) -> dict:
     """Post one forge event into thread `tid` as a line from the board (the one way, for both hosts, #944): the thread's root, the
     workspace check, the line and its `meta`, the post (a repeat of `delivery` posts nothing), and the settling of the asks a merged pull
     request closes. Returns {"status": 201, "message", "thread"}, {"status": 200, "replayed": True, ...} or {"status": 202, "ignored": why}.
-    `what` and `excerpt` are already safe to show; the host is only a word in the line and a field in `meta` (absent for Forgejo)."""
+    `what` and `excerpt` are already safe to show; the host is only a word in the line and a field in `meta` (absent for Forgejo).
+    `stranger`: the line is about something a person nobody can vouch for wrote (#944). Such a line never goes into a completed thread,
+    which a line would reopen, and at most STRANGER_CAP go into one thread in an hour: a stranger cannot keep waking a worker."""
     root = db.get_message(tid)
     if root is None:
         return {"status": 202, "ignored": f"thread {tid} does not exist on this board", "event": label}
     tid = root["thread_id"] or root["id"]
+    if stranger:
+        if db.conn().execute("SELECT 1 FROM thread_completions WHERE thread_id=?", (tid,)).fetchone():
+            return {"status": 202, "ignored": f"thread {tid} is completed, and a stranger's issue does not reopen it", "event": label}
+        since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+        if db.conn().execute("SELECT COUNT(*) FROM messages WHERE thread_id=? AND created_at>=? AND body LIKE ?",
+                             (tid, since, "%" + STRANGER_MARK + "%")).fetchone()[0] >= STRANGER_CAP:
+            return {"status": 202, "ignored": f"{STRANGER_CAP} lines about a stranger's work went into thread {tid} in the last hour", "event": label}
     home = _foreign_workspace(repo, root["board"], host)
     if home:
         return {"status": 202, "ignored": f"thread {tid} is in workspace {home}, not the workspace that holds {repo}", "event": label}
