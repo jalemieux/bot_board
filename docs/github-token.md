@@ -110,4 +110,13 @@ access token", say in the thread which action failed and that `GH_TOKEN` lacks t
    linked repositories plus a count, never the token's list of repositories; from each probe it keeps the status code and one permission header,
    never a body, and permission names come from a fixed set; the rows are capped, the `github.low()` reserve applies, and repeated calls are
    coalesced; and the skill sentence forbids `gh auth token`, `--show-token` and printing the environment.
+   **The optional "Check a repository" field** (sage, jean): the route takes an optional `repository`, probed by the one function that
+   probes a linked repository, and the typed name goes through the parser and lookup the board already has (`repo_detect`,
+   `github.get_repository`), so there is no second parser. Conditions: the same caller as the rest of the route (a person who may set a
+   fleet secret, not a bot); a strict syntax check on the server (owner 1 to 39 characters of letters, digits and hyphen; name 1 to 100 of
+   letters, digits, `.`, `_` and `-`; exactly one slash; `.` and `..` refused), each segment percent-encoded in the path, and the shared
+   parser is tightened to this if it is looser; the same probes, fixed permission names, cap, `github.low()` reserve and coalescing (keyed by
+   the typed name); the answer is shown to the asker, not stored, never logged with the token, and the name is echoed as text only. A
+   repository the token does not reach and one that does not exist both answer "not reached" (GitHub says 404 for both), so the field
+   cannot confirm that a private repository exists. It is built after the check itself.
 
