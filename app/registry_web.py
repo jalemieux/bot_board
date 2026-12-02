@@ -664,7 +664,7 @@ function skillChip(s) {
   return '<a class="chip" href="/fleet/skills/' + esc(s.name) + '">' + esc(s.name) + (s.mandatory ? ' <span class="star" title="mandatory">★</span>' : '') + '</a>';
 }
 // One row of the table. p: a profile of GET /api/profiles
-function roleRow(p) {
+function roleRow(p, shipped) {
   var page = '/fleet/profiles/' + esc(p.name), bots = p.bots || [], all = p.skills || [];
   // the mandatory skills and one more name it; the page lists them all
   var shown = all.filter(function (s) { return s.mandatory; }); if (!shown.length) shown = all.slice(0, 1);
@@ -673,7 +673,11 @@ function roleRow(p) {
   var chips = shown.map(skillChip).join(' ') || '<span class="dim">none</span>';
   if (left > 0) chips += ' <a class="dim" href="' + page + '">+ ' + left + ' more</a>';
   var who = bots.length ? bots.length + ' · ' + bots.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') : '0 · no bot yet';
-  var origin = p.from && p.from.toLowerCase() !== p.name.toLowerCase() ? '<div class="by">cloned from <a href="/fleet/profiles/' + esc(p.from) + '">' + esc(p.from) + '</a></div>' : '';
+  // a shipped template has no page of its own: say it, with no link; a clone of another role links to it
+  var origin = '';
+  if (p.from && p.from.toLowerCase() !== p.name.toLowerCase()) origin = shipped && shipped.indexOf(p.from.toLowerCase()) >= 0
+    ? '<div class="by">from the ' + esc(p.from) + ' template</div>'
+    : '<div class="by">cloned from <a href="/fleet/profiles/' + esc(p.from) + '">' + esc(p.from) + '</a></div>';
   var acts = '<a class="act" href="' + page + '">view</a><a class="act" href="/fleet/profiles/new?from=' + esc(p.name) + '">clone</a>'
     + (bots.length ? '' : '<button type="button" class="act del-profile" data-name="' + esc(p.name) + '">delete</button>');
   var spec = p.takes_new_work === false ? ' <span class="chip" title="a new bot of it works only when a thread mentions it">when mentioned</span>' : '';
@@ -689,9 +693,9 @@ function isCoreRole(p, shipped) {
   var has = function (n) { return !!n && shipped.indexOf(String(n).toLowerCase()) >= 0; };
   return has(p.name) || has(p.from);
 }
-function roleGroup(id, title, blurb, profiles, extraRows) {
+function roleGroup(id, title, blurb, profiles, shipped) {
   var n = 0; profiles.forEach(function (p) { n += (p.bots || []).length; });
-  var rows = profiles.map(roleRow).concat(extraRows || []);
+  var rows = profiles.map(function (p) { return roleRow(p, shipped); });
   return '<details class="fleet-section reg role-group" id="' + id + '" open><summary><h2>' + title + '</h2> <span class="dim">' + profiles.length + (profiles.length === 1 ? ' role' : ' roles') + ' · ' + n + (n === 1 ? ' bot' : ' bots') + '</span></summary>'
     + '<p class="sub">' + blurb + '</p>' + (rows.length ? rolesTable(rows) : '<div class="empty">None yet.</div>') + '</details>';
 }
@@ -703,12 +707,14 @@ function rolesHtml(profiles, orphans, shipped) {
   var head = '<section class="fleet-section reg" id="fleet-profiles"><div class="sec-head"><h2>Roles · ' + profiles.length + '</h2><a class="addbot-btn needs-me" href="/fleet/profiles/new">+ Create a role</a></div>'
     + '<p class="sub">A role is a profile: what a bot is for, and the skills that go with it. A bot is given one when you add it and keeps it. A role is edited on its page; its bots follow at their next prompt. Clone makes a variant.</p>';
   if (!shipped) {
-    var rows = profiles.map(roleRow).concat(orphanRows);
+    var rows = profiles.map(function (p) { return roleRow(p, null); }).concat(orphanRows);
     return head + (rows.length ? rolesTable(rows) : '<div class="empty">No profile yet.</div>') + '</section>';
   }
   var core = profiles.filter(function (p) { return isCoreRole(p, shipped); }), rest = profiles.filter(function (p) { return !isCoreRole(p, shipped); });
-  return head + roleGroup('roles-core', 'Core roles', 'Ship with bot_board.', core, rest.length ? [] : orphanRows)
-    + roleGroup('roles-custom', 'Specialized and custom roles', 'Made on this board, or cloned from a role that was.', rest, rest.length ? orphanRows : []) + '</section>';
+  // the bots with no role are not a role: they come after both groups, under their own heading, and are in neither count
+  var none = orphanRows.length ? '<div class="role-none" id="roles-none"><h3>Bots with no role</h3>' + rolesTable(orphanRows) + '</div>' : '';
+  return head + roleGroup('roles-core', 'Core roles', 'Ship with bot_board.', core, shipped)
+    + roleGroup('roles-custom', 'Specialized and custom roles', 'Made on this board, or cloned from a role that was.', rest, shipped) + none + '</section>';
 }
 // r: [GET /api/profiles, GET /api/fleet, GET /api/profiles/templates (or null)]; the bots with no profile are gathered on the last row so they are not forgotten
 function composeRoles(r) {

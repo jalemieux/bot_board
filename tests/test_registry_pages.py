@@ -140,7 +140,12 @@ class RegistryPages(unittest.TestCase):
                              [self.client.get("/api/profiles").json(), self.client.get("/api/fleet").json(), None])
         self.assertNotIn("role-group", flat, "templates that could not be read: one list, as before")
         self.assertIn('id="profile-developer"', flat)
-        self.assertGreater(page.index('id="profile-none"'), custom, "bots with no role go in the last group")
+        none = page.index('id="roles-none"')
+        self.assertGreater(none, custom)
+        self.assertGreater(page.index('id="profile-none"'), none, "bots with no role come after both groups, under their own heading, in no count")
+        self.assertIn("<h3>Bots with no role</h3>", page)
+        self.assertIn('from the developer template', page, "a role made from a shipped template says so, with no link to a page it may not have")
+        self.assertNotIn('cloned from <a href="/fleet/profiles/developer">', page)
 
     def test_skill_page_edits_previews_and_lists_history_and_users(self):
         shell = self.client.get("/fleet/skills/release-notes")
