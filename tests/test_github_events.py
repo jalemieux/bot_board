@@ -140,11 +140,33 @@ class Poller(Base):
         self.poll()
         self.assertEqual(self.thread_lines(), [], "a stranger's work does not reopen a completed thread")
         self.call('POST', '/api/messages', {'channel': 'game', 'reply_to': self.tid, 'body': 'back to it'}, auth=self.human, expected=201)
-        for i in range(8):
+        for i in range(10):
             self.feed.append(ev(200 + i, "IssuesEvent", {"action": "reopened" if i % 2 else "closed", "issue": issue(20, "t", [f"thread:{self.tid}"])}, actor="mallory"))
         self.poll()
-        lines = [m for m in self.thread_lines() if "someone you do not know" in m["body"]]
-        self.assertEqual(len(lines), hooks.STRANGER_CAP, "no more than the cap in an hour")
+        lines = [m for m in self.thread_lines() if m["meta"].get("stranger")]
+        self.assertEqual(len(lines), hooks.STRANGER_CAP, "ten toggles, no more than the cap in an hour")
+        self.assertEqual(hooks.STRANGER_CAP, 3)
+
+    def test_an_early_exit_keeps_its_place_even_when_the_feed_has_a_gap(self):
+        self.start()
+        for n in range(1, 61):
+            self.pulls[n] = {"number": n, "title": "p", "body": "", "author_association": "OWNER", "html_url": f"https://github.com/acme/site/pull/{n}",
+                             "labels": [{"name": f"thread:{self.tid}"}]}
+        self.feed = [ev(5000 + n, "PullRequestEvent", {"action": "opened", "number": n, "pull_request": {"number": n}}) for n in range(1, 61)]
+        self.poll(complete=False)       # the feed had more pages than were read: the oldest event is far past the cursor
+        stored = db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()[0]
+        self.assertEqual(stored, 5000 + github_events.MAX_LOOKUPS, "the cursor stands where the visit stopped, not at the newest event")
+        self.poll(complete=False)
+        self.assertGreater(db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()[0], stored)
+
+    def test_when_the_hour_is_nearly_spent_only_the_calls_that_cannot_wait_are_made(self):
+        self.start()
+        self.assoc[("comment", 5)] = "OWNER"
+        self.feed.append(ev(101, "IssueCommentEvent", {"action": "created", "issue": issue(7, "t", [f"thread:{self.tid}"]), "comment": {"id": 5, "body": "hi"}}))
+        with mock.patch.object(github, "low", return_value=True):
+            self.poll()
+        self.assertEqual(self.calls, [], "no author lookups under the reserve")
+        self.assertEqual(self.thread_lines(), [], "and so the comment is a stranger's: nothing posted")
 
     def test_a_login_that_is_not_a_login_is_not_printed(self):
         self.start()

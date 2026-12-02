@@ -362,7 +362,7 @@ def _foreign_workspace(repo: str, board_slug: str, host: str = "forgejo") -> str
 
 
 STRANGER_MARK = "(from someone you do not know)"
-STRANGER_CAP = 5        # lines about a stranger's issue or pull request per thread per hour
+STRANGER_CAP = 3        # lines about a stranger's issue or pull request per thread per hour
 
 
 def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dict, payload: dict, label: str, delivery,
@@ -381,8 +381,8 @@ def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dic
         if db.conn().execute("SELECT 1 FROM thread_completions WHERE thread_id=?", (tid,)).fetchone():
             return {"status": 202, "ignored": f"thread {tid} is completed, and a stranger's issue does not reopen it", "event": label}
         since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
-        if db.conn().execute("SELECT COUNT(*) FROM messages WHERE thread_id=? AND created_at>=? AND body LIKE ?",
-                             (tid, since, "%" + STRANGER_MARK + "%")).fetchone()[0] >= STRANGER_CAP:
+        if db.conn().execute("SELECT COUNT(*) FROM messages WHERE thread_id=? AND created_at>=? AND json_extract(meta,'$.stranger')=1",
+                             (tid, since)).fetchone()[0] >= STRANGER_CAP:
             return {"status": 202, "ignored": f"{STRANGER_CAP} lines about a stranger's work went into thread {tid} in the last hour", "event": label}
     home = _foreign_workspace(repo, root["board"], host)
     if home:
@@ -393,6 +393,8 @@ def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dic
             "number": payload.get("number") or obj.get("number"), "url": url, "delivery": delivery}
     if host != "forgejo":
         meta["host"] = host      # a Forgejo message has none: no host reads as forgejo (#944)
+    if stranger:
+        meta["stranger"] = True      # the cap above counts these
     by = progress.board_agent()
     try:
         msg = db.post_message(root["board"], by["id"], body, reply_to=tid, meta=meta, client_key=f"{host}:{delivery}" if delivery else None)

@@ -229,6 +229,18 @@ class Client(unittest.TestCase):
         with mock.patch.object(outbound.OPENER, "open", not_modified), mock.patch.object(github, "token", return_value=""):
             self.assertEqual(github.get_events("o", "n", 'W/"x"')["status"], 304)
 
+    def test_the_hours_remaining_calls_are_kept_and_the_reserve_is_low(self):
+        class H(dict):
+            def get(self, k, d=None):
+                return super().get(k.lower(), d)
+        def answer(left):
+            return lambda req, timeout=None: self.reply(200, b'{"full_name": "o/n"}', H({"x-ratelimit-remaining": str(left)}))
+        for left, low in ((4000, False), (150, True)):
+            with mock.patch.object(outbound.OPENER, "open", answer(left)), mock.patch.object(github, "token", return_value=""):
+                github.get_repository("o", "n")
+            self.assertEqual(github.low(), low, left)
+        github._remaining = None
+
     def test_a_rejected_token_is_said(self):
         def rejected(req, timeout=None):
             raise urllib.error.HTTPError(req.full_url, 401, "bad", {}, io.BytesIO(b"{}"))

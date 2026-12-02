@@ -116,6 +116,15 @@ def clear_token() -> dict:
     return status()
 
 
+_remaining = None       # the calls GitHub says are left in the hour, from the last answer that said so
+RESERVE = 200           # extra lookups stop when fewer are left: the poll itself and detect keep their share
+
+
+def low() -> bool:
+    """Whether the hour's budget is nearly spent, so only the calls that cannot wait are made (#944)."""
+    return _remaining is not None and _remaining < RESERVE
+
+
 def _get(path: str, key: str = "", extra: dict | None = None, keep: tuple = ("x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"),
          limit: int = MAX_BYTES):
     """(status, data, headers) for one GET on api.github.com, with `key` (default: the board's token) when there is one."""
@@ -123,7 +132,13 @@ def _get(path: str, key: str = "", extra: dict | None = None, keep: tuple = ("x-
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "bot-board", **(extra or {})}
     if key:
         headers["Authorization"] = "Bearer " + key
-    return outbound.request(BASE, "GET", path, headers, None, TIMEOUT, limit, "GitHub", GitHubError, keep=keep)
+    global _remaining
+    status, data, got = outbound.request(BASE, "GET", path, headers, None, TIMEOUT, limit, "GitHub", GitHubError, keep=keep + ("x-ratelimit-remaining",))
+    try:
+        _remaining = int(got["x-ratelimit-remaining"]) if got.get("x-ratelimit-remaining") is not None else _remaining
+    except (ValueError, TypeError):
+        pass
+    return status, data, got
 
 
 def get_repository(owner: str, name: str, timeout: float | None = None) -> dict | None:

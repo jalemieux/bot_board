@@ -88,7 +88,7 @@ class Pass:
 
     def pull(self, number: int):
         if number not in self.pulls:
-            if self.lookups >= MAX_LOOKUPS:
+            if self.lookups >= MAX_LOOKUPS or github.low():
                 raise _Budget()
             self.lookups += 1
             self.pulls[number] = github.get_pull(self.owner, self.name, number)
@@ -98,7 +98,7 @@ class Pass:
         """Whether the author of an object is OWNER, MEMBER or COLLABORATOR. A lookup GitHub refuses or cannot answer is a no: a stranger's
         text is never shown on the strength of a call that failed."""
         if key not in self.assoc:
-            if self.lookups >= MAX_LOOKUPS:
+            if self.lookups >= MAX_LOOKUPS or github.low():
                 return False      # past the budget a stranger is a stranger without a call
             self.lookups += 1
             try:
@@ -232,7 +232,7 @@ def poll(ws: dict) -> str:
             return "ok"
         fresh = [e for e in events if int(e.get("id") or 0) > last]
         missed = not got["complete"] and bool(events) and int(events[0]["id"]) > last
-        done = last
+        done, to_the_end = last, False
         try:
             for e in fresh:
                 try:
@@ -242,9 +242,12 @@ def poll(ws: dict) -> str:
                 except Exception as exc:       # one bad event must not stop the rest
                     print(f"github: event {e.get('id')} of {repo} not posted: {type(exc).__name__}: {exc}", flush=True)
                 done = int(e["id"])
+            to_the_end = True
         finally:
-            if done > last or missed:
-                _store(repo, last_event_id=int(events[-1]["id"]) if missed else done)
+            # the cursor jumps to the newest event only when the visit read them all; an early exit keeps its place
+            place = int(events[-1]["id"]) if missed and to_the_end else done
+            if place > last:
+                _store(repo, last_event_id=place)
         _store(repo, etag=got["etag"], polled_at=now, outcome="missed" if missed else "ok", retry_at=None, interval=got["interval"])
         return "missed" if missed else "ok"
     except _Budget:
