@@ -32,8 +32,9 @@ def run(script):
     js = workspace_web.WS_JS
     h = js[js.index("function h(tag, attrs)"):js.index("function api(")]
     note = js[js.index("function note("):js.index("function field(")]
+    ago = js[js.index("function ago("):js.index("// A modal dialog")]          # the page's own, which the card uses for "last checked"
     card = js[js.index("var REPO_HOSTS"):js.index("function teamView(")]
-    r = subprocess.run(["node", "-e", FAKE + h + note + card + script], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["node", "-e", FAKE + h + note + ago + card + script], capture_output=True, text=True, timeout=30)
     return r
 
 
@@ -93,11 +94,35 @@ assert.ok(quiet.textContent.includes('Only a manager of this workspace'));
 const sec = repositoryCard({slug: 'game', can_manage: true, archived: false, repository: 'acme/site', repository_url: 'https://github.com/acme/site', repository_host: 'github'});
 assert.deepEqual(sec.all('a').map(a => a.attrs.href), ['https://github.com/acme/site']);
 assert.ok(sec.all('span').some(s => s.attrs['class'] === 'badge gh' && s.textContent === 'GitHub'));
-assert.ok(sec.textContent.includes('Events from GitHub are not read yet.'), 'no promise of events the board does not read');
+assert.ok(sec.textContent.includes('The board has not checked GitHub yet.'), 'no status yet: it says so, and promises no delay');
 button(sec, 'Unlink').click();
 assert.ok(sec.textContent.includes('stays on GitHub'), 'the words name the host');
 """)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+    def test_the_events_line_says_how_the_last_check_went(self):
+        r = run(COMMON + """
+const card = ev => repositoryCard({slug: 'game', can_manage: false, repository: 'acme/site', repository_url: 'https://github.com/acme/site', repository_host: 'github', repository_events: ev});
+const said = ev => card(ev).textContent;
+const minutesAgo = m => new Date(Date.now() - m * 60000).toISOString();
+assert.ok(said({host: 'github', outcome: 'ok', last_poll: minutesAgo(23)}).includes('The board checks GitHub about once a minute. Last checked 23 min ago.'));
+assert.ok(said({host: 'github', outcome: 'rate_limited', retry_at: '2026-12-02T14:32:00+00:00'}).includes('GitHub asked the board to wait. It checks again at '));
+assert.ok(said({host: 'github', outcome: 'no_token'}).includes('without a token') && said({outcome: 'no_token'}).includes('A human adds a read-only token on the Configuration page'));
+assert.ok(said({outcome: 'token_rejected'}).includes('GitHub refused the board\\u2019s token'));
+assert.ok(said({outcome: 'not_found'}).includes('cannot find this repository on GitHub'));
+assert.ok(said({outcome: 'unreachable'}).includes('could not be reached'));
+assert.ok(said({outcome: 'missed'}).includes('some were skipped'));
+assert.ok(said(undefined).includes('has not checked GitHub yet'));
+for (const ev of [{outcome: 'ok', last_poll: minutesAgo(1)}, {outcome: 'rate_limited'}, {outcome: 'no_token'}]) assert.ok(!/\\blate\\b/.test(said(ev)), 'nothing about how late events are');
+const fj = repositoryCard({slug: 'game', can_manage: false, repository: 'jac/x', repository_host: 'forgejo'});
+assert.ok(fj.textContent.includes('Forgejo sends events to the board as they happen.'));
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+    def test_one_function_is_named_ago_on_the_page_and_the_cards_days_are_its_own(self):
+        js = workspace_web.WS_JS
+        self.assertEqual(js.count("function ago("), 1, "a second `ago` would silently replace the first (sage saw '3 d ago')")
+        self.assertIn("function daysAgo(", js)
 
     def test_the_board_says_what_it_found_before_anything_is_linked(self):
         r = run(COMMON + """
@@ -115,7 +140,7 @@ assert.equal(link.disabled, false);
 // found on GitHub, by its address
 detect['https://github.com/acme/site'] = {result: 'github', repository: 'acme/site', host: 'github', pushed_at: '2026-12-01T10:00:00Z'};
 await enter(input, 'https://github.com/acme/site', true);
-assert.ok(sec.textContent.includes('Found on GitHub') && sec.textContent.includes('not read yet'));
+assert.ok(sec.textContent.includes('Found on GitHub') && sec.textContent.includes('The board will check GitHub about once a minute.'));
 link.click();
 assert.deepEqual(calls[calls.length - 1], ['PUT', '/api/workspaces/game/repository', {repository: 'acme/site', host: 'github'}]);
 await tick(20); calls.length = 0;
