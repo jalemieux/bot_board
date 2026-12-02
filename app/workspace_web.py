@@ -420,6 +420,11 @@ function activityView(w) {
 // exists. One field takes an address or owner/name; the board says what it found, and on which host, before anything is saved.
 var REPO_HOSTS = {forgejo: 'this fleet’s Forgejo', github: 'GitHub'};
 function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'github' ? 'gh' : 'fj'), text: host === 'github' ? 'GitHub' : 'Forgejo'}); }
+// Where the board's GitHub token goes and what kind: one phrase, one link, used by the Events line and the lookup box (#986).
+var TOKEN_KIND = 'a fine-grained token with read access (it starts with github_pat_)';
+function tokenLink() { return h('a', {href: '/configuration#github', text: 'the GitHub token section of the Configuration page'}); }
+// 'A human adds <kind> in <link>.' / 'A human replaces it with <kind> in <link>.'
+function tokenAsk(lead, tail) { return [lead + ' ' + TOKEN_KIND + ' in ', tokenLink(), tail || '.']; }
 // How events reach the board, one line (sage's mockup). A GitHub repository's line comes from the poll's own status (`repository_events`),
 // which says how the last visit went; it promises nothing about how late an event is.
 function eventsLine(host, ev) {
@@ -428,9 +433,10 @@ function eventsLine(host, ev) {
   if (out === 'ok') return 'The board checks GitHub about once a minute. Last checked ' + at + '.';
   if (out === 'missed') return 'The board checks GitHub about once a minute. The last check found more events than it could read, so some were skipped.';
   if (out === 'rate_limited') return 'GitHub asked the board to wait. It checks again at ' + (clockOf(ev.retry_at) || 'a later time') + '.';
-  if (out === 'no_token') return 'The board cannot see this repository without a token, so no events reach the board from it. A human adds a read-only token on the Configuration page.';
-  if (out === 'token_rejected') return 'GitHub refused the board\u2019s token, so no events reach the board. A human replaces it on the Configuration page.';
-  if (out === 'not_found') return 'The board cannot find this repository on GitHub, or its token cannot see it. Check the link.';
+  if (out === 'no_token') return ['The board cannot see this repository: it may be private, or the name may be wrong. If it is private, a human adds ' + TOKEN_KIND + ' in ', tokenLink(), '.'];
+  if (out === 'token_rejected') return ['GitHub refused the board\u2019s token. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. A classic token is not accepted.'];
+  if (out === 'not_found') return ['The board cannot find this repository on GitHub. Check the spelling. If it is a private GitHub repository, the board\u2019s token must include it. A human replaces the token with '
+    + TOKEN_KIND + ' that includes this repository, in ', tokenLink(), '.'];
   if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
   return 'The board has not checked GitHub yet. It does so about once a minute.';
 }
@@ -462,11 +468,6 @@ function trust(typed, bare, choose) {
   sure.addEventListener('click', function () { choose({repository: typed, host: 'forgejo'}); said.textContent = ' The board will take the name as given and will not look for it.'; });
   return h('p', null, sure, said);
 }
-// Where the board's GitHub token is added, and what kind: a link to its own section (not the Shared secrets table), a fine-grained token (#986)
-function tokenWhere(verb) {
-  return [verb + ' in the “GitHub token” section of the ', h('a', {href: '/configuration#github', text: 'Configuration page'}),
-    ', not under Shared secrets: a fine-grained token (github_pat_…) with read access to Metadata, Issues and Pull requests. A classic token is refused.'];
-}
 function foundBox(r, typed, choose, again, bare) {
   var kind = 'found', title = '', body = [];
   var one = function (c) { return h('p', {'class': 'sub'}, h('b', {'class': 'mono', text: c.repository}), ' ', hostBadge(c.host)); };
@@ -484,17 +485,18 @@ function foundBox(r, typed, choose, again, bare) {
     }));
   } else if (r.result === 'not_checked') {
     kind += ' caution'; title = 'Not checked on GitHub';
-    var why = r.why === 'no_token' ? ['The board has no GitHub token, so it did not look on GitHub, and a private repository would not show without one. '].concat(tokenWhere('A human adds the token'), [' Then check again.'])
-      : r.why === 'token_rejected' ? ['GitHub refused the board’s token. '].concat(tokenWhere('A human replaces it'), [' Then check again.'])
+    var why = r.why === 'no_token' ? ['and GitHub does not show it without a token. It may be private, or the name may be wrong. Check the spelling. If it is private, a human adds ' + TOKEN_KIND + ' in ', tokenLink(), '. It is not a shared secret. Then check again.']
+      : r.why === 'token_rejected' ? ['GitHub refused the board’s token. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. A classic token is not accepted. Then check again.']
       : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
       : 'GitHub could not be reached just now. Check again in a minute.';
     var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
     again_btn.addEventListener('click', again);
-    body = [h('p', {'class': 'sub'}, typed + ' is not on this fleet’s Forgejo. ', why), h('p', null, again_btn), trust(typed, bare, choose)];
+    // no token: "is not on this fleet's Forgejo, and GitHub does not show it ..."; the others begin a sentence of their own
+    body = [h('p', {'class': 'sub'}, typed + ' is not on this fleet’s Forgejo' + (r.why === 'no_token' ? ', ' : '. '), why), h('p', null, again_btn), trust(typed, bare, choose)];
   } else {
     kind += ' caution'; title = 'Not found';
-    body = [h('p', {'class': 'sub'}, typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s GitHub token to be seen: ',
-      h('a', {href: '/configuration#github', text: 'add it on the Configuration page'}), ', in the “GitHub token” section, as a fine-grained token with read access to Metadata, Issues and Pull requests.'), trust(typed, bare, choose)];
+    body = [h('p', {'class': 'sub'}, typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. If it is a private GitHub repository, the board’s token must include it. A human replaces the token with '
+      + TOKEN_KIND + ' that includes this repository, in ', tokenLink(), '.'), trust(typed, bare, choose)];
   }
   return h('div', {'class': kind, role: 'status'}, h('b', {'class': 't', text: title}), body);
 }
