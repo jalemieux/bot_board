@@ -1,11 +1,12 @@
-"""The GitHub client (#944): ask whether a repository exists. Nothing else yet (the poller is a later unit).
+"""The GitHub client (#944): read a repository and its events. The board only ever reads: one `GET` in this file, to the one host.
 
 It uses the board's one hardened request function (app/outbound.py): the only host is api.github.com, fixed here and never
 taken from an input; no redirect is followed with a token; a timeout and a size cap bound the call; `owner/name` is validated
-and quoted before it reaches a path. The token is the board's own, read from `token()`; it is never a fleet secret and never
-reaches a bot."""
+and quoted before it reaches a path. The token is `GH_TOKEN`, the fleet secret the bots write with (docs/github-token.md, #991):
+read here, through `fleet.github_token()`, and nowhere else; it is never logged, never in an answer or an error text."""
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 import urllib.parse
@@ -55,66 +56,59 @@ def _wait_until(got: dict) -> float:
     return min(max(until, now + 60), now + MAX_WAIT)
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS github_token (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    token TEXT NOT NULL,
-    set_by TEXT NOT NULL,
-    set_at TEXT NOT NULL
-);
-"""
-FINE_GRAINED = "github_pat_"
+OLD_TABLE = "github_token"      # the board's own token of before #991: read-only and board-only, so it could not become GH_TOKEN
+GONE = "github_token_gone"      # a registry_meta key: the old token was there and has been deleted; the bell says so until GH_TOKEN is set
+_seen = ""                      # a short hash of the token last used, in memory only: a different one means the person changed it
 
 
-def init() -> None:
+def retire_old_token() -> bool:
+    """At each start: if the old table is there, delete its token and drop it, once (#991). The value is never copied into GH_TOKEN:
+    it is read-only and GH_TOKEN goes to every bot, where a read-only value would shadow a bot's own login and fail at the first pull
+    request. When a token was saved, leave a marker, so the bell and one notice to the humans say it is gone. True when it was."""
+    c = db.conn()
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (OLD_TABLE,)).fetchone():
+        return False
+    had = c.execute(f"SELECT 1 FROM {OLD_TABLE}").fetchone() is not None
     with db._write_lock:
-        db.conn().executescript(SCHEMA)
+        c.execute(f"DROP TABLE {OLD_TABLE}")
+        if had:
+            c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES (?,?)", (GONE, db.now()))
+        c.commit()
+    return had
+
+
+def gone_notice() -> bool:
+    """Whether the bell should say the old token is gone: it was, and GH_TOKEN is not set yet."""
+    from . import fleet
+    if not db.conn().execute("SELECT 1 FROM registry_meta WHERE key=?", (GONE,)).fetchone():
+        return False
+    if fleet.github_token():
+        with db._write_lock:
+            db.conn().execute("DELETE FROM registry_meta WHERE key=?", (GONE,))      # said once: set, it is not said again if it is removed later
+            db.conn().commit()
+        return False
+    return True
+
+
+NOTICE = ("The board's separate GitHub token is gone. Set `GH_TOKEN` under Shared secrets on the Configuration page (a fine-grained token, "
+          "limited to the repositories to use). Until then GitHub repositories are not read.")
 
 
 def token() -> str:
-    """The board's read token for GitHub, or "" when none is set. It is the board's own, kept like the Forgejo hook secret: never
-    a fleet secret, never in an answer, never sent to a bot or a keeper (#944)."""
-    row = db.conn().execute("SELECT token FROM github_token WHERE id=1").fetchone()
-    return row["token"] if row else ""
-
-
-def status() -> dict:
-    """Whether a token is set, who set it, when, and its last four characters; never the token."""
-    row = db.conn().execute("SELECT * FROM github_token WHERE id=1").fetchone()
-    if row is None:
-        return {"configured": False}
-    return {"configured": True, "set_by": row["set_by"], "set_at": row["set_at"], "ends": row["token"][-4:]}
-
-
-def set_token(value: str, by: str) -> dict:
-    """Save the token after GitHub has said it works. A fine-grained token only: a classic one can also write, and no classic scope
-    reads private repositories read-only. GitHub refusing it is a ValueError; GitHub not answering saves it, `verified` false."""
-    value = (value or "").strip()
-    if not value.startswith(FINE_GRAINED) or not value.replace("_", "").isalnum() or len(value) > 300:
-        raise ValueError("Use a fine-grained token: it starts with github_pat_. The board does not take a classic token, which can also write.")
-    verified = True
-    try:
-        status_code, _, _ = _get("/rate_limit", value)
-        if status_code == 401:
-            raise ValueError("GitHub refused this token.")
-    except GitHubError:
-        verified = False
-    with db._write_lock:
-        c = db.conn()
-        c.execute("INSERT INTO github_token (id, token, set_by, set_at) VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,"
-                  " set_by=excluded.set_by, set_at=excluded.set_at", (value, by, db.now()))
-        c.commit()
-    forget_limit()
-    return {**status(), "verified": verified}
-
-
-def clear_token() -> dict:
-    with db._write_lock:
-        c = db.conn()
-        c.execute("DELETE FROM github_token WHERE id=1")
-        c.commit()
-    forget_limit()
-    return status()
+    """GH_TOKEN, or "" when it is not set. A change of its value is noticed here (#991): the board remembers a short hash, and when the
+    value differs it forgets the rate counters and the lookup cache, as the old route did when the token was saved."""
+    global _seen
+    from . import fleet
+    value = fleet.github_token()
+    mark = hashlib.sha256(value.encode()).hexdigest()[:12] if value else ""
+    if mark != _seen:
+        _seen = mark
+        try:
+            from . import repo_detect
+            repo_detect.clear_cache()       # forgets the rate counters too (forget_limit) and what was looked up with the old token
+        except Exception:       # a cache that cannot be cleared must not stop a read
+            forget_limit()
+    return value
 
 
 _remaining = _limit = _reset = None      # what GitHub said last: the calls left in the hour, the hour's allowance, when it renews
@@ -132,10 +126,10 @@ def renews_at() -> str:
     return _iso(_reset) if _reset else ""
 
 
-def _get(path: str, key: str = "", extra: dict | None = None, keep: tuple = ("x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"),
+def _get(path: str, extra: dict | None = None, keep: tuple = ("x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"),
          limit: int = MAX_BYTES):
-    """(status, data, headers) for one GET on api.github.com, with `key` (default: the board's token) when there is one."""
-    key = key or token()
+    """(status, data, headers) for one GET on api.github.com, with GH_TOKEN when there is one."""
+    key = token()
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "bot-board", **(extra or {})}
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -164,7 +158,7 @@ def get_repository(owner: str, name: str, timeout: float | None = None) -> dict 
     if status == 404:
         return None
     if status == 401:
-        raise GitHubError("GitHub refused the board's token", "token_rejected")
+        raise GitHubError("GitHub refused GH_TOKEN", "token_rejected")
     # a 403 is the rate limit only when GitHub says so; any other 403 must not stop every later call for an hour
     if status == 429 or (status == 403 and (got.get("x-ratelimit-remaining") == "0" or got.get("retry-after"))):
         with _limit_lock:
@@ -180,7 +174,7 @@ def _checked(status: int, got: dict, what: str) -> None:
     """The refusals every call shares: a rejected token, the rate limit (a 403 only when GitHub says so; a 429 always)."""
     global _blocked_until
     if status == 401:
-        raise GitHubError("GitHub refused the board's token", "token_rejected")
+        raise GitHubError("GitHub refused GH_TOKEN", "token_rejected")
     if status == 429 or (status == 403 and (got.get("x-ratelimit-remaining") == "0" or got.get("retry-after"))):
         with _limit_lock:
             _blocked_until = _wait_until(got)
