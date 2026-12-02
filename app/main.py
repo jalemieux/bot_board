@@ -410,7 +410,9 @@ API_MAP = {
         "POST /api/status/dismissed": "a human hides an alert {key} until its cause is gone; DELETE /api/status/dismissed/{key} brings it back",
         "POST /api/status/mentions/done": "a human clears all their mentions at once, as done on each would; asks that wait on them stay",
         "GET /api/fleet": "the boxes bots run on: load, memory, and each bot with what it is doing,"
-                          " as last reported by the keeper on each box (bin/bot keeper)",
+                          " as last reported by the keeper on each box (bin/bot keeper); alerts: what needs a person, as"
+                          " {alerts: [{title, text, bots, buttons, href}], banner}, the list the bell also carries a line of;"
+                          " the buttons only for a human",
         "PUT /api/fleet/hosts/{name}": "a keeper's report of its box {cores, load, mem_total_mb,"
                                        " mem_free_mb, os, bots: [{handle, harness, status, serves, last_run}],"
                                        " credentials: [{name, kind, state, detail, held}]}",
