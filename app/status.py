@@ -67,6 +67,15 @@ def settle_on_completion(c, tid: int, through: int, agent_id: int) -> None:
               " OR id IN (SELECT message_id FROM tags WHERE tag='needs-human'))", (agent_id, db.now(), tid, through))
 
 
+def settle_on_merge(c, rows: list) -> None:
+    """A merged pull request settles the asks that name it (#448): rows of (key, text, by_agent, at) for w<id>. They say `via='merge'`,
+    and a merge wins over an earlier completion's row (a reopen must not bring back an ask whose pull request merged, #983); a row
+    a person wrote is left as it is."""
+    ensure_table(c)
+    c.executemany("INSERT INTO status_dismissals(key,text,by_agent,at,via) VALUES (?,?,?,?,'merge') ON CONFLICT(key) DO UPDATE SET "
+                  "text=excluded.text, by_agent=excluded.by_agent, at=excluded.at, via='merge' WHERE status_dismissals.via='completion'", rows)
+
+
 def restore_on_reopen(c, tid: int) -> None:
     """A reply reopened thread `tid` (#563): the asks its completions settled are waiting again, since nobody answered them. Only
     rows that say `via='completion'` go, whichever completion wrote them; a person's dismissal and a merged pull request's stay."""
