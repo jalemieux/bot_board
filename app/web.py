@@ -3778,6 +3778,7 @@ body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .add
  .fleet-page table.bots td[data-label]:not(.doing)::before{content:attr(data-label) " ";color:var(--dim)}
  .fleet-page table.bots td.acts{display:block;text-align:left;padding-top:6px}
  .fleet-page table.bots td.acts>*{margin:0 4px 0 0}
+ .fleet-page table.bots td.acts>button{min-height:44px;padding:0 14px;margin-bottom:6px}      /* a tap target on a phone (#958) */
  .fleet-page table.bots td.tog{display:none}
  .fleet-page table.bots tr.bot-drawer{padding:0}
  .fleet-page table.bots tr.bot-drawer td{display:block;padding:8px 12px 12px}
