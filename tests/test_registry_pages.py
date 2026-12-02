@@ -119,6 +119,29 @@ class RegistryPages(unittest.TestCase):
         self.assertIn('id="profile-none"', page)
         self.assertIn('<a href="/a/wren">wren</a>', page)
 
+    def test_roles_are_grouped_core_first_and_a_clone_of_a_shipped_role_is_core(self):
+        """#953: Core roles (a shipped template, or made from one) first, the rest under Specialized and custom roles; each folds."""
+        for name, origin in (("developer-4", "developer"), ("mesh-designer", "")):
+            p = self.client.get("/api/profiles/developer").json()["profile"]
+            r = self.client.post("/api/profiles", headers=self.human, json={
+                "name": name, **{k: p[k] for k in ("role", "responsibilities", "focus", "avoid")}, "skills": [], "from": origin})
+            self.assertIn(r.status_code, (200, 201), r.text)
+        page = regpages.roles_html(self.client)
+        self.balanced(page)
+        core, custom = page.index('id="roles-core"'), page.index('id="roles-custom"')
+        self.assertLess(core, custom)
+        for name, where in (("developer", "core"), ("developer-4", "core"), ("artist", "core"), ("mesh-designer", "custom")):
+            at = page.index(f'id="profile-{name}"')
+            self.assertEqual(core < at < custom, where == "core", name)
+        self.assertIn("Core roles", page)
+        self.assertIn("Specialized and custom roles", page)
+        self.assertRegex(page, r'id="roles-core" open><summary><h2>Core roles</h2> <span class="dim">\d+ roles? · \d+ bots?</span>')
+        flat = regpages._run(registry_web.ROLES_JS, "(() => { const D = composeRoles(JSON.parse(require('fs').readFileSync(0, 'utf8'))); return rolesHtml(D.profiles, D.orphans, null); })()",
+                             [self.client.get("/api/profiles").json(), self.client.get("/api/fleet").json(), None])
+        self.assertNotIn("role-group", flat, "templates that could not be read: one list, as before")
+        self.assertIn('id="profile-developer"', flat)
+        self.assertGreater(page.index('id="profile-none"'), custom, "bots with no role go in the last group")
+
     def test_skill_page_edits_previews_and_lists_history_and_users(self):
         shell = self.client.get("/fleet/skills/release-notes")
         self.assertEqual(shell.status_code, 200)
@@ -287,7 +310,7 @@ class RegistryPages(unittest.TestCase):
         page = regpages.smoke(registry_web.PROFILE_PAGE_JS, "/fleet/profiles/developer", "", regpages.routes_for(c, [
             prof, prof + "/history", "/api/skills", "/api/fleet", "/api/profiles", "/api/profiles/templates"]))
         self.assertIn("<h1>developer</h1>", page)
-        page = regpages.smoke(registry_web.ROLES_JS, "/roles", "", regpages.routes_for(c, ["/api/profiles", "/api/fleet"]), root="roles-root")
+        page = regpages.smoke(registry_web.ROLES_JS, "/roles", "", regpages.routes_for(c, ["/api/profiles", "/api/fleet", "/api/profiles/templates"]), root="roles-root")
         self.assertIn("Roles · ", page)
         page = regpages.smoke(registry_web.NEW_PROFILE_JS, "/fleet/profiles/new", "?from=artist", regpages.routes_for(c, [
             "/api/profiles/templates", "/api/profiles", "/api/skills"]))

@@ -72,7 +72,7 @@ SMOKE = """
 const any = new Proxy(function () {}, {get: (t, k) => (k === Symbol.toPrimitive ? () => '' : any), apply: () => any, set: () => true});
 const routes = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 let html = null, failed = null;
-const reg = {set innerHTML(v) { html = v; }, get innerHTML() { return html; }};
+const reg = {set innerHTML(v) { html = v; }, get innerHTML() { return html; }, querySelectorAll: () => []};
 const ROOT_ID = %s;
 global.localStorage = {getItem: () => JSON.stringify({handle: 'jac', token: 't'})};
 global.document = {body: {classList: {add() {}}}, getElementById: (id) => (id === ROOT_ID ? reg : any), querySelectorAll: () => [], querySelector: () => any, addEventListener() {}, title: ''};
@@ -103,5 +103,6 @@ def routes_for(client, urls, headers=None):
 def roles_html(client, headers=None):
     """The Roles table as the page's script draws it from /api/profiles and /api/fleet (#873)."""
     from app import registry_web
-    parts = [_get(client, "/api/profiles", headers).json(), _get(client, "/api/fleet", headers).json()]
-    return _run(registry_web.ROLES_JS, "(() => { const D = composeRoles(JSON.parse(require('fs').readFileSync(0, 'utf8'))); return rolesHtml(D.profiles, D.orphans); })()", parts)
+    parts = [_get(client, "/api/profiles", headers).json(), _get(client, "/api/fleet", headers).json(),
+             _get(client, "/api/profiles/templates", headers).json()]
+    return _run(registry_web.ROLES_JS, "(() => { const D = composeRoles(JSON.parse(require('fs').readFileSync(0, 'utf8'))); return rolesHtml(D.profiles, D.orphans, D.shipped); })()", parts)

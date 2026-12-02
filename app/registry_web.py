@@ -143,6 +143,7 @@ REG_SECTION_JS = r"""
 REG_CSS = """
 .fleet-page .reg .sec-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .fleet-page .reg .sec-head h2{margin-top:6px}
+.fleet-page .role-group>summary{display:flex;align-items:baseline;gap:10px;min-height:44px;align-items:center;flex-wrap:wrap}
 .fleet-page .reg .desc{color:var(--dim);font-family:var(--sans);white-space:normal;max-width:46em}
 .fleet-page .reg td.who{white-space:normal}
 .fleet-page .reg .chip{text-decoration:none;color:var(--ink)}
@@ -662,44 +663,80 @@ ROLES_JS = REG_COMMON_JS + r"""
 function skillChip(s) {
   return '<a class="chip" href="/fleet/skills/' + esc(s.name) + '">' + esc(s.name) + (s.mandatory ? ' <span class="star" title="mandatory">★</span>' : '') + '</a>';
 }
-// profiles: GET /api/profiles; orphans: the handles of bots with no profile (from /api/fleet)
-function rolesHtml(profiles, orphans) {
-  var rows = profiles.map(function (p) {
-    var page = '/fleet/profiles/' + esc(p.name), bots = p.bots || [], all = p.skills || [];
-    // the mandatory skills and one more name it; the page lists them all
-    var shown = all.filter(function (s) { return s.mandatory; }); if (!shown.length) shown = all.slice(0, 1);
-    shown = shown.concat(all.filter(function (s) { return shown.indexOf(s) < 0; }).slice(0, 1));
-    var left = all.length - shown.length;
-    var chips = shown.map(skillChip).join(' ') || '<span class="dim">none</span>';
-    if (left > 0) chips += ' <a class="dim" href="' + page + '">+ ' + left + ' more</a>';
-    var who = bots.length ? bots.length + ' · ' + bots.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') : '0 · no bot yet';
-    var origin = p.from && p.from.toLowerCase() !== p.name.toLowerCase() ? '<div class="by">cloned from <a href="/fleet/profiles/' + esc(p.from) + '">' + esc(p.from) + '</a></div>' : '';
-    var acts = '<a class="act" href="' + page + '">view</a><a class="act" href="/fleet/profiles/new?from=' + esc(p.name) + '">clone</a>'
-      + (bots.length ? '' : '<button type="button" class="act del-profile" data-name="' + esc(p.name) + '">delete</button>');
-    var spec = p.takes_new_work === false ? ' <span class="chip" title="a new bot of it works only when a thread mentions it">when mentioned</span>' : '';
-    return '<tr id="profile-' + esc(p.name) + '"><td class="who"><a href="' + page + '">' + esc(p.name) + '</a>' + spec + '<div class="by desc">' + esc(p.role) + '</div>' + origin + '</td>'
-      + '<td data-label="skills"><div class="chips">' + chips + '</div></td><td data-label="bots">' + who + '</td><td class="acts">' + acts + '</td></tr>';
-  });
-  if (orphans.length) rows.push('<tr id="profile-none"><td class="who"><span class="dim">no role</span><div class="by desc">Bots added before roles. To give one a role, retire it and add a new bot.</div></td>'
-    + '<td data-label="skills"><span class="dim">—</span></td><td data-label="bots">' + orphans.length + ' · ' + orphans.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') + '</td><td class="acts"></td></tr>');
-  var table = rows.length ? '<table class="bots profiles"><thead><tr><th>Role</th><th>Skills</th><th>Bots</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' + rows.join('') + '</tbody></table>'
-    : '<div class="empty">No profile yet.</div>';
-  return '<section class="fleet-section reg" id="fleet-profiles"><div class="sec-head"><h2>Roles · ' + profiles.length + '</h2><a class="addbot-btn needs-me" href="/fleet/profiles/new">+ Create a role</a></div>'
-    + '<p class="sub">A role is a profile: what a bot is for, and the skills that go with it. A bot is given one when you add it and keeps it. A role is edited on its page; its bots follow at their next prompt. Clone makes a variant.</p>'
-    + table + '</section>';
+// One row of the table. p: a profile of GET /api/profiles
+function roleRow(p) {
+  var page = '/fleet/profiles/' + esc(p.name), bots = p.bots || [], all = p.skills || [];
+  // the mandatory skills and one more name it; the page lists them all
+  var shown = all.filter(function (s) { return s.mandatory; }); if (!shown.length) shown = all.slice(0, 1);
+  shown = shown.concat(all.filter(function (s) { return shown.indexOf(s) < 0; }).slice(0, 1));
+  var left = all.length - shown.length;
+  var chips = shown.map(skillChip).join(' ') || '<span class="dim">none</span>';
+  if (left > 0) chips += ' <a class="dim" href="' + page + '">+ ' + left + ' more</a>';
+  var who = bots.length ? bots.length + ' · ' + bots.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') : '0 · no bot yet';
+  var origin = p.from && p.from.toLowerCase() !== p.name.toLowerCase() ? '<div class="by">cloned from <a href="/fleet/profiles/' + esc(p.from) + '">' + esc(p.from) + '</a></div>' : '';
+  var acts = '<a class="act" href="' + page + '">view</a><a class="act" href="/fleet/profiles/new?from=' + esc(p.name) + '">clone</a>'
+    + (bots.length ? '' : '<button type="button" class="act del-profile" data-name="' + esc(p.name) + '">delete</button>');
+  var spec = p.takes_new_work === false ? ' <span class="chip" title="a new bot of it works only when a thread mentions it">when mentioned</span>' : '';
+  return '<tr id="profile-' + esc(p.name) + '"><td class="who"><a href="' + page + '">' + esc(p.name) + '</a>' + spec + '<div class="by desc">' + esc(p.role) + '</div>' + origin + '</td>'
+    + '<td data-label="skills"><div class="chips">' + chips + '</div></td><td data-label="bots">' + who + '</td><td class="acts">' + acts + '</td></tr>';
 }
-// r: [GET /api/profiles, GET /api/fleet]; the bots with no profile are gathered on the last row so they are not forgotten
+function rolesTable(rows) {
+  return '<table class="bots profiles"><thead><tr><th>Role</th><th>Skills</th><th>Bots</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+}
+// A role is core when it is a shipped template or was made from one (developer-4, a clone of developer, is core); the rest is specialized or custom (#953).
+// shipped: the names of GET /api/profiles/templates, or null when they could not be read: then there is one table and no groups.
+function isCoreRole(p, shipped) {
+  var has = function (n) { return !!n && shipped.indexOf(String(n).toLowerCase()) >= 0; };
+  return has(p.name) || has(p.from);
+}
+function roleGroup(id, title, blurb, profiles, extraRows) {
+  var n = 0; profiles.forEach(function (p) { n += (p.bots || []).length; });
+  var rows = profiles.map(roleRow).concat(extraRows || []);
+  return '<details class="fleet-section reg role-group" id="' + id + '" open><summary><h2>' + title + '</h2> <span class="dim">' + profiles.length + (profiles.length === 1 ? ' role' : ' roles') + ' · ' + n + (n === 1 ? ' bot' : ' bots') + '</span></summary>'
+    + '<p class="sub">' + blurb + '</p>' + (rows.length ? rolesTable(rows) : '<div class="empty">None yet.</div>') + '</details>';
+}
+// profiles: GET /api/profiles; orphans: the handles of bots with no profile (from /api/fleet); shipped: lower-cased template names or null
+function rolesHtml(profiles, orphans, shipped) {
+  var orphanRows = [];
+  if (orphans.length) orphanRows.push('<tr id="profile-none"><td class="who"><span class="dim">no role</span><div class="by desc">Bots added before roles. To give one a role, retire it and add a new bot.</div></td>'
+    + '<td data-label="skills"><span class="dim">—</span></td><td data-label="bots">' + orphans.length + ' · ' + orphans.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') + '</td><td class="acts"></td></tr>');
+  var head = '<section class="fleet-section reg" id="fleet-profiles"><div class="sec-head"><h2>Roles · ' + profiles.length + '</h2><a class="addbot-btn needs-me" href="/fleet/profiles/new">+ Create a role</a></div>'
+    + '<p class="sub">A role is a profile: what a bot is for, and the skills that go with it. A bot is given one when you add it and keeps it. A role is edited on its page; its bots follow at their next prompt. Clone makes a variant.</p>';
+  if (!shipped) {
+    var rows = profiles.map(roleRow).concat(orphanRows);
+    return head + (rows.length ? rolesTable(rows) : '<div class="empty">No profile yet.</div>') + '</section>';
+  }
+  var core = profiles.filter(function (p) { return isCoreRole(p, shipped); }), rest = profiles.filter(function (p) { return !isCoreRole(p, shipped); });
+  return head + roleGroup('roles-core', 'Core roles', 'Ship with bot_board.', core, rest.length ? [] : orphanRows)
+    + roleGroup('roles-custom', 'Specialized and custom roles', 'Made on this board, or cloned from a role that was.', rest, rest.length ? orphanRows : []) + '</section>';
+}
+// r: [GET /api/profiles, GET /api/fleet, GET /api/profiles/templates (or null)]; the bots with no profile are gathered on the last row so they are not forgotten
 function composeRoles(r) {
   var seen = {}, orphans = [];
   r[1].hosts.forEach(function (h) { h.bots.forEach(function (b) { if (!b.profile && !b.retired && !seen[b.handle]) { seen[b.handle] = true; orphans.push(b.handle); } }); });
   orphans.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0; });
-  return {profiles: r[0].profiles, orphans: orphans};
+  var shipped = r[2] && r[2].templates ? r[2].templates.map(function (t) { return String(t.name).toLowerCase(); }) : null;
+  return {profiles: r[0].profiles, orphans: orphans, shipped: shipped};
+}
+// each group folds from its heading and stays folded in this browser (the same habit as the Machines sections)
+function wireRoleGroups(root) {
+  var folded = {}; try { folded = JSON.parse(localStorage.getItem('bb.rolesFolded')) || {}; } catch (err) {}
+  root.querySelectorAll('details.role-group').forEach(function (d) {
+    if (folded[d.id]) d.open = false;
+    d.addEventListener('toggle', function () {
+      var f = {}; try { f = JSON.parse(localStorage.getItem('bb.rolesFolded')) || {}; } catch (err) {}
+      if (d.open) delete f[d.id]; else f[d.id] = true;
+      try { localStorage.setItem('bb.rolesFolded', JSON.stringify(f)); } catch (err) {}
+    });
+  });
 }
 function loadRoles() {
   var root = document.getElementById('roles-root');
-  Promise.all([call('GET', '/api/profiles'), call('GET', '/api/fleet')]).then(function (r) {
+  // the templates say which roles ship with bot_board; without them the table is one list
+  Promise.all([call('GET', '/api/profiles'), call('GET', '/api/fleet'), call('GET', '/api/profiles/templates').catch(function () { return null; })]).then(function (r) {
     var D = composeRoles(r);
-    root.innerHTML = rolesHtml(D.profiles, D.orphans);
+    root.innerHTML = rolesHtml(D.profiles, D.orphans, D.shipped);
+    wireRoleGroups(root);
     var count = document.querySelector('.fleet-count'); if (count) count.textContent = D.profiles.length + ' roles';
   }, function (e) { root.innerHTML = '<p class="sub">' + esc(e.message || 'could not load the roles') + '</p>'; });
 }
