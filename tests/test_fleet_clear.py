@@ -93,10 +93,13 @@ class ClearAlerts(unittest.TestCase):
     def test_clear_controls_are_present_for_individual_and_group_alerts(self):
         fleet.want('worker', 'box', False, 'codex', 'operator')
         fleet.wanted('box', {'worker':'old failure'})
-        # the page's script draws the button (tests/test_fleet_alerts.py) from the bot's clear_key
-        page = self.client.get('/machines').text
-        self.assertIn("'Dismiss'", page)
-        self.assertIn('/api/fleet/clear', page)
+        # the board builds the button (app/fleet_alerts.py, #918) from the bot's clear_key, for a human; the page's script draws it
+        alerts = self.client.get('/api/fleet', headers=self.human).json()['alerts']['alerts']
+        dismiss = [b for a in alerts for b in a['buttons'] if b['label'] == 'Dismiss']
+        self.assertEqual([[i['handle'] for i in b['items']] for b in dismiss], [['worker']])
+        self.assertTrue(dismiss[0]['items'][0]['key'])
+        self.assertEqual([a['buttons'] for a in self.client.get('/api/fleet').json()['alerts']['alerts']], [[]], 'nothing to press for a reader who is not a human')
+        self.assertIn('/api/fleet/clear', self.client.get('/machines').text)
         self.assertIn('clear_key', self.client.get('/api/fleet').json()['hosts'][0]['bots'][0])
         self.report(status='running game')
         self.assertNotIn('clear_key', self.client.get('/api/fleet').json()['hosts'][0]['bots'][0])
