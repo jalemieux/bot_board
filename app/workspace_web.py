@@ -1251,7 +1251,7 @@ function inline(t) {
       var cut = urlEnd(url); return pre + '<a href="' + cut[0] + '" target="_blank" rel="noopener">' + cut[0] + '</a>' + cut[1];
     });
 }
-// A link ends before the punctuation a sentence puts after it (#977); the text is escaped, so a closing quote is an entity.
+// A link ends before the punctuation a sentence puts after it (#981); the text is escaped, so a closing quote is an entity.
 // The same rule as urlEnd in the board page's script (app/web.py), which cannot be shared: two pages, two scripts.
 function urlEnd(u) {
   var tail = '';

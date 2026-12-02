@@ -1,4 +1,4 @@
-"""#977: a link in a message ends before the punctuation a sentence puts after it. Both scripts that turn a bare address into a link
+"""#981: a link in a message ends before the punctuation a sentence puts after it. Both scripts that turn a bare address into a link
 (the board page's message body and the knowledge document view) are run under node. Skipped without node."""
 import json
 import re
@@ -40,7 +40,7 @@ class LinkEnd(unittest.TestCase):
         js = workspace_web.WS_JS
         code = func(js, "esc") + func(js, "inline") + func(js, "urlEnd")
         got = hrefs(code, "inline(x)")
-        # this view takes no ')' inside an address and links only after a space or '(': not what #977 is about
+        # this view takes no ')' inside an address and links only after a space or '(': not what #981 is about
         for i in (0, 1, 2, 5, 6):
             self.assertEqual(got[i][1], WANT[i], TEXTS[i])
 

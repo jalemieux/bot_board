@@ -1120,7 +1120,7 @@ function inline(h){   // h is escaped text; code spans are left alone
     });
   }).join('');
 }
-// A link ends before the punctuation a sentence puts after it ("see https://x.y/z."): [the link, what follows it] (#977).
+// A link ends before the punctuation a sentence puts after it ("see https://x.y/z."): [the link, what follows it] (#981).
 // The text is already escaped, so a quote or a bracket that closes the sentence arrives as an entity; a ')' is part of the link only when it closes a '(' in it.
 function urlEnd(u){
   var tail = '';
