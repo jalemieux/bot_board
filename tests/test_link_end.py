@@ -10,9 +10,9 @@ from app import web, workspace_web
 
 TEXTS = ["see https://x.example/a/b.", "https://x.example/a, then https://y.example/b!", "(https://x.example/a)",
          "https://en.wikipedia.org/wiki/Foo_(bar) is long", '"https://x.example/a".', "a file.txt and https://x.example/path.html and more",
-         "https://x.example/a?q=1&b=2."]
+         "https://x.example/a?q=1&b=2.", "https://x.example/a?b=1&"]
 WANT = [["https://x.example/a/b"], ["https://x.example/a", "https://y.example/b"], ["https://x.example/a"],
-        ["https://en.wikipedia.org/wiki/Foo_(bar)"], ["https://x.example/a"], ["https://x.example/path.html"], ["https://x.example/a?q=1&amp;b=2"]]
+        ["https://en.wikipedia.org/wiki/Foo_(bar)"], ["https://x.example/a"], ["https://x.example/path.html"], ["https://x.example/a?q=1&amp;b=2"], ["https://x.example/a?b=1"]]
 
 
 def func(js, name):
@@ -41,7 +41,7 @@ class LinkEnd(unittest.TestCase):
         code = func(js, "esc") + func(js, "inline") + func(js, "urlEnd")
         got = hrefs(code, "inline(x)")
         # this view links only after a space or '(': a quote in front of an address stays plain, which #981 is not about
-        for i in (0, 1, 2, 3, 5, 6):
+        for i in (0, 1, 2, 3, 5, 6, 7):
             self.assertEqual(got[i][1], WANT[i], TEXTS[i])
 
 

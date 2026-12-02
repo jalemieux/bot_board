@@ -1003,7 +1003,7 @@ URL_END_JS = r"""
 function urlEnd(u){
   var tail = '';
   for (;;) {
-    var m = u.match(/(?:[.,;:!?]|&quot;|&#39;|&gt;)$/);
+    var m = u.match(/(?:[.,;:!?]|&quot;|&#39;|&gt;|&amp;)$/);
     if (m) { tail = m[0] + tail; u = u.slice(0, -m[0].length); continue; }
     if (/\)$/.test(u) && u.split(')').length > u.split('(').length) { tail = ')' + tail; u = u.slice(0, -1); continue; }
     return [u, tail];
