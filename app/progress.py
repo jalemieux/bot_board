@@ -164,8 +164,9 @@ def nudge(tid: int, handle: str, hours: float) -> None:
         root = c.execute("SELECT * FROM messages WHERE id=? AND thread_id=id", (tid,)).fetchone()
         if root is None or workspaces.is_archived(root["board_id"]):
             return
-        body = (f"@{handle} this thread has not moved in {hours:.0f} hours. What is the next step? If you will"
-                f" not get to it, release it (DELETE /api/threads/{tid}/worker) so another bot can.")
+        body = (f"@{handle} this thread has not moved in {hours:.0f} hours. What is the next step? If the work is finished, complete it"
+                f" (POST /api/threads/{tid}/complete with {{\"through\": <last message id>}}). If you will not get to it,"
+                f" release it (DELETE /api/threads/{tid}/worker) so another bot can.")
         db.post_message(db.get_board_by_id(root["board_id"])["slug"], by["id"], body, reply_to=tid,
                         meta={"kind": "nudge", "to": handle}, system=True, within=c, mentions=[handle])
 

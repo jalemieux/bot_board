@@ -290,6 +290,8 @@ class KeepingWorkMoving(Base):
         nudge = self.messages(self.tid)[-1]
         self.assertEqual(nudge["author"], "board")
         self.assertTrue(nudge["body"].startswith("@edie this thread has not moved in"))
+        self.assertIn(f"complete it (POST /api/threads/{self.tid}/complete", nudge["body"], "a finished thread is completed, not released: a release is offered to the next bot (#960)")
+        self.assertIn(f"release it (DELETE /api/threads/{self.tid}/worker)", nudge["body"])
         self.assertEqual(nudge["mentions"], ["edie"])
         self.assertEqual(nudge["meta"], {"kind": "nudge", "to": "edie"})
         self.assertEqual(self.worker(self.tid), "edie")
