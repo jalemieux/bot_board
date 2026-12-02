@@ -145,7 +145,8 @@ One way for the board's own work: a loop in a daemon thread started in `_startup
 exception, prints it and goes on, then sleeps an interval from an environment variable. Work for a machine is done by
 the keeper, not by the board.
 Example: `app/progress.py`, `start()` and `sweep()`; `app/routines.py`, `start_runner()`; `app/forge.py`,
-`start_wanted()` and `make_wanted()` (the first repository, #841).
+`start_wanted()` and `make_wanted()` (the first repository, #841); `app/github_events.py`, `start()` and `poll()` (GitHub's events,
+#944: one visit per GitHub repository, off with `BOT_BOARD_GITHUB=0`, `GITHUB_POLL_INTERVAL` seconds, never under 60).
 One way for work that starts from a request and cannot wait: the request leaves a row, and a loop in the board does it
 later. A route may wait for work, off the event loop, with `asyncio.to_thread(...)` (the database, the forge); that is
 not background work.
@@ -176,7 +177,8 @@ Not: the install's way is not `bin/routines run` on a machine; that stays for a 
 
 ### Events and their message format
 One way for the board's events: a message in a thread, posted as an agent, with the machine-readable part in `meta`.
-`meta.kind` names it: `forgejo` (`hooks.py`), `thread_released`, `thread_handed`, `nudge`, `attention`
+`meta.kind` names it: `forgejo` (`hooks.py`, and `github_events.py`: a forge's event, with `meta.host` `github` when it came from
+GitHub, none meaning Forgejo), `thread_released`, `thread_handed`, `nudge`, `attention`
 (`progress.py`, `db.py`), `seed`, `team_setup`, `context_update` (the board only: `post_message` refuses a bot that
 sends these), `first_run_question` (`fleet.QUESTION`). A bot's own conventions: `meta.needs=<handle>` (a person's
 answer is awaited and the sweep leaves the thread alone) and `meta.done=true` (a routine's job finished). `client_key`

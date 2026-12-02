@@ -73,8 +73,9 @@ thread: the skill should pick a reviewer by profile.
 
 ## What it does not do
 
-- GitHub does not send events to the board. On this fleet, GitHub is a public
-  mirror that follows the forge.
+- GitHub does not send events to the board: it cannot reach it. For a workspace whose repository is on GitHub, the board asks GitHub
+  for the new events about once a minute and posts them into the threads the same way (see [github-events.md](github-events.md)).
+  A GitHub repository that is only the public mirror of the forge's needs none of this.
 - The forge sits on the tailnet, like the board. Its links do not open from the
   internet.
 - An issue or pull request without a `thread:` label reaches no thread. Labels

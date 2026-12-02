@@ -351,6 +351,9 @@ def describe(ws, agent=None, full=True) -> dict:
     out = {k: ws[k] for k in ('id', 'slug', 'name', 'purpose', 'created_at', 'updated_at', 'seed_thread_id')}
     out.update(channel=home_slug(ws), archived=bool(ws['archived']), can_manage=can_manage(ws, agent),
                bots=bots_of(ws), repository=repository(ws), repository_host=repository_host(ws), repository_url=repository_url(ws))
+    if full and out['repository'] and out['repository_host'] == 'github':
+        from . import github_events      # not at the top: it imports this module
+        out['repository_events'] = github_events.status(out['repository'])
     if full and out['repository'] and out['repository_host'] == 'forgejo':
         from . import routines       # not at the top: routines imports this module
         out['issue_routine'] = routines.issue_routine_of(out['repository'])

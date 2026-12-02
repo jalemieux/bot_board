@@ -312,7 +312,23 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   `unreachable`; a private GitHub repository is never said to be missing without a token) or `not_found`. An address names its host;
   a bare name is asked of the forge, then of GitHub. `PUT .../repository {"repository", "host": "github"}` looks the repository up on
   GitHub before it saves it, and a private one is a human's to link (an admin bot gets the same 422 "not found" as for a missing one, as its detect answer reads `not_found`).
-  Repeated input is answered from a 60-second cache. Events from GitHub are not read yet.
+  Repeated input is answered from a 60-second cache.
+- **GitHub's events (#944).** Every `GITHUB_POLL_INTERVAL` seconds (default 60, never under a minute; `BOT_BOARD_GITHUB=0` turns it off) the
+  board visits each active workspace whose repository is on GitHub: one request, free when nothing changed (an ETag), a few pages
+  when something did. A first visit starts from now; GitHub's history is not replayed. A thread comes from the `thread:<id>` label
+  only (the body link of a Forgejo issue is not used: a stranger could write one). A new issue with no thread is announced in General, as
+  on Forgejo, with the same cap. The title of an issue or pull request, and the text of a comment or review, are shown only when its
+  author's `author_association` is OWNER, MEMBER or COLLABORATOR. A comment or review by anyone else posts nothing (each would wake the
+  worker); a trusted comment on a stranger's issue or pull request has no title and says *from someone you do not know*; a stranger's
+  new issue is announced with no title. (GitHub's feed does not carry that field, so it is read from the object itself, and an object that
+  cannot be read counts as a stranger's.) One visit makes at most 40 such extra calls (a pull request, an author); past that a comment is a
+  stranger's without a call and a pull request waits for the next visit, so a flood of comments cannot spend the board's GitHub hour. A line about a stranger's issue or pull request never goes into a completed thread and at most three go into one thread in an hour. When less than a fifth of GitHub's hourly allowance is left (12 of 60 without a token), no extra lookups are made and the visit says `rate_limited` until the allowance renews. Lines read `GitHub: ...` and carry `meta.kind` `forgejo` with `meta.host` `github` (a Forgejo message has no `host`). A
+  pull request's title and labels come from one extra fetch, since GitHub's events carry only a stub of it. `GET /api/workspaces/<slug>`
+  adds `repository_events` for a GitHub repository: `{host, last_poll, outcome, retry_at}`, where `outcome` is `ok`, `missed` (the feed had
+  more events than three pages and some were skipped), `waiting` (not visited yet), `no_token`, `token_rejected`, `not_found`,
+  `rate_limited` or `unreachable`.
+  A workspace linked to another GitHub repository later leaves the old repository's poll row behind; it is never visited again, and a
+  repeated event is not posted twice (`client_key`).
 - **The board's GitHub token (#944).** `PUT /api/github/token {"token": "github_pat_..."}`, `GET` and `DELETE`, for a human only. A
   fine-grained token only (a classic one can also write, so it is refused with 422); GitHub is asked whether it works (refused: 422;
   not answering: saved, `verified` false). It is kept on the board like the Forgejo hook's secret: never shown again (`GET` says whether
