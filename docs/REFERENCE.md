@@ -329,12 +329,13 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   `rate_limited` or `unreachable`.
   A workspace linked to another GitHub repository later leaves the old repository's poll row behind; it is never visited again, and a
   repeated event is not posted twice (`client_key`).
-- **The board's GitHub token (#944).** `PUT /api/github/token {"token": "github_pat_..."}`, `GET` and `DELETE`, for a human only. A
-  fine-grained token only (a classic one can also write, so it is refused with 422); GitHub is asked whether it works (refused: 422;
-  not answering: saved, `verified` false). It is kept on the board like the Forgejo hook's secret: never shown again (`GET` says whether
-  it is set, by whom, when, and its last four characters), never a fleet secret, never sent to a bot or a keeper. Setting or removing
-  it clears the detect cache and any wait GitHub imposed. The Configuration page has a card for it. Without a token a public
-  repository still works at GitHub's 60 requests an hour; a private one is `not_checked`.
+- **The board's GitHub token (#944, #991).** There is one GitHub token, the fleet secret `GH_TOKEN` (Shared secrets on the Configuration page, or
+  `PUT /api/fleet/secrets/GH_TOKEN`). The bots write with it and the board reads with it: the board makes only `GET` calls to `api.github.com`,
+  never logs the token and never returns it. A change of its value is noticed where it is read: the hour's counters, a wait and the lookup
+  cache are forgotten. Without it a public repository still works at GitHub's 60 requests an hour; a private one is `not_checked`. The
+  board's earlier separate token (`/api/github/token`, the Configuration page's "GitHub token" card, the table `github_token`) is gone. A
+  board that had one loses it once at its first start, its value is not copied into `GH_TOKEN` (it was read-only, and `GH_TOKEN` goes to
+  every bot), and one notice in the admin workspace's General and one item on the bell say to set `GH_TOKEN` until it is set.
 - **Having the board create one.** `POST /api/workspaces/<slug>/repository`, for a human or an admin bot,
   creates a private, empty `fleet/<slug>`, or adopts one that exists, is empty and belongs to `fleet`. A repository with
   content or another owner is refused with the reason (409); nothing is overwritten. The board also tries it when a

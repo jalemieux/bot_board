@@ -1,17 +1,19 @@
-"""The GitHub client (#944): ask whether a repository exists. Nothing else yet (the poller is a later unit).
+"""The GitHub client (#944): look up a repository, read its events and the objects they name. The board only reads.
 
 It uses the board's one hardened request function (app/outbound.py): the only host is api.github.com, fixed here and never
 taken from an input; no redirect is followed with a token; a timeout and a size cap bound the call; `owner/name` is validated
-and quoted before it reaches a path. The token is the board's own, read from `token()`; it is never a fleet secret and never
-reaches a bot."""
+and quoted before it reaches a path; and the only method used is GET. The token is GH_TOKEN, the fleet's one GitHub secret, which the
+bots write with: it can write, so what keeps the board's use of it read-only is that this module makes GET calls and nothing else
+(#991, docs/github-token.md). The token is never logged, never in an answer and never in an error text."""
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 import urllib.parse
 from datetime import datetime, timezone
 
-from . import db, outbound
+from . import db, fleet, outbound
 
 BASE = "https://api.github.com"
 TIMEOUT = 5                 # seconds; the detect route waits for this, off the event loop
@@ -55,66 +57,48 @@ def _wait_until(got: dict) -> float:
     return min(max(until, now + 60), now + MAX_WAIT)
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS github_token (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    token TEXT NOT NULL,
-    set_by TEXT NOT NULL,
-    set_at TEXT NOT NULL
-);
-"""
-FINE_GRAINED = "github_pat_"
-
-
-def init() -> None:
-    with db._write_lock:
-        db.conn().executescript(SCHEMA)
+_seen = None            # a short hash of the token last used, in memory only: a change of it is noticed where the token is read
 
 
 def token() -> str:
-    """The board's read token for GitHub, or "" when none is set. It is the board's own, kept like the Forgejo hook secret: never
-    a fleet secret, never in an answer, never sent to a bot or a keeper (#944)."""
-    row = db.conn().execute("SELECT token FROM github_token WHERE id=1").fetchone()
-    return row["token"] if row else ""
+    """The value of GH_TOKEN, or "" (#991). The board reads GitHub with the token the bots write with, so it asks the fleet for it
+    (`fleet.github_token`, as app/forge.py does for FORGEJO_TOKEN) and keeps nothing of its own. When the value differs from the one
+    last used, what GitHub said of the old one (the hour's counters, a wait) is forgotten; the lookup cache is keyed on `token_id()`."""
+    global _seen
+    value = fleet.github_token()
+    now = hashlib.sha256(value.encode()).hexdigest()[:12] if value else ""
+    if now != _seen:
+        changed = _seen is not None
+        _seen = now
+        if changed:
+            forget_limit()
+    return value
 
 
-def status() -> dict:
-    """Whether a token is set, who set it, when, and its last four characters; never the token."""
-    row = db.conn().execute("SELECT * FROM github_token WHERE id=1").fetchone()
-    if row is None:
-        return {"configured": False}
-    return {"configured": True, "set_by": row["set_by"], "set_at": row["set_at"], "ends": row["token"][-4:]}
+def token_id() -> str:
+    """A short hash that tells one token from another, or "" with none: for a cache key, never the token."""
+    token()
+    return _seen or ""
 
 
-def set_token(value: str, by: str) -> dict:
-    """Save the token after GitHub has said it works. A fine-grained token only: a classic one can also write, and no classic scope
-    reads private repositories read-only. GitHub refusing it is a ValueError; GitHub not answering saves it, `verified` false."""
-    value = (value or "").strip()
-    if not value.startswith(FINE_GRAINED) or not value.replace("_", "").isalnum() or len(value) > 300:
-        raise ValueError("Use a fine-grained token: it starts with github_pat_. The board does not take a classic token, which can also write.")
-    verified = True
-    try:
-        status_code, _, _ = _get("/rate_limit", value)
-        if status_code == 401:
-            raise ValueError("GitHub refused this token.")
-    except GitHubError:
-        verified = False
+def migrate() -> bool:
+    """The board's separate GitHub token is gone (#991). A board that has one in the old table loses it here, once: the table is dropped, and
+    its value is not used as GH_TOKEN, since it was read-only and GH_TOKEN goes to every bot. True when a token was there (a notice follows)."""
+    c = db.conn()
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='github_token'").fetchone():
+        return False
     with db._write_lock:
-        c = db.conn()
-        c.execute("INSERT INTO github_token (id, token, set_by, set_at) VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,"
-                  " set_by=excluded.set_by, set_at=excluded.set_at", (value, by, db.now()))
+        had = c.execute("SELECT 1 FROM github_token").fetchone() is not None
+        c.execute("DROP TABLE github_token")
+        if had:
+            c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES ('github_token_moved', ?)", (db.now(),))
         c.commit()
-    forget_limit()
-    return {**status(), "verified": verified}
+    return had
 
 
-def clear_token() -> dict:
-    with db._write_lock:
-        c = db.conn()
-        c.execute("DELETE FROM github_token WHERE id=1")
-        c.commit()
-    forget_limit()
-    return status()
+def token_moved() -> bool:
+    """Whether this board had a token of its own that was dropped, and GH_TOKEN is not set yet: the bell says so."""
+    return bool(db.conn().execute("SELECT 1 FROM registry_meta WHERE key='github_token_moved'").fetchone()) and not fleet.github_token()
 
 
 _remaining = _limit = _reset = None      # what GitHub said last: the calls left in the hour, the hour's allowance, when it renews
@@ -132,10 +116,11 @@ def renews_at() -> str:
     return _iso(_reset) if _reset else ""
 
 
-def _get(path: str, key: str = "", extra: dict | None = None, keep: tuple = ("x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"),
+def _get(path: str, extra: dict | None = None, keep: tuple = ("x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"),
          limit: int = MAX_BYTES):
-    """(status, data, headers) for one GET on api.github.com, with `key` (default: the board's token) when there is one."""
-    key = key or token()
+    """(status, data, headers) for one GET on api.github.com, with GH_TOKEN when there is one. The board never writes to GitHub: this is the
+    only request the client makes, and its method is the literal GET (tests/test_repo_detect.py pins it)."""
+    key = token()
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "bot-board", **(extra or {})}
     if key:
         headers["Authorization"] = "Bearer " + key

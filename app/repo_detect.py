@@ -92,7 +92,7 @@ def detect(text: str, human: bool) -> dict:
     """The five-result answer for this input (see the module's note). `human` is whether the caller is a person: an admin bot
     is not shown a private repository."""
     hint, owner, name = parse(text)
-    key = (hint, owner.lower(), name.lower(), bool(human), bool(github.token()))
+    key = (hint, owner.lower(), name.lower(), bool(human), github.token_id())      # a changed token is another key: the cache drops with it (#991)
     now = time.monotonic()
     with _lock:
         hit = _cache.get(key)

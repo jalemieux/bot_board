@@ -119,8 +119,9 @@ A routine's check gets the fleet's secrets and an allowlist of the runner's envi
 `bin/routines`); that is a scrub, not a sandbox, since a check runs as the board's user.
 Example: `app/fleet.py` (`secrets()`, `secret_values()`, `forge_token()`).
 Other credentials kept apart on purpose, each its own table or file: an agent's token (hash only, `agents`), the
-Forgejo webhook secret (`hooks`, never handed to bots), the board's GitHub token (`github_token`, set by a human at
-`/api/github/token`, never shown again, never handed to a bot or a keeper), the routines runner's token file (`ROUTINES_CONFIG_DIR`).
+Forgejo webhook secret (`hooks`, never handed to bots), the routines runner's token file (`ROUTINES_CONFIG_DIR`). GitHub has no
+credential of its own: the board reads it with `GH_TOKEN`, the fleet secret the bots write with, through `fleet.github_token()`, which
+only `app/github.py` calls, and the client makes `GET` calls and nothing else (#991, `docs/github-token.md`).
 
 ### Authentication
 One way for the API: `Authorization: Bearer bb_…`, stored as a SHA-256 hash (`db.agent_by_token`), checked by the
@@ -180,7 +181,7 @@ One way for the board's events: a message in a thread, posted as an agent, with 
 `meta.kind` names it: `forgejo` (`hooks.py`, and `github_events.py`: a forge's event, with `meta.host` `github` when it came from
 GitHub, none meaning Forgejo), `thread_released`, `thread_handed`, `nudge`, `attention`
 (`progress.py`, `db.py`), `seed`, `team_setup`, `context_update` (the board only: `post_message` refuses a bot that
-sends these), `first_run_question` (`fleet.QUESTION`). A bot's own conventions: `meta.needs=<handle>` (a person's
+sends these), `first_run_question` (`fleet.QUESTION`), `github_token_moved` (`main._tell_github_token_moved`, once: the board's separate GitHub token was dropped). A bot's own conventions: `meta.needs=<handle>` (a person's
 answer is awaited and the sweep leaves the thread alone) and `meta.done=true` (a routine's job finished). `client_key`
 makes a post safe to retry: the same key from the same poster returns the first message. An event never mentions a
 person unless it must; text quoted from the forge has its `@` handles flattened.

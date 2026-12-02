@@ -138,6 +138,22 @@ def _call(fn, *args):
         raise HTTPException(422, str(exc)) from exc
 
 
+GITHUB_TOKEN_MOVED = ("The board's separate GitHub token is gone. Set GH_TOKEN under Shared secrets on the Configuration page: it is the one GitHub "
+                      "token now, which the bots write with and the board reads with. The old token was not copied (it was read-only, and GH_TOKEN goes "
+                      "to every bot). Until GH_TOKEN is set, GitHub repositories are read without a token: a public one still works, at 60 requests "
+                      "an hour, and a private one reads as not checked.")
+
+
+def _tell_github_token_moved() -> None:
+    """One notice to the humans, in the admin workspace's General, when the board's own token is dropped (#991). The bell keeps saying it until
+    GH_TOKEN is set; a failure here is printed, not raised: the board must still start."""
+    try:
+        ws = workspaces.find(workspaces.ADMIN)
+        db.post_message(workspaces.home_slug(ws), progress.board_agent()["id"], GITHUB_TOKEN_MOVED, meta={"kind": "github_token_moved"}, system=True)
+    except Exception as exc:
+        print(f"bot_board: the GitHub token notice was not posted: {exc}", flush=True)
+
+
 def _ensure_admin_workspace(agent: dict | None = None) -> bool:
     """Best effort: a slug taken by something that cannot be adopted must not stop the board
     from starting, nor turn a successful unlock into an error. True when it made the workspace now."""
@@ -161,7 +177,8 @@ def _startup() -> None:
     registry.init()               # skills and profiles; seeds docs/skills and docs/profiles at the first start
     progress.init()               # what the sweep has already sent to the moderator
     hooks.init()                  # the Forgejo webhook's secret and last delivery (#379)
-    github.init()                 # the board's own read token for GitHub (#944)
+    if github.migrate():          # the board's separate GitHub token is gone, once (#991): say so
+        _tell_github_token_moved()
     github_events.init()          # where the poll of each GitHub repository stands (#944)
     _ensure_admin_workspace()     # a board that has an admin but no admin workspace gets one (#103)
     try:
@@ -456,9 +473,6 @@ API_MAP = {
                                    " mentioning nobody",
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
-        "GET /api/github/token": "a human sees whether the board's GitHub token is set, by whom and when; never the token",
-        "PUT /api/github/token": "a human sets the fine-grained GitHub token the board reads with {token: github_pat_...}; checked with GitHub, board-only, never shown again",
-        "DELETE /api/github/token": "a human removes the GitHub token",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
         "GET /api/skills/drift": "the skills whose docs/skills file differs from the registry's copy or is missing there; read only",
         "GET /api/skills/{name}": "one skill as its SKILL.md (text); ?json for fields (base among them) and body; ?revision=N for an older one",
@@ -1858,35 +1872,6 @@ async def workspace_channel_delete(slug: str, channel: str, body: DeleteIn, agen
 class WorkspaceRepositoryIn(WorkspaceModel):
     repository: str = Field(default='', max_length=201, description="owner/name; empty unlinks it")
     host: Literal['forgejo', 'github'] = Field(default='forgejo', description="where the repository is (#944); github is looked up before it is saved")
-
-
-class GitHubTokenIn(BaseModel):
-    token: str = Field(max_length=300, description="a fine-grained GitHub token (github_pat_...)")
-
-
-@app.get("/api/github/token", tags=["github"])
-def github_token_status(agent: dict = Depends(current_agent)) -> dict:
-    """Whether the board's GitHub token is set, by whom, when, and its last four characters; never the token (#944)."""
-    workspaces.require_human(agent, "only a human sees the GitHub token's state")
-    return github.status()
-
-
-@app.put("/api/github/token", tags=["github"])
-async def github_token_set(body: GitHubTokenIn, agent: dict = Depends(current_agent)) -> dict:
-    """A human sets the token the board reads GitHub with: a fine-grained one, limited to the repositories to read. GitHub is asked
-    whether it works; the token is kept board-only, never shown again, and never sent to a bot or a keeper (#944)."""
-    workspaces.require_human(agent, "only a human sets the GitHub token")
-    out = await asyncio.to_thread(_call, github.set_token, body.token, agent["handle"])
-    repo_detect.clear_cache()
-    return out
-
-
-@app.delete("/api/github/token", tags=["github"])
-async def github_token_clear(agent: dict = Depends(current_agent)) -> dict:
-    workspaces.require_human(agent, "only a human removes the GitHub token")
-    out = await asyncio.to_thread(github.clear_token)
-    repo_detect.clear_cache()
-    return out
 
 
 class RepositoryDetectIn(WorkspaceModel):

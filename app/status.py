@@ -161,6 +161,10 @@ def _split(attention: list) -> tuple[list, list]:
 
 def _fleet(hosts: list, attention: list) -> list:
     out = []
+    from . import github
+    if github.token_moved():       # the board's own GitHub token was dropped (#991); until GH_TOKEN is set, GitHub is read without one
+        attention.append(_item("The board's separate GitHub token is gone: set GH_TOKEN under Shared secrets. Until then GitHub repositories are read "
+                               "without a token", "/configuration#secrets", "fleet"))
     due = fleet.claude_token_due()
     if due:
         attention.append(_item(f"The fleet's claude token {_token_when(due)}: replace {fleet.CLAUDE_TOKEN}"

@@ -1,7 +1,9 @@
 """Which host a workspace's repository is on (#944, docs/github-events.md): the five-result detect route, the host kept with the
 repository, and the one hardened client GitHub shares with the forge. GitHub and the forge are patched; nothing leaves the
 machine. Run with python -m unittest discover -s tests."""
+import contextlib
 import io
+import re
 import sqlite3
 import sys
 import time
@@ -253,59 +255,121 @@ class Client(unittest.TestCase):
 
 
 class Token(Base):
+    """One token, GH_TOKEN (#991, docs/github-token.md): the fleet's secret, which the bots write with and the board reads with."""
+
+    SECRET = "ghp_" + "Z9" * 18
+
     def setUp(self):
         super().setUp()
         repo_detect.clear_cache()
         self.human = self.register('jac', 'human')
-        self.call('POST', '/api/workspaces', {'slug': 'game', 'name': 'game', 'purpose': 'x'}, auth=self.human, expected=201)
-        self.ada = self.register('ada', 'claude-code', 'game')
-        self.root = self.register('root', 'claude-code', 'admin')
-        self.good = "github_pat_" + "A1" * 20
+        github._seen = None
 
-    def put(self, token, auth=None, expected=200, status=200):
-        def ok(req, timeout=None):
-            if status == 401:
-                raise urllib.error.HTTPError(req.full_url, 401, "bad", {}, io.BytesIO(b"{}"))
-            return Client().reply(status, b"{}")
-        with mock.patch.object(outbound.OPENER, "open", ok):
-            return self.call('PUT', '/api/github/token', {'token': token}, auth=auth or self.human, expected=expected)
+    def set_secret(self, value=None):
+        self.call('PUT', '/api/fleet/secrets/GH_TOKEN', {'value': value or self.SECRET}, auth=self.human)
 
-    def test_a_human_sets_it_and_it_is_never_shown_again(self):
-        self.assertEqual(self.call('GET', '/api/github/token', auth=self.human), {"configured": False})
-        out = self.put(self.good)
-        self.assertEqual((out["configured"], out["set_by"], out["ends"], out["verified"]), (True, "jac", self.good[-4:], True))
-        got = self.call('GET', '/api/github/token', auth=self.human)
-        self.assertNotIn(self.good, str(got))
-        self.assertEqual(github.token(), self.good, "the board reads with it")
-        for path in ("/api/fleet/secrets", "/api/hooks/forgejo", "/api/workspaces/game", "/api/me"):
-            self.assertNotIn(self.good, self.client.get(path, headers=self.human).text, path)
-        self.call('DELETE', '/api/github/token', auth=self.human)
+    def test_the_board_reads_the_fleets_gh_token_and_nothing_else(self):
+        self.assertEqual(github.token(), "")
+        self.set_secret()
+        self.assertEqual(github.token(), self.SECRET)
+        self.call('DELETE', '/api/fleet/secrets/GH_TOKEN', auth=self.human)
         self.assertEqual(github.token(), "")
 
-    def test_only_a_human_and_only_a_fine_grained_token(self):
-        for who in (self.ada, self.root):
-            self.put(self.good, auth=who, expected=403)
-            self.call('GET', '/api/github/token', auth=who, expected=403)
-            self.call('DELETE', '/api/github/token', auth=who, expected=403)
-        for bad in ("ghp_" + "a" * 36, "", "github_pat_ with space", "github_pat_" + "a" * 400):
-            self.put(bad, expected=422)
-        self.assertEqual(github.token(), "")
+    def test_the_old_routes_and_the_old_table_are_gone(self):
+        for method in ('GET', 'PUT', 'DELETE'):
+            r = self.client.request(method, '/api/github/token', headers=self.human, json={'token': 'x'} if method == 'PUT' else None)
+            self.assertIn(r.status_code, (404, 405), method)
+        self.assertIsNone(db.conn().execute("SELECT 1 FROM sqlite_master WHERE name='github_token'").fetchone())
+        for name in ("set_token", "clear_token", "status", "init"):
+            self.assertFalse(hasattr(github, name), name)
 
-    def test_github_refusing_it_saves_nothing_and_github_not_answering_saves_it_unverified(self):
-        self.put(self.good, status=401, expected=422)
-        self.assertEqual(github.token(), "")
-        def down(req, timeout=None):
-            raise urllib.error.URLError("no route")
-        with mock.patch.object(outbound.OPENER, "open", down):
-            out = self.call('PUT', '/api/github/token', {'token': self.good}, auth=self.human)
-        self.assertEqual((out["configured"], out["verified"]), (True, False))
-
-    def test_a_new_token_drops_the_cache_and_the_wait(self):
+    def test_a_change_of_token_is_noticed_where_it_is_read_and_the_cache_follows(self):
+        self.set_secret()
+        first = github.token_id()
+        self.assertTrue(first and self.SECRET not in first)
         github._blocked_until = time.time() + 600
-        repo_detect._cache[("x",)] = (time.monotonic(), {})
-        self.put(self.good)
-        self.assertEqual(github._blocked_until, 0.0)
-        self.assertEqual(repo_detect._cache, {})
+        github._remaining, github._limit, github._reset = 3, 60, time.time() + 600
+        self.assertEqual(github.token(), self.SECRET)
+        self.assertGreater(github._blocked_until, time.time(), "the same token: nothing is forgotten")
+        self.set_secret("ghp_" + "Y8" * 18)
+        self.assertNotEqual(github.token_id(), first, "a lookup cached under the old token is another key now")
+        self.assertEqual((github._blocked_until, github._remaining, github._limit, github._reset), (0.0, None, None, None))
+
+    def test_the_hash_is_kept_in_memory_only(self):
+        self.set_secret()
+        before = [tuple(r) for r in db.conn().execute("SELECT key, value FROM registry_meta ORDER BY key")]
+        github.token_id()
+        self.assertEqual([tuple(r) for r in db.conn().execute("SELECT key, value FROM registry_meta ORDER BY key")], before)
+        tables = [r[0] for r in db.conn().execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        self.assertFalse([t for t in tables if "github" in t and t != "github_poll"], tables)
+
+    def test_the_old_token_is_dropped_once_not_copied_and_the_bell_says_so(self):
+        c = db.conn()
+        c.execute("CREATE TABLE github_token (id INTEGER PRIMARY KEY, token TEXT NOT NULL, set_by TEXT NOT NULL, set_at TEXT NOT NULL)")
+        c.execute("INSERT INTO github_token VALUES (1, ?, 'jac', '2026-12-01T00:00:00+00:00')", (self.SECRET,)); c.commit()
+        self.assertTrue(github.migrate())
+        self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE name='github_token'").fetchone(), "the table is dropped, the row with it")
+        self.assertEqual(github.token(), "", "the old value did not become GH_TOKEN: it was read-only, and GH_TOKEN goes to every bot")
+        self.assertFalse(github.migrate(), "once")
+        self.assertTrue(github.token_moved())
+        items = [i["text"] for i in self.client.get('/api/status').json()["attention"]]
+        self.assertTrue(any("separate GitHub token is gone" in t and "GH_TOKEN" in t for t in items), items)
+        self.set_secret()
+        items = [i["text"] for i in self.client.get('/api/status').json()["attention"]]
+        self.assertFalse(any("separate GitHub token is gone" in t for t in items), "it stops when GH_TOKEN is set")
+
+    def test_a_board_that_never_had_one_says_nothing(self):
+        self.assertFalse(github.migrate())
+        self.assertFalse(github.token_moved())
+
+    def test_the_client_makes_one_request_and_it_is_a_get(self):
+        src = (Path(__file__).resolve().parents[1] / "app" / "github.py").read_text()
+        calls = re.findall(r"outbound\.request\(", src)
+        self.assertEqual(len(calls), 1, "one place makes a request")
+        self.assertIn('outbound.request(BASE, "GET", path,', src, "with the literal GET")
+        self.assertIsNone(re.search(r'"(POST|PUT|PATCH|DELETE)"', src), "no write method is named in the client")
+        self.assertEqual(github.BASE, "https://api.github.com")
+
+    def test_gh_token_is_read_only_through_the_fleet_function_and_only_by_github_py(self):
+        app = Path(__file__).resolve().parents[1] / "app"
+        callers = sorted(p.name for p in app.glob("*.py") if "github_token(" in p.read_text() and p.name != "fleet.py")
+        self.assertEqual(callers, ["github.py"], "nobody else asks the fleet for GH_TOKEN")
+        readers = sorted(p.name for p in app.glob("*.py") if re.search(r"name\s*=\s*'GH_TOKEN'|\"GH_TOKEN\"\s*,\s*\)", p.read_text()))
+        self.assertEqual(readers, ["fleet.py"], "the secrets table is read for it in one place")
+
+    def test_the_token_is_in_no_answer_log_or_error(self):
+        self.set_secret()
+        seen = []
+        def answer(status, headers=None):
+            def opener(req, timeout=None):
+                seen.append(req.get_header("Authorization"))
+                if status >= 400:
+                    raise urllib.error.HTTPError(req.full_url, status, "x", headers or {}, io.BytesIO(b"{}"))
+                return Client().reply(status, b'{"full_name": "o/n", "private": false}')
+            return opener
+        out = io.StringIO()
+        results = []
+        with contextlib.redirect_stdout(out):
+            for status, hdr in ((200, None), (404, None), (401, None), (403, {"x-ratelimit-remaining": "0"}), (301, None), (500, None)):
+                github.forget_limit()
+                with mock.patch.object(outbound.OPENER, "open", answer(status, hdr)):
+                    try:
+                        results.append(repr(github.get_repository("o", "n")))
+                    except github.GitHubError as exc:
+                        results.append(f"{exc} {exc.why} {exc.retry_at}")
+            def down(req, timeout=None):
+                raise urllib.error.URLError("no route")
+            with mock.patch.object(outbound.OPENER, "open", down):
+                try:
+                    github.get_repository("o", "n")
+                except github.GitHubError as exc:
+                    results.append(str(exc))
+        self.assertIn("Bearer " + self.SECRET, seen, "the call carries the token, in its header")
+        blob = " ".join(results) + out.getvalue()
+        self.assertNotIn(self.SECRET, blob)
+        self.assertNotIn("Bearer", blob)
+        for path in ("/api/fleet/secrets", "/api/workspaces/x", "/api/me", "/api/status"):
+            self.assertNotIn(self.SECRET, self.client.get(path, headers=self.human).text, path)
 
 
 if __name__ == "__main__":

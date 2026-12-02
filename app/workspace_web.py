@@ -420,9 +420,10 @@ function activityView(w) {
 // exists. One field takes an address or owner/name; the board says what it found, and on which host, before anything is saved.
 var REPO_HOSTS = {forgejo: 'this fleet’s Forgejo', github: 'GitHub'};
 function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'github' ? 'gh' : 'fj'), text: host === 'github' ? 'GitHub' : 'Forgejo'}); }
-// Where the board's GitHub token goes and what kind: one phrase, one link, used by the Events line and the lookup box (#986).
-var TOKEN_KIND = 'a fine-grained token with read access (it starts with github_pat_)';
-function tokenLink() { return h('a', {href: '/configuration#github', text: 'the GitHub token section of the Configuration page'}); }
+// Where the board's GitHub token goes: one phrase, one link, used by the Events line and the lookup box (#986, #991). There is one token, the
+// secret GH_TOKEN, which the bots write with and the board reads with (docs/github-token.md); what it needs is said where the name is typed (a later unit).
+var TOKEN_KIND = 'a GitHub token as the secret GH_TOKEN';
+function tokenLink() { return h('a', {href: '/configuration#secrets', text: 'Shared secrets on the Configuration page'}); }
 // How events reach the board, one line (sage's mockup). A GitHub repository's line comes from the poll's own status (`repository_events`),
 // which says how the last visit went; it promises nothing about how late an event is. It returns a string, or a list of strings
 // and links (what h() takes as children) where the line points at the token's section.
@@ -433,7 +434,7 @@ function eventsLine(host, ev) {
   if (out === 'missed') return 'The board checks GitHub about once a minute. The last check found more events than it could read, so some were skipped.';
   if (out === 'rate_limited') return 'GitHub asked the board to wait. It checks again at ' + (clockOf(ev.retry_at) || 'a later time') + '.';
   if (out === 'no_token') return ['The board cannot see this repository: it may be private, or the name may be wrong. If it is private, a human adds ' + TOKEN_KIND + ' in ', tokenLink(), '.'];
-  if (out === 'token_rejected') return ['GitHub refused the board\u2019s token, so no events reach the board. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. A classic token is not accepted.'];
+  if (out === 'token_rejected') return ['GitHub refused the board\u2019s token, so no events reach the board. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '.'];
   if (out === 'not_found') return ['The board cannot find this repository on GitHub: the name may be wrong, or the token does not include it. Check the link. If the token does not include it, a human replaces it with '
     + TOKEN_KIND + ' that includes this repository, in ', tokenLink(), '.'];
   if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
@@ -485,7 +486,7 @@ function foundBox(r, typed, choose, again, bare) {
   } else if (r.result === 'not_checked') {
     kind += ' caution'; title = 'Not checked on GitHub';
     var why = r.why === 'no_token' ? ['and GitHub does not show it without a token. It may be private, or the name may be wrong. Check the spelling. If it is private, a human adds ' + TOKEN_KIND + ' in ', tokenLink(), '. It is not a shared secret. Then check again.']
-      : r.why === 'token_rejected' ? ['GitHub refused the board’s token. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. A classic token is not accepted. Then check again.']
+      : r.why === 'token_rejected' ? ['GitHub refused the board’s token. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. Then check again.']
       : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
       : 'GitHub could not be reached just now. Check again in a minute.';
     var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
