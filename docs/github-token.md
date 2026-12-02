@@ -63,6 +63,35 @@ read `not checked`, as today with no token. Nothing is lost that the person did 
 - **One hourly allowance for the board's reads and the bots' `gh`.** The board's relative reserve (`github.low()`) already leaves
   room; a busy fleet can slow the poll, and the poll can slow a bot's call. It is a cost, named here, not a bug.
 
+## What the board can and cannot see of a token
+
+The old section checked a token with GitHub when it was saved. A shared secret is stored without a check, so a wrong token would be
+accepted in silence. The board checks `GH_TOKEN` instead, on request, and this is what GitHub lets it see. **These points are from GitHub's
+documented behaviour and my reading of it; each is checked against a real token in unit 3 before the page says it.**
+
+- **Whether the token is valid.** A `GET` with it answers 401 when it is wrong, expired or revoked. Visible.
+- **Which repositories it reaches.** A fine-grained token lists the repositories it was limited to (`GET /user/repos`), and a
+  `GET /repos/<owner>/<name>` tells whether one is among them. Visible.
+- **Whether it can read each area the board needs: Metadata, Issues, Pull requests.** One `GET` per area on a repository (`issues?per_page=1`,
+  `pulls?per_page=1`) answers 200, or 403 with the permission the call needed. Visible, as a read probe.
+- **Whether it can write: not visible.** GitHub does not return a fine-grained token's permissions. The only way to know a write permission
+  is to use it, and the board makes no write call (a deliberate bad request to see whether GitHub answers 403 or 422 would be a write method
+  with a write token, and relies on GitHub's order of checks: not done). So a missing write permission shows only when a bot first writes.
+
+What the check tells the person, in words that match: "GH_TOKEN works. It reaches these repositories. It can read Metadata, Issues and
+Pull requests on them. Whether it can write cannot be checked; a missing write permission shows when a bot first pushes, opens or
+labels, and `gh` then says it is not accessible by the token." The hint under the name field says the same about writing.
+
+**Where it runs.** A human-only `GET /api/github/check` (the old route was `/api/github/token`, and does not come back): it uses
+`github.token()`, makes only `GET` calls, answers the four results above and never the token, with each linked GitHub repository as a row.
+The Shared secrets page calls it after saving `GH_TOKEN` and from a "Check" button on that row. The fleet's secret routes do not know about
+GitHub: the page does the second call, so no component reaches into another.
+
+**A bot that gets a refusal says so.** The `github-lifecycle` skill gains one sentence: if `gh` answers "Resource not accessible by personal
+access token", say in the thread which action failed and that `GH_TOKEN` lacks that permission, and ask a human. That is a key-file edit
+(`docs/skills/github-lifecycle/SKILL.md`), in unit 3, with the registry step the skill note names (or none, once the lookup of
+`docs/where-files-live.md` serves it).
+
 ## Rollout
 
 1. **The board reads `GH_TOKEN`; the old route, card and table go; the one-time notice.** Words say only where to put the token.
@@ -71,8 +100,7 @@ read `not checked`, as today with no token. Nothing is lost that the person did 
 2. **The texts.** The permissions listed once, where the name is typed, and what fails if one is missing; the Repository card and the
    Events line point at Shared secrets and one name; #988 goes. The list (Contents, Issues and Pull requests at read and write,
    Metadata read) is **untried against a real token**: a person creates one and runs a pull request end to end before the text is printed.
+3. **The check.** `GET /api/github/check` and its use on the Shared secrets row, as above, and the skill sentence. After unit 2, so the
+   words it shows are the ones already printed. Key file: `docs/skills/github-lifecycle/SKILL.md`. Reviews: both; the security engineer
+   looks at the route (human-only, read-only, the token never in an answer).
 
-## Open
-
-- A "does this token work" check on the secret's row (the old route verified a token before saving it) is not part of this note. Detection
-  and the poll say `token_rejected` when GitHub refuses it; a check at save time can be a later unit if it is wanted.
