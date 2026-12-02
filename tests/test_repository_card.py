@@ -174,7 +174,10 @@ await tick(20);
 detect['acme/private'] = {result: 'not_checked', why: 'no_token'};
 await enter(input, 'acme/private', true);
 assert.ok(sec.textContent.includes('Not checked on GitHub') && !sec.textContent.includes('Not found'));
-assert.ok(sec.textContent.includes('A human adds the token on the Configuration page'));
+const said2 = sec.textContent;
+assert.ok(said2.includes('A human adds the token in the “GitHub token” section of the Configuration page, not under Shared secrets: a fine-grained token (github_pat_…) with read access to Metadata, Issues and Pull requests. A classic token is refused.'));
+const tokenLink = sec.all('a').find(a => a.attrs.href === '/configuration#github');
+assert.ok(tokenLink && tokenLink.textContent === 'Configuration page', 'the page is a link to its section');
 assert.equal(link.disabled, true);
 const before = calls.length; button(sec, 'Check again').click(); await tick(20);
 assert.equal(calls.length, before + 1, 'Check again asks again');
@@ -184,6 +187,7 @@ assert.ok(sec.textContent.includes('GitHub asked the board to wait. It checks ag
 detect['acme/refused'] = {result: 'not_checked', why: 'token_rejected'};
 await enter(input, 'acme/refused', true);
 assert.ok(sec.textContent.includes('GitHub refused the board\u2019s token'));
+assert.ok(sec.textContent.includes('A human replaces it in the \u201cGitHub token\u201d section of the Configuration page') && sec.textContent.includes('A classic token is refused.'));
 detect['acme/down'] = {result: 'not_checked', why: 'unreachable'};
 await enter(input, 'acme/down', true);
 assert.ok(sec.textContent.includes('could not be reached'));
@@ -191,6 +195,8 @@ assert.ok(sec.textContent.includes('could not be reached'));
 detect['ghost/none'] = {result: 'not_found'};
 await enter(input, 'ghost/none', true);
 assert.ok(sec.textContent.includes('Not found') && sec.textContent.includes('on neither this fleet\\u2019s Forgejo nor GitHub'));
+assert.ok(sec.textContent.includes('github_pat_') === false && sec.textContent.includes('fine-grained token with read access to Metadata, Issues and Pull requests'));
+assert.ok(sec.all('a').some(a => a.attrs.href === '/configuration#github'), 'not found points at the token section too');
 assert.equal(link.disabled, true);
 // a manager who knows the name can still link it as a Forgejo repository, as a second, explicit step; never a GitHub one
 await enter(input, 'ghost/none', true);

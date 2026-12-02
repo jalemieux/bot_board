@@ -462,6 +462,11 @@ function trust(typed, bare, choose) {
   sure.addEventListener('click', function () { choose({repository: typed, host: 'forgejo'}); said.textContent = ' The board will take the name as given and will not look for it.'; });
   return h('p', null, sure, said);
 }
+// Where the board's GitHub token is added, and what kind: a link to its own section (not the Shared secrets table), a fine-grained token (#986)
+function tokenWhere(verb) {
+  return [verb + ' in the “GitHub token” section of the ', h('a', {href: '/configuration#github', text: 'Configuration page'}),
+    ', not under Shared secrets: a fine-grained token (github_pat_…) with read access to Metadata, Issues and Pull requests. A classic token is refused.'];
+}
 function foundBox(r, typed, choose, again, bare) {
   var kind = 'found', title = '', body = [];
   var one = function (c) { return h('p', {'class': 'sub'}, h('b', {'class': 'mono', text: c.repository}), ' ', hostBadge(c.host)); };
@@ -479,16 +484,17 @@ function foundBox(r, typed, choose, again, bare) {
     }));
   } else if (r.result === 'not_checked') {
     kind += ' caution'; title = 'Not checked on GitHub';
-    var why = r.why === 'no_token' ? 'The board has no GitHub token, so it did not look on GitHub, and a private repository would not show without one. A human adds the token on the Configuration page. Then check again.'
-      : r.why === 'token_rejected' ? 'GitHub refused the board’s token. A human replaces it on the Configuration page. Then check again.'
+    var why = r.why === 'no_token' ? ['The board has no GitHub token, so it did not look on GitHub, and a private repository would not show without one. '].concat(tokenWhere('A human adds the token'), [' Then check again.'])
+      : r.why === 'token_rejected' ? ['GitHub refused the board’s token. '].concat(tokenWhere('A human replaces it'), [' Then check again.'])
       : r.why === 'rate_limited' ? 'GitHub asked the board to wait. It checks again at ' + (clockOf(r.retry_at) || 'a later time') + '.'
       : 'GitHub could not be reached just now. Check again in a minute.';
     var again_btn = h('button', {type: 'button', 'class': 'quiet', text: 'Check again'});
     again_btn.addEventListener('click', again);
-    body = [h('p', {'class': 'sub', text: typed + ' is not on this fleet’s Forgejo. ' + why}), h('p', null, again_btn), trust(typed, bare, choose)];
+    body = [h('p', {'class': 'sub'}, typed + ' is not on this fleet’s Forgejo. ', why), h('p', null, again_btn), trust(typed, bare, choose)];
   } else {
     kind += ' caution'; title = 'Not found';
-    body = [h('p', {'class': 'sub', text: typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s token to be seen.'}), trust(typed, bare, choose)];
+    body = [h('p', {'class': 'sub'}, typed + ' is on neither this fleet’s Forgejo nor GitHub. Check the spelling. A private GitHub repository needs the board’s GitHub token to be seen: ',
+      h('a', {href: '/configuration#github', text: 'add it on the Configuration page'}), ', in the “GitHub token” section, as a fine-grained token with read access to Metadata, Issues and Pull requests.'), trust(typed, bare, choose)];
   }
   return h('div', {'class': kind, role: 'status'}, h('b', {'class': 't', text: title}), body);
 }
