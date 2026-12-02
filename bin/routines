@@ -647,7 +647,7 @@ class Runner:
     def fail(self, r, st, why):
         """Report it, which stops the routine until it is enabled again, and tell the humans once."""
         self.board.report(r, failed=why, version=r["version"])
-        text = (f"Routine `{r['name']}` stopped: {why} It stays paused until it is enabled again: {BOARD}{r.get('url') or '/workspaces/admin#routines'}")
+        text = (f"Routine `{r['name']}` stopped: {why} It stays paused until it is enabled again: {r.get('url') or '/workspaces/admin#routines'}")      # a path: the board's own address is not the reader's (#963)
         who = r.get("notify")
         meta = {"routine": r["id"]}
         if who:      # a person who can enable it, named, so no bot takes this notice as work (#820)
@@ -740,7 +740,7 @@ class Runner:
             st["watermark"] = out.get("watermark")
             return f"announced {len(items)} issue(s)"
         body = (f"{r['prompt'].strip()}\n\n**Found by the check:**\n{found_text(out.get('found'))}\n\n---\n"
-                f"Routine `{r['name']}` ({BOARD}{r.get('url') or '/workspaces/admin#routines'}). One thread worker takes this. "
+                f"Routine `{r['name']}` ({r.get('url') or '/workspaces/admin#routines'} on the board). One thread worker takes this. "
                 "When it is finished, reply in this thread with the result and `meta` `{\"done\": true}`; "
                 f"without that it is sent again after {mins(r['done_timeout'])}.")
         meta = {"routine": r["id"], "name": r["name"]}
