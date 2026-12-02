@@ -1434,7 +1434,7 @@ class SkillIn(BaseModel):
 
 
 class SkillDeleteIn(BaseModel):
-    base_revision: int = Field(ge=1)
+    base_revision: int = Field(ge=0, description="The revision you read; 0 for a shipped skill this board has no revision of.")
     reason: str = Field(default="", max_length=500)
 
 
@@ -1505,7 +1505,7 @@ def skill_get(name: str, request: Request, revision: int | None = Query(None, ge
         return {"skill": skill, "bots": registry.bots_of_skill(skill["name"])}
     if skill.get("deleted"):
         raise HTTPException(404, f"revision {revision} of {name} is its deletion")
-    return PlainTextResponse(registry.skill_text(skill), headers={"X-Skill-Revision": str(skill["revision"])})
+    return PlainTextResponse(registry.skill_text(skill), headers={"X-Skill-Revision": str(skill.get("token", skill["revision"]))})
 
 
 @app.put("/api/skills/{name}", tags=["skills"])

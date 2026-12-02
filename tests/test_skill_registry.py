@@ -57,10 +57,11 @@ class Registry(unittest.TestCase):
 
     # ---- seed
 
-    def test_first_start_seeds_the_shipped_skills_and_profiles_once(self):
+    def test_the_shipped_skills_are_served_from_their_files_and_the_starter_profiles_seeded_once(self):
         skills, profiles = self.skills(), self.profiles()
         self.assertIn("github-lifecycle", skills)
-        self.assertEqual(skills["github-lifecycle"]["revision"], 1)
+        self.assertEqual(skills["github-lifecycle"]["revision"], 0)
+        self.assertEqual(skills["github-lifecycle"]["source"], "shipped")
         self.assertEqual(skills["github-lifecycle"]["author"], "board")
         self.assertEqual(sorted(skills["github-lifecycle"]["used_by"]), ["architect", "developer", "product-manager"])
         self.assertEqual(set(profiles), {"developer", "artist", "lore-writer", "product-manager", "architect", "reviewer", "voice", "security-engineer", "marketer", "ui-designer", "admin", "publisher", "render-publisher", "user-advocate"})
@@ -314,7 +315,7 @@ class Registry(unittest.TestCase):
         # hers does
         self.client.put("/api/skills/github-lifecycle", headers=self.human,
                         json={"body": "Shorter.", "fields": {"description": "Take an issue to a merged PR."},
-                              "base_revision": 1, "reason": "shorter"}).raise_for_status()
+                              "base_revision": 0, "reason": "shorter"}).raise_for_status()
         after = self.client.get("/api/me/profile", headers=jane).headers["X-Skills-Revision"]
         self.assertNotEqual(after, before)
         # a bot without a profile, or whose profile brings no skills, gets an empty one
@@ -560,7 +561,8 @@ class Registry(unittest.TestCase):
         j = self.client.get("/api/me/profile?json", headers=jane).json()
         self.assertEqual(j["profile"]["name"], "developer")
         self.assertEqual([(s["name"], s["mandatory"], s["revision"]) for s in j["skills"]],
-                         [("github-lifecycle", True, 1), ("forgejo-lifecycle", False, 1)])
+                         [("github-lifecycle", True, j["skills"][0]["revision"]), ("forgejo-lifecycle", False, j["skills"][1]["revision"])])
+        self.assertTrue(all(str(s["revision"]).startswith("shipped:") for s in j["skills"]), "the launcher compares the file's hash")
         self.assertNotIn("kind", j["skills"][0])
 
     def test_a_bots_page_shows_its_profile(self):

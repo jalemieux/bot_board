@@ -1,4 +1,4 @@
-"""#745: which docs/skills files differ from the registry's copy. Run with python -m unittest discover -s tests."""
+"""#745: which of the board's own revisions of a skill differ from its docs/skills file (#977: a skill with no revision is served from the file). Run with python -m unittest discover -s tests."""
 import sys
 import tempfile
 import unittest
@@ -26,29 +26,33 @@ class Drift(Base):
     def drift(self):
         return self.call('GET', '/api/skills/drift')['drift']
 
-    def test_a_shipped_skill_the_registry_has_not_got_is_missing_until_it_is_seeded(self):
-        self.ship('alpha', SKILL)
-        self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'missing', 'revision': 0}])
-        registry.seed()
-        self.assertEqual(self.drift(), [])
+    def override(self, text):
+        """The board's own revision of alpha, made against the file (an edit on the page)."""
+        self.call('PUT', '/api/skills/alpha', {'body': text, 'base_revision': 0, 'reason': 'mine'}, auth=self.human)
 
-    def test_a_changed_file_differs_from_the_registry_copy_and_nothing_is_written(self):
-        self.ship('alpha', SKILL); registry.seed()
+    def test_a_shipped_skill_with_no_row_is_served_from_its_file_and_is_not_drift(self):
+        self.ship('alpha', SKILL)
+        self.assertEqual(self.drift(), [])
+        self.assertEqual(self.call('GET', '/api/skills/alpha?json')['skill']['source'], 'shipped')
+
+    def test_an_override_differs_from_a_changed_file_and_nothing_is_written(self):
+        self.ship('alpha', SKILL); self.override(SKILL)
+        self.assertEqual(self.drift(), [])
         self.ship('alpha', SKILL.replace('Step one.', 'Step one.\n\nStep two.'))
         self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'differs', 'revision': 1}])
         self.assertEqual(registry.current_revision('alpha'), 1, 'read only')
 
-    def test_a_changed_description_counts_and_so_does_a_registry_edit(self):
-        self.ship('alpha', SKILL); registry.seed()
+    def test_a_changed_description_counts_and_so_does_an_edit_of_the_board(self):
+        self.ship('alpha', SKILL); self.override(SKILL)
         self.ship('alpha', SKILL.replace('Do the alpha thing', 'Do the beta thing'))
         self.assertEqual([d['name'] for d in self.drift()], ['alpha'])
         self.ship('alpha', SKILL)
         self.call('PUT', '/api/skills/alpha', {'body': SKILL.replace('Step one.', 'Edited here.'), 'base_revision': 1, 'reason': 'x'}, auth=self.human)
         self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'differs', 'revision': 2}])
 
-    def test_a_deleted_skill_and_a_registry_only_skill_are_not_drift(self):
-        self.ship('alpha', SKILL); registry.seed()
-        self.call('DELETE', '/api/skills/alpha', {'base_revision': 1, 'reason': 'gone'}, auth=self.human)
+    def test_a_deleted_skill_and_a_board_only_skill_are_not_drift(self):
+        self.ship('alpha', SKILL)
+        self.call('DELETE', '/api/skills/alpha', {'base_revision': 0, 'reason': 'gone'}, auth=self.human)
         self.call('PUT', '/api/skills/only-here', {'body': '---\ndescription: d\n---\n\nbody\n', 'base_revision': 0, 'reason': 'x'}, auth=self.human)
         self.assertEqual(self.drift(), [])
 
