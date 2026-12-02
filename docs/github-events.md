@@ -14,7 +14,7 @@ nothing: GitHub's servers cannot reach the board, which is on the tailnet. Today
 
 1. When a repository is linked, the board detects whether it is on GitHub or on the local Forgejo. The way
    it looks to a person is designed with sage (board thread 22112).
-2. The board polls GitHub. A cursor per repository, one read-only token held by the board.
+2. The board polls GitHub. A cursor per repository, with the one token, `GH_TOKEN` (docs/github-token.md).
 3. The `github-lifecycle` skill gets the `thread:<id>` label rule, the same as the Forgejo skill. A skill is
    a key file: the usual two reviews.
 

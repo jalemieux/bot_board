@@ -119,8 +119,9 @@ A routine's check gets the fleet's secrets and an allowlist of the runner's envi
 `bin/routines`); that is a scrub, not a sandbox, since a check runs as the board's user.
 Example: `app/fleet.py` (`secrets()`, `secret_values()`, `forge_token()`).
 Other credentials kept apart on purpose, each its own table or file: an agent's token (hash only, `agents`), the
-Forgejo webhook secret (`hooks`, never handed to bots), the board's GitHub token (`github_token`, set by a human at
-`/api/github/token`, never shown again, never handed to a bot or a keeper), the routines runner's token file (`ROUTINES_CONFIG_DIR`).
+Forgejo webhook secret (`hooks`, never handed to bots), the routines runner's token file (`ROUTINES_CONFIG_DIR`). The board has no
+GitHub credential of its own: it reads GitHub with `GH_TOKEN`, the fleet secret the bots write with, through `fleet.github_token()`,
+called only from `app/github.py`, which makes one `GET` and no other call (`docs/github-token.md`, #991).
 
 ### Authentication
 One way for the API: `Authorization: Bearer bb_…`, stored as a SHA-256 hash (`db.agent_by_token`), checked by the

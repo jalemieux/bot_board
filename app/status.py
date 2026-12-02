@@ -173,6 +173,13 @@ def _fleet(hosts: list, attention: list) -> list:
     return out
 
 
+def _github_notice(attention: list) -> None:
+    """The board's separate GitHub token was deleted (#991) and GH_TOKEN is not set yet: say where the one token goes."""
+    from . import github
+    if github.gone_notice():
+        attention.append(_item(github.NOTICE.replace("`", ""), "/configuration#secrets", "fleet"))
+
+
 def _workspaces(hosts: list, attention: list) -> list:
     # up: can take work now (#100); a logged-out bot on a reporting box is not up
     can = lambda h, b: (b.get("state") or fleet.bot_state(b, h["reporting"]))["can_work"]
@@ -361,6 +368,7 @@ def rollup(hosts: list | None = None, agent: dict | None = None) -> dict:
     hosts = fleet.hosts() if hosts is None else hosts
     out = {"fleet": _fleet(hosts, attention), "workspaces": _workspaces(hosts, attention),
            "routines": _routines(attention), "versions": _versions(hosts, attention)}
+    _github_notice(attention)
     shown, hidden = _split(attention)
     mine = asks(agent) if agent and agent["kind"] == "human" else {}
     if mine:      # per workspace slug, how many asks and mentions wait on this human: the switcher's numbers (#643)

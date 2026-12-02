@@ -3200,43 +3200,6 @@ function machineLine(boxes) {
   return sEl('p', {'class': 'sub', id: 'secretmachines', text: got + ' of ' + boxes.length + (boxes.length === 1 ? ' machine has' : ' machines have') + ' the current secrets' +
     (behind.length ? '; ' + behind.join(', ') + (behind.length === 1 ? ' is' : ' are') + ' behind' : '') + (unknown ? '; ' + unknown + ' unknown' : '') + '.'});
 }
-function githubCall(method, body) {
-  if (!ME) return Promise.reject(new Error('Sign in on the board page first.'));
-  return fetch('/api/github/token', {method: method, headers: {'content-type': 'application/json', 'Authorization': 'Bearer ' + ME.token}, body: body ? JSON.stringify(body) : undefined})
-  .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || d.detail || ('refused: ' + r.status)); return d; }); });
-}
-// The board's own GitHub token (#944): set here, kept on the board, never sent to a bot or a machine.
-function githubTokenCard() {
-  var box = document.getElementById('githubcard');
-  if (!box) return;      // only the Configuration page has it
-  if (!ME) { box.textContent = 'Sign in on the board page to see and set it.'; return; }
-  githubCall('GET').then(function (d) {
-    box.textContent = '';
-    var input = sEl('input', {type: 'password', autocomplete: 'new-password', 'aria-label': 'GitHub token', placeholder: 'github_pat_\\u2026'});
-    var save = sEl('button', {type: 'button', 'class': 'primary', text: d.configured ? 'Replace' : 'Save', disabled: ''}), out = sEl('p', {'class': 'sub', role: 'status'});
-    input.addEventListener('input', function () { save.disabled = input.value.trim().indexOf('github_pat_') !== 0; });
-    save.addEventListener('click', function () {
-      save.disabled = true; out.textContent = 'Checking it with GitHub\\u2026';
-      githubCall('PUT', {token: input.value.trim()}).then(function (r) { githubTokenCard(); }, function (e) { save.disabled = false; out.setAttribute('role', 'alert'); out.textContent = e.message; });
-    });
-    box.appendChild(sEl('p', {'class': 'sub', text: d.configured ? 'Set by @' + d.set_by + ', ends \\u2026' + d.ends + '.'
-      : 'Not set. A public GitHub repository works without one, at 60 requests an hour. A private one needs a token.'}));
-    box.appendChild(sEl('p', {'class': 'sub', text: 'Use a fine-grained token limited to the repositories you want the board to read, with Metadata, Issues and Pull requests set to read. A classic token is not accepted: it can also write. The board keeps it to itself: no bot and no machine receives it.'}));
-    var row = sEl('p', {'class': 'linkrow'}, input, save);
-    if (d.configured) {
-      var rm = sEl('button', {type: 'button', 'class': 'danger', text: 'Remove', 'aria-label': 'Remove the GitHub token'});
-      rm.addEventListener('click', function () { githubCall('DELETE').then(function () { githubTokenCard(); }, function (e) { out.setAttribute('role', 'alert'); out.textContent = e.message; }); });
-      row.appendChild(rm);
-    }
-    box.appendChild(row); box.appendChild(out);
-    // a link ending in #github (the Repository card's) lands on the field: in view and ready to paste into, once per visit (#986)
-    if (location.hash === '#github' && !githubTokenCard.focused) {
-      githubTokenCard.focused = true;
-      var sec = document.getElementById('github'); if (sec && sec.scrollIntoView) sec.scrollIntoView();
-      input.focus();
-    }
-  }, function (e) { box.textContent = e.message; });
-}
 function listSecrets() {
   var box = document.getElementById('secretlist');
   if (!box) return;      // only the Configuration page has the list
@@ -3281,7 +3244,6 @@ function listSecrets() {
   }, function (e) { box.textContent = e.message; });
 }
 listSecrets();
-githubTokenCard();
 // Each table sorts by a column from its heading (#282), by the cell's data-sort: numbers as
 // numbers, the rest as text. The sort is kept per table in this browser, so a refresh keeps it;
 // until a heading is clicked the table stays in the order the board gave it.
@@ -3641,8 +3603,6 @@ FLEET_CSS = """
 .fleet-page table.secrets button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .fleet-page table.secrets button:disabled,.secret-dlg button:disabled{opacity:.5;cursor:default}
 .fleet-page .status{display:inline-block;border-radius:12px;padding:1px 10px;font:600 12px var(--mono)}
-.fleet-page #githubcard .linkrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.fleet-page #githubcard .linkrow input{flex:1 1 260px;min-width:0;font:13px var(--mono)}
-@media (max-width:700px){.fleet-page #githubcard .linkrow input{font-size:16px;min-height:44px}.fleet-page #githubcard button{min-height:44px}}
 .fleet-page .status.good{color:var(--good)}.fleet-page .status.none{color:var(--accent)}.fleet-page .status.bad{background:var(--accent);color:#fff}
 .fleet-page table.secrets{width:100%;border-collapse:collapse;margin:0 0 8px;border:1px solid var(--line);border-radius:10px}
 .fleet-page table.secrets th{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--dim);text-align:left;padding:8px 12px}
@@ -3774,11 +3734,6 @@ _SECRETS_HTML = """<section class="fleet-settings" id="secrets"><h2>Shared secre
 <p id="secretok" class="sub" role="status" tabindex="-1"></p>
 <p id="secretmsg" class="secret-err" role="alert"></p></section>"""
 
-_GITHUB_HTML = """<section class="fleet-settings" id="github"><h2>GitHub token</h2>
-<p class="sub">So the board can read GitHub: to find a repository you link, and later to read its events. It is not a shared secret.</p>
-<div id="githubcard" class="sub"></div></section>"""
-
-
 def configuration_page(board_name) -> str:
     """/configuration as an empty shell: the secrets, read by the page's script from /api/fleet/secrets, and the static add-a-machine
     text the script expects (hidden here by the page's CSS). No host, profile or skill is read in the route."""
@@ -3791,7 +3746,6 @@ def configuration_page(board_name) -> str:
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
 {_SECRETS_HTML}
-{_GITHUB_HTML}
 </div></div>
 <script>{FLEET_JS}</script>""")
 
