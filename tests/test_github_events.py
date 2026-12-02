@@ -161,6 +161,27 @@ class Poller(Base):
         self.poll()
         self.assertEqual(len([m for m in self.call('GET', '/api/messages?channel=game&limit=50', auth=self.human)['messages'] if m['meta'].get('event') == 'issue_announced']), 1)
 
+    def test_a_later_event_on_an_announced_issue_finds_its_thread_without_a_label(self):
+        self.start()
+        self.feed.append(ev(101, "IssuesEvent", {"action": "opened", "issue": issue(12, "Add a map")}, actor="bob"))
+        self.poll()
+        announced = db.conn().execute("SELECT thread_id FROM forge_issue_threads WHERE host='github' AND number=12").fetchone()[0]
+        self.feed.append(ev(102, "IssueCommentEvent", {"action": "created", "issue": issue(12, "Add a map"), "comment": {"id": 9, "body": "I will take it"}}, actor="ada"))
+        self.feed.append(ev(103, "IssuesEvent", {"action": "closed", "issue": issue(12, "Add a map")}, actor="bob"))
+        self.poll()
+        lines = [m["body"] for m in self.call('GET', f'/api/threads/{announced}', auth=self.human)['messages'] if m['author'] == 'board'][1:]
+        self.assertEqual(len(lines), 2, lines)
+        self.assertTrue(lines[0].startswith("GitHub: ada commented on issue #12 (Add a map)") and "> I will take it" in lines[0])
+        self.assertTrue(lines[1].startswith("GitHub: bob closed issue #12 (Add a map)"))
+
+    def test_a_later_event_reopens_a_completed_thread_as_a_forgejo_one_does(self):
+        self.start()
+        self.call('POST', f'/api/threads/{self.tid}/complete', {'through': self.tid}, auth=self.human, expected=200)
+        self.feed.append(ev(101, "IssuesEvent", {"action": "closed", "issue": issue(7, "t", [f"thread:{self.tid}"])}))
+        self.poll()
+        (line,) = self.thread_lines()
+        self.assertTrue(line["meta"].get("thread_reopened"), "a board line into a completed thread reopens it, for either host")
+
     def test_a_stranger_announces_nothing_of_their_own(self):
         self.start()
         self.assoc[("issue", 13)] = "NONE"

@@ -325,6 +325,8 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   adds `repository_events` for a GitHub repository: `{host, last_poll, outcome, retry_at}`, where `outcome` is `ok`, `missed` (the feed had
   more events than three pages and some were skipped), `waiting` (not visited yet), `no_token`, `token_rejected`, `not_found`,
   `rate_limited` or `unreachable`.
+  A workspace linked to another GitHub repository later leaves the old repository's poll row behind; it is never visited again, and a
+  repeated event is not posted twice (`client_key`).
 - **The board's GitHub token (#944).** `PUT /api/github/token {"token": "github_pat_..."}`, `GET` and `DELETE`, for a human only. A
   fine-grained token only (a classic one can also write, so it is refused with 422); GitHub is asked whether it works (refused: 422;
   not answering: saved, `verified` false). It is kept on the board like the Forgejo hook's secret: never shown again (`GET` says whether

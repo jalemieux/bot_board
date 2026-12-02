@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import db, github, hooks, progress, workspaces
+from . import db, github, hooks, workspaces
 
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?")
@@ -163,40 +163,21 @@ def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
     what, excerpt = told
     tid = thread_by_label(payload)
     obj = payload.get("pull_request") or payload.get("issue") or {}
+    issue = payload.get("issue") or {}
+    if tid is None and issue and not issue.get("pull_request"):
+        tid = hooks.known_thread("github", repo, issue["number"])      # the board's own record of an issue it announced
+        if tid is not None and name == "issues" and payload["action"] == "opened":
+            return "replayed"
     if tid is None:
-        issue = payload.get("issue") or {}
         if name == "issues" and payload["action"] == "opened":
-            known = db.conn().execute("SELECT thread_id FROM forge_issue_threads WHERE host='github' AND repo=? AND number=?", (repo, issue["number"])).fetchone()
-            if known:
-                return "replayed"
             title = " ".join(str(issue.get("title") or "").split()) or f"opened by {payload['sender']['login']}, from someone you do not know"
             tid, why = hooks.announce("github", ws, repo, issue["number"], title, issue.get("html_url") or "")
             return "announced" if tid else "ignored: " + why
         return "ignored: no thread:<id> label"
-    root = db.get_message(tid)
-    if root is None:
-        return f"ignored: thread {tid} does not exist on this board"
-    tid = root["thread_id"] or root["id"]
-    home = hooks._foreign_workspace(repo, root["board"], "github")
-    if home:
-        return f"ignored: thread {tid} is in workspace {home}, not the workspace that holds {repo}"
-    url = obj.get("html_url") or ""
     if stranger:
         what += " (from someone you do not know)"
-    body = f"GitHub: {what}" + (f" {url}" if url else "") + (f"\n> {excerpt}" if excerpt else "")
-    meta = {"kind": "forgejo", "host": "github", "event": e.get("type", ""), "action": payload.get("action") or "", "repo": repo,
-            "number": obj.get("number"), "url": url, "delivery": str(e.get("id"))}
-    by = progress.board_agent()
-    try:
-        msg = db.post_message(root["board"], by["id"], body, reply_to=tid, meta=meta, client_key=f"github:{e.get('id')}",
-                              system=True, mentions=[])
-    except PermissionError as exc:
-        return "ignored: " + str(exc)
-    if msg.pop("replayed", False):
-        return "replayed"
-    if payload.get("action") == "closed" and name == "pull_request" and obj.get("merged"):
-        hooks._settle_merge_asks(tid, meta["number"], msg["id"], by["id"])
-    return "posted"
+    res = hooks.post_event("github", repo, tid, what, excerpt, obj, payload, e.get("type", ""), str(e.get("id")))
+    return "ignored: " + res["ignored"] if res.get("ignored") else "replayed" if res.get("replayed") else "posted"
 
 
 def _store(repo: str, **fields) -> None:

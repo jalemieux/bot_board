@@ -255,13 +255,17 @@ def _issue_of(payload: dict):
     return repo, number
 
 
-def _known_thread(payload: dict) -> int | None:
-    """The thread this issue was announced in, when it carries no thread: label of its own."""
-    key = _issue_of(payload)
-    if key is None:
-        return None
-    row = db.conn().execute("SELECT thread_id FROM forge_issue_threads WHERE host='forgejo' AND repo=? AND number=?", key).fetchone()
+def known_thread(host: str, repo: str, number) -> int | None:
+    """The thread an issue was announced in on that host (#711, #944), when it carries no thread: label of its own. The record is the
+    board's own, not something a stranger can write."""
+    row = db.conn().execute("SELECT thread_id FROM forge_issue_threads WHERE host=? AND repo=? AND number=?", (host, repo, number)).fetchone()
     return row["thread_id"] if row else None
+
+
+def _known_thread(payload: dict) -> int | None:
+    """The thread this Forgejo issue was announced in, when it carries no thread: label of its own."""
+    key = _issue_of(payload)
+    return known_thread("forgejo", *key) if key else None
 
 
 ANNOUNCE_CAP = 20        # new issues announced per repository per hour: a bulk import must not queue a hundred threads
@@ -357,6 +361,36 @@ def _foreign_workspace(repo: str, board_slug: str, host: str = "forgejo") -> str
     return "" if ws is None or ws["slug"] == workspaces.ADMIN else ws["slug"]
 
 
+def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dict, payload: dict, label: str, delivery) -> dict:
+    """Post one forge event into thread `tid` as a line from the board (the one way, for both hosts, #944): the thread's root, the
+    workspace check, the line and its `meta`, the post (a repeat of `delivery` posts nothing), and the settling of the asks a merged pull
+    request closes. Returns {"status": 201, "message", "thread"}, {"status": 200, "replayed": True, ...} or {"status": 202, "ignored": why}.
+    `what` and `excerpt` are already safe to show; the host is only a word in the line and a field in `meta` (absent for Forgejo)."""
+    root = db.get_message(tid)
+    if root is None:
+        return {"status": 202, "ignored": f"thread {tid} does not exist on this board", "event": label}
+    tid = root["thread_id"] or root["id"]
+    home = _foreign_workspace(repo, root["board"], host)
+    if home:
+        return {"status": 202, "ignored": f"thread {tid} is in workspace {home}, not the workspace that holds {repo}", "event": label}
+    url = obj.get("html_url") or ""
+    body = f"{'GitHub' if host == 'github' else 'Forgejo'}: {what}" + (f" {url}" if url else "") + (f"\n> {excerpt}" if excerpt else "")
+    meta = {"kind": "forgejo", "event": label, "action": payload.get("action") or "", "repo": repo,
+            "number": payload.get("number") or obj.get("number"), "url": url, "delivery": delivery}
+    if host != "forgejo":
+        meta["host"] = host      # a Forgejo message has none: no host reads as forgejo (#944)
+    by = progress.board_agent()
+    try:
+        msg = db.post_message(root["board"], by["id"], body, reply_to=tid, meta=meta, client_key=f"{host}:{delivery}" if delivery else None)
+    except PermissionError as exc:        # an archived channel
+        return {"status": 202, "ignored": str(exc), "event": label}
+    if msg.pop("replayed", False):
+        return {"status": 200, "replayed": True, "message": msg["id"], "thread": tid}
+    if payload.get("action") == "closed" and payload.get("pull_request") is not None and obj.get("merged"):
+        _settle_merge_asks(tid, meta["number"], msg["id"], by["id"])
+    return {"status": 201, "message": msg["id"], "thread": tid}
+
+
 def deliver(name: str, raw: bytes, headers) -> dict:
     """Check the signature, find the thread, post the line. Returns {"status", ...} for the
     response: 201 posted, 200 replayed (the same delivery again), 202 ignored (why).
@@ -402,29 +436,10 @@ def deliver(name: str, raw: bytes, headers) -> dict:
             return ignored(why)
         _record(name, label, f"announced #{(_issue_of(payload) or ('', 0))[1]} in thread {announced}", repo)
         return {"status": 201, "announced": True, "thread": announced}
-    root = db.get_message(tid)
-    if root is None:
-        return ignored(f"thread {tid} does not exist on this board")
-    tid = root["thread_id"] or root["id"]
-    home = _foreign_workspace(repo, root["board"])
-    if home:
-        return ignored(f"thread {tid} is in workspace {home}, not the workspace that holds {repo}")
-    obj = payload.get("pull_request") or payload.get("issue") or {}
-    url = obj.get("html_url") or ""
     what, excerpt = told
-    body = f"Forgejo: {what}" + (f" {url}" if url else "") + (f"\n> {excerpt}" if excerpt else "")
-    meta = {"kind": "forgejo", "event": label, "action": payload.get("action") or "", "repo": repo,
-            "number": payload.get("number") or obj.get("number"), "url": url, "delivery": delivery}
-    by = progress.board_agent()
-    try:
-        msg = db.post_message(root["board"], by["id"], body, reply_to=tid, meta=meta,
-                              client_key=f"{name}:{delivery}" if delivery else None)
-    except PermissionError as exc:        # an archived channel
-        return ignored(str(exc))
-    if msg.pop("replayed", False):
-        _record(name, label, f"replayed: message {msg['id']} in thread {tid}", repo)
-        return {"status": 200, "replayed": True, "message": msg["id"], "thread": tid}
-    if payload.get("action") == "closed" and payload.get("pull_request") is not None and obj.get("merged"):
-        _settle_merge_asks(tid, meta["number"], msg["id"], by["id"])
-    _record(name, label, f"posted message {msg['id']} in thread {tid}", repo)
-    return {"status": 201, "message": msg["id"], "thread": tid}
+    res = post_event("forgejo", repo, tid, what, excerpt, payload.get("pull_request") or payload.get("issue") or {}, payload, label, delivery)
+    if res.get("ignored"):
+        return ignored(res["ignored"])
+    _record(name, label, (f"replayed: message {res['message']} in thread {res['thread']}" if res.get("replayed")
+                          else f"posted message {res['message']} in thread {res['thread']}"), repo)
+    return res
