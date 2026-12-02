@@ -182,6 +182,19 @@ class Waiting(unittest.TestCase):
         self.post(self.bot, 'a late note', reply_to=root)
         self.assertEqual(self.status()['waiting'], [], 'the pull request that settled it merged')
 
+    def test_a_merge_after_a_completion_settles_the_ask_for_good(self):      # #983
+        from app import db, status
+        root = self.post(self.bot, 'work')
+        ask = self.post(self.bot, '@jac merge PR 7?', reply_to=root, meta={'needs': 'jac', 'ask': 'merge', 'pr': 7})
+        done = self.post(self.bot, 'finished', reply_to=root)
+        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': done}).raise_for_status()
+        c = db.conn()
+        status.settle_on_merge(c, [(f'w{ask}', 'merge', 1, db.now())])      # the pull request merges after the completion
+        c.commit()
+        self.assertEqual(c.execute("SELECT via FROM status_dismissals WHERE key=?", (f'w{ask}',)).fetchone()[0], 'merge')
+        self.post(self.bot, 'a late note', reply_to=root)
+        self.assertEqual(self.status()['waiting'], [], 'the pull request merged: the ask does not come back')
+
     def test_a_dismissals_table_from_before_the_via_column_is_migrated(self):      # #563
         import sqlite3
         from app import status
