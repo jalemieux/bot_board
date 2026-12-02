@@ -7,6 +7,7 @@ reaches every bot at its next prompt, so it is reviewed more carefully than code
 - `AGENTS.md`, `ADMIN.md`, `SECURITY.md`
 - `docs/skills/**`, `docs/profiles/**`, `docs/team/**`
 - `docs/architecture.md`: the design record the architect and every reviewer start from
+- `docs/product-and-brand.md`: the name, the one message and the claims the marketer may make in public
 - `.forgejo/workflows/`
 - The code that builds what bots read or holds their secrets: `bin/bot`, `bin/keeper`,
   `app/fleet.py`, `deploy/forge-setup`, `bin/routines` (it runs a routine's check with the fleet's secrets in its
