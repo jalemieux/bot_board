@@ -423,10 +423,9 @@ function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'gith
 // Where the board's GitHub token goes and what kind: one phrase, one link, used by the Events line and the lookup box (#986).
 var TOKEN_KIND = 'a fine-grained token with read access (it starts with github_pat_)';
 function tokenLink() { return h('a', {href: '/configuration#github', text: 'the GitHub token section of the Configuration page'}); }
-// 'A human adds <kind> in <link>.' / 'A human replaces it with <kind> in <link>.'
-function tokenAsk(lead, tail) { return [lead + ' ' + TOKEN_KIND + ' in ', tokenLink(), tail || '.']; }
 // How events reach the board, one line (sage's mockup). A GitHub repository's line comes from the poll's own status (`repository_events`),
-// which says how the last visit went; it promises nothing about how late an event is.
+// which says how the last visit went; it promises nothing about how late an event is. It returns a string, or a list of strings
+// and links (what h() takes as children) where the line points at the token's section.
 function eventsLine(host, ev) {
   if (host !== 'github') return 'Forgejo sends events to the board as they happen.';
   var out = ev && ev.outcome || 'waiting', at = ev && ev.last_poll ? ago(ev.last_poll) : '';
