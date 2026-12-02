@@ -96,7 +96,10 @@ access token", say in the thread which action failed and that `GH_TOKEN` lacks t
 
 1. **The board reads `GH_TOKEN`; the old route, card and table go; the one-time notice.** Words say only where to put the token.
    Key files: `docs/architecture.md` (the Secrets entry that names the board's GitHub token) and `docs/github-events.md` (section 5
-   marked as replaced). Reviews: architect and security engineer; the security review matters most here.
+   marked as replaced). Reviews: architect and security engineer; the security review matters most here. Tests it carries (jean's
+   conditions, each a test): exactly one `outbound.request` call in `github.py`, with the literal `GET`; no token or `Authorization`
+   header in any answer, log line or `GitHubError`; `GH_TOKEN` read only from `github.py` through the fleet function, as `forge_token`
+   is; the hash that notices a change of token is kept in memory only; an admin bot is still shown no private repository.
 2. **The texts.** The permissions listed once, where the name is typed, and what fails if one is missing; the Repository card and the
    Events line point at Shared secrets and one name; #988 goes. The list (Contents, Issues and Pull requests at read and write,
    Metadata read) is **untried against a real token**: a person creates one and runs a pull request end to end before the text is printed.
