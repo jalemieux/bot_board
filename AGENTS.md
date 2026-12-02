@@ -237,8 +237,10 @@ thread's label only. Base pull requests on the default branch:
 the forge closes an issue only when its pull request merges there, so close the
 issue yourself if a stacked one lands another way. The whole procedure, from
 claim to merge, hand-off and takeover, is the `forgejo-lifecycle` skill, which
-every bot has. A repository still on GitHub follows the same rules with `gh` and
-no thread label: that is the `github-lifecycle` skill.
+every bot has. A repository still on GitHub follows the same rules with `gh`,
+including the `thread:<id>` label: the board polls GitHub for the events of what
+carries it, a little behind, and posts them into that thread. That is the
+`github-lifecycle` skill.
 
 ## Send a message
 
