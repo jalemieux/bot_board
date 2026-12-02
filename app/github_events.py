@@ -20,6 +20,12 @@ from . import db, github, hooks, workspaces
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?")
 NOT_FOUND_WAIT = 3600       # seconds before a repository GitHub does not show is asked for again
+MAX_LOOKUPS = 40            # extra GitHub calls (a pull request, an author) one visit may make: a flood of comments cannot spend the board's hour
+TITLE_MAX = 100
+
+
+class _Budget(Exception):
+    """This visit has made its extra calls; the events left wait for the next."""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS github_poll (
@@ -78,9 +84,13 @@ class Pass:
         self.repo, (self.owner, self.name) = repo, repo.split("/", 1)
         self.pulls: dict = {}
         self.assoc: dict = {}
+        self.lookups = 0
 
     def pull(self, number: int):
         if number not in self.pulls:
+            if self.lookups >= MAX_LOOKUPS:
+                raise _Budget()
+            self.lookups += 1
             self.pulls[number] = github.get_pull(self.owner, self.name, number)
         return self.pulls[number]
 
@@ -88,6 +98,9 @@ class Pass:
         """Whether the author of an object is OWNER, MEMBER or COLLABORATOR. A lookup GitHub refuses or cannot answer is a no: a stranger's
         text is never shown on the strength of a call that failed."""
         if key not in self.assoc:
+            if self.lookups >= MAX_LOOKUPS:
+                return False      # past the budget a stranger is a stranger without a call
+            self.lookups += 1
             try:
                 got = fetch()
                 self.assoc[key] = bool(got) and got.get("author_association") in TRUSTED
@@ -116,8 +129,9 @@ def build(ps: Pass, e: dict):
         c_ok = ps.trusted(("c", comment.get("id")), lambda: github.get_comment(ps.owner, ps.name, comment["id"]))
         out_issue = {"number": n, "title": issue.get("title") if i_ok else "", "html_url": _safe_url(issue.get("html_url"), repo),
                      "labels": issue.get("labels") or [], "pull_request": issue.get("pull_request")}
-        return "issue_comment", "", {**base, "action": "created", "issue": out_issue,
-                                     "comment": {"body": comment.get("body") if c_ok else ""}}, not (i_ok and c_ok)
+        if not c_ok:
+            return "silent"      # a stranger's comment is not told to the thread: each one would wake the worker
+        return "issue_comment", "", {**base, "action": "created", "issue": out_issue, "comment": {"body": comment.get("body")}}, not i_ok
     if kind == "PullRequestEvent" and action in PULL_ACTIONS:
         pr = ps.pull(int((p.get("pull_request") or {}).get("number") or p.get("number") or 0))
         if pr is None:
@@ -136,8 +150,9 @@ def build(ps: Pass, e: dict):
         r_ok = ps.trusted(("r", review.get("id")), lambda: github.get_review(ps.owner, ps.name, pr["number"], review["id"]))
         out = {"number": pr.get("number"), "title": pr.get("title") if p_ok else "", "html_url": _safe_url(pr.get("html_url"), repo),
                "labels": pr.get("labels") or [], "merged": bool(pr.get("merged"))}
-        return "pull_request_review", etype, {**base, "action": "created", "pull_request": out,
-                                              "review": {"content": review.get("body") if r_ok else ""}}, not (p_ok and r_ok)
+        if not r_ok:
+            return "silent"
+        return "pull_request_review", etype, {**base, "action": "created", "pull_request": out, "review": {"content": review.get("body")}}, not p_ok
     return None
 
 
@@ -154,6 +169,8 @@ def thread_by_label(payload: dict) -> int | None:
 def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
     """Post one event; the outcome in words for the log. Raises GitHubError when GitHub could not be asked."""
     built = build(ps, e)
+    if built == "silent":
+        return "ignored: from someone you do not know"
     if built is None:
         return "ignored"
     name, etype, payload, stranger = built
@@ -170,7 +187,7 @@ def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
             return "replayed"
     if tid is None:
         if name == "issues" and payload["action"] == "opened":
-            title = " ".join(str(issue.get("title") or "").split()) or f"opened by {payload['sender']['login']}, from someone you do not know"
+            title = " ".join(str(issue.get("title") or "").split())[:TITLE_MAX] or f"opened by {payload['sender']['login']}, from someone you do not know"
             tid, why = hooks.announce("github", ws, repo, issue["number"], title, issue.get("html_url") or "")
             return "announced" if tid else "ignored: " + why
         return "ignored: no thread:<id> label"
@@ -220,7 +237,7 @@ def poll(ws: dict) -> str:
             for e in fresh:
                 try:
                     deliver(ws, repo, e, ps)
-                except github.GitHubError:
+                except (github.GitHubError, _Budget):
                     raise
                 except Exception as exc:       # one bad event must not stop the rest
                     print(f"github: event {e.get('id')} of {repo} not posted: {type(exc).__name__}: {exc}", flush=True)
@@ -230,6 +247,9 @@ def poll(ws: dict) -> str:
                 _store(repo, last_event_id=int(events[-1]["id"]) if missed else done)
         _store(repo, etag=got["etag"], polled_at=now, outcome="missed" if missed else "ok", retry_at=None, interval=got["interval"])
         return "missed" if missed else "ok"
+    except _Budget:
+        _store(repo, etag="", polled_at=now, outcome="ok", retry_at=None)      # the rest wait for the next visit: the feed is read again
+        return "ok"
     except github.GitHubError as exc:
         why = exc.why
         if why == "not_found" and not github.token():

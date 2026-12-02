@@ -90,26 +90,47 @@ class Poller(Base):
         self.assertEqual(self.poll(), "ok")
         self.assertEqual(len(self.thread_lines()), 1, "the same event is not posted twice")
 
-    def test_a_stranger_gets_a_fixed_line_and_a_failed_lookup_counts_as_a_stranger(self):
+    def test_a_strangers_comment_is_not_told_to_the_thread_and_a_failed_lookup_counts_as_a_stranger(self):
         self.start()
         self.assoc[("comment", 5)] = "NONE"
         self.feed.append(ev(101, "IssueCommentEvent", {"action": "created", "issue": issue(7, "Real title", [f"thread:{self.tid}"], pull=True),
                                                       "comment": {"id": 5, "body": "click http://evil.example now"}}, actor="mallory"))
-        self.assoc[("issue", 7)] = "OWNER"
+        self.poll()
+        self.assertEqual(self.thread_lines(), [], "a stranger's comment would wake the worker once each: it posts nothing")
+        self.assoc[("comment", 6)] = "FAIL"
+        self.feed.append(ev(102, "IssueCommentEvent", {"action": "created", "issue": issue(8, "t", [f"thread:{self.tid}"]), "comment": {"id": 6, "body": "x"}}))
+        self.poll()
+        self.assertEqual(self.thread_lines(), [], "a lookup that failed is a stranger")
+
+    def test_a_trusted_comment_on_a_strangers_issue_shows_no_title(self):
+        self.start()
+        self.assoc[("issue", 8)] = "NONE"
+        self.feed.append(ev(101, "IssueCommentEvent", {"action": "created", "issue": issue(8, "Stranger's title", [f"thread:{self.tid}"]),
+                                                      "comment": {"id": 6, "body": "text"}}, actor="alice"))
         self.poll()
         (line,) = self.thread_lines()
-        self.assertIn("mallory commented on PR #7 (Real title)", line["body"], "the title's author is trusted: the title shows")
-        self.assertNotIn("evil", line["body"])
-        self.assertIn("from someone you do not know", line["body"])
-        self.feed.append(ev(102, "IssueCommentEvent", {"action": "created", "issue": issue(8, "Stranger's title", [f"thread:{self.tid}"]),
-                                                      "comment": {"id": 6, "body": "text"}}, actor="alice"))
-        self.assoc[("issue", 8)] = "FAIL"
-        self.assoc[("comment", 6)] = "FAIL"
+        self.assertEqual(line["body"], "GitHub: alice commented on issue #8 (from someone you do not know) https://github.com/acme/site/issues/8\n> text")
+
+    def test_a_flood_of_comments_cannot_spend_more_than_the_visits_extra_calls(self):
+        self.start()
+        for n in range(200, 200 + 60):
+            self.feed.append(ev(1000 + n, "IssueCommentEvent", {"action": "created", "issue": issue(n, "t", [f"thread:{self.tid}"]), "comment": {"id": n, "body": "hi"}}))
         self.poll()
-        last = self.thread_lines()[-1]["body"]
-        self.assertNotIn("Stranger's title", last)
-        self.assertNotIn("\n>", last, "no quoted text from an author nobody could vouch for")
-        self.assertEqual(last, "GitHub: alice commented on issue #8 (from someone you do not know) https://github.com/acme/site/issues/8")
+        count = lambda: db.conn().execute("SELECT COUNT(*) FROM messages WHERE thread_id=? AND json_extract(meta,'$.host')='github'", (self.tid,)).fetchone()[0]
+        self.assertLessEqual(len(self.calls), github_events.MAX_LOOKUPS, "past the budget a comment is a stranger's without a call")
+        self.assertLessEqual(count(), github_events.MAX_LOOKUPS)
+        self.feed = []
+        pulls = [ev(5000 + n, "PullRequestEvent", {"action": "opened", "number": n, "pull_request": {"number": n}}) for n in range(1, 61)]
+        for n in range(1, 61):
+            self.pulls[n] = {"number": n, "title": "p", "body": "", "author_association": "OWNER", "html_url": f"https://github.com/acme/site/pull/{n}",
+                             "labels": [{"name": f"thread:{self.tid}"}]}
+        self.feed = pulls
+        before = count()
+        self.assertEqual(self.poll(), "ok")
+        first = count() - before
+        self.assertEqual(first, github_events.MAX_LOOKUPS, "the visit stops at its budget and keeps its place")
+        self.assertEqual(self.poll(), "ok")
+        self.assertGreater(count() - before, first, "the next visit goes on from where it stopped")
 
     def test_a_login_that_is_not_a_login_is_not_printed(self):
         self.start()
