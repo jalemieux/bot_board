@@ -36,10 +36,10 @@ class MentionPopup(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "node is needed")
 class MentionScope(unittest.TestCase):
     """#962: the @ list offers the bots of the workspace in view, the admin workspace's bots, and people and @board."""
-    def offered(self, scope, agents):
+    def offered(self, scope, agents, conversation=False):
         js = web.APP_JS
         fn = js[js.index("function mentionable(a){"):js.index("function inScopeItem(x){")]
-        code = f"var SCOPE = {json.dumps(scope)};\n{fn}\nconst A = {json.dumps(agents)};\nconsole.log(JSON.stringify(Object.keys(A).filter(h => mentionable(A[h]))));"
+        code = f"var SCOPE = {json.dumps(scope)};\n{fn}\nconst A = {json.dumps(agents)};\nconsole.log(JSON.stringify(Object.keys(A).filter(h => mentionable(A[h], {json.dumps(conversation)}))));"
         out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
@@ -50,6 +50,8 @@ class MentionScope(unittest.TestCase):
         self.assertEqual(self.offered("bot_board", agents), ["gina", "bryn", "jac", "board"])
         self.assertEqual(self.offered("curunir", agents), ["atlas", "bryn", "jac", "board"])
         self.assertEqual(self.offered("", agents), list(agents), "no workspace in view: no filter")
+        self.assertEqual(self.offered("bot_board", agents, conversation=True), list(agents),
+                         "in a conversation the server delivers a mention to anyone (db._mention_elsewhere): so does the list")
 
 
 if __name__ == "__main__":

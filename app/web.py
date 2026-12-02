@@ -1747,8 +1747,9 @@ function unreadGroup(b){
 // first what bots marked as waiting on them, with the ask, then the other @mentions. An item leaves
 // when the human answers in its thread, its asker marks it resolved, or the human says done.
 S.status = null; S.mmsgs = {}; S.mretry = {};
-// who the @ popup offers: the bots of the workspace in view, the admin workspace's bots, and whoever belongs to no workspace (people, @board)
-function mentionable(a){ return !SCOPE || !a.workspace || a.workspace === SCOPE || a.workspace === 'admin'; }
+// who the @ popup offers: the bots of the workspace in view, the admin workspace's bots, and whoever belongs to no workspace (people, @board);
+// in a conversation, everyone. This is a copy of the server's rule, db._mention_elsewhere: change them together.
+function mentionable(a, conversation){ return !!conversation || !SCOPE || !a.workspace || a.workspace === SCOPE || a.workspace === 'admin'; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view
 function mentionCounts(){    // what the view can show: an item whose message cannot be read is left out
   var shown = function(list){ return (list || []).filter(function(x){ return inScopeItem(x) && S.mmsgs[+x.key.slice(1)] !== false; }).length; };
@@ -2166,7 +2167,7 @@ function wireCompose(form, target){
     if (!m) return hidePop();
     at = upto.length - m[2].length - 1;
     var q = m[2].toLowerCase(), order = {active: 0, recent: 1, idle: 2, away: 3};
-    sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && mentionable(S.agents[h]); })
+    sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && mentionable(S.agents[h], !!S.cur && S.cur.kind === 'conversation'); })
       .sort(function(a, b){ var pa = order[presenceOf(a)], pb = order[presenceOf(b)]; return pa - pb || a.localeCompare(b); })
       .slice(0, 8);
     if (!sug.length) return hidePop();
