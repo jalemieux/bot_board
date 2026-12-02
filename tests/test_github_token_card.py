@@ -18,6 +18,7 @@ class N { constructor(t){this.tag=t;this.attrs={};this.kids=[];this.handlers={};
 global.document = {createElement:t=>new N(t), createTextNode:s=>{const n=new N('');n._t=s;return n;}, getElementById:id=>BOXES[id]||null};
 const BOXES = {githubcard: new N('div')};
 var ME = {handle: 'jac', token: 'tok'};
+global.location = {hash: ''};
 """
 
 
@@ -60,6 +61,30 @@ global.fetch = (url, opt) => {
   // signed out: nothing to press
   ME = null; githubTokenCard();
   assert.ok(BOXES.githubcard.textContent.includes('Sign in on the board page'));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+    def test_a_link_ending_in_github_scrolls_to_the_section_and_focuses_the_field_once(self):
+        js = web.FLEET_JS
+        code = js[js.index("function sEl("):js.index("function secretWhen(")] + js[js.index("function githubCall("):js.index("function listSecrets()")]
+        script = FAKE + code + """
+const assert = require('node:assert/strict');
+const tick = () => new Promise(r => setTimeout(r, 10));
+global.location = {hash: '#github'};
+const events = [];
+N.prototype.focus = function () { events.push(['focus', this.tag, this.attrs.type]); };
+BOXES.github = new N('section'); BOXES.github.scrollIntoView = () => events.push(['scroll']);
+global.fetch = () => Promise.resolve({ok: true, json: () => Promise.resolve({configured: false})});
+(async () => {
+  githubTokenCard(); await tick();
+  assert.deepEqual(events, [['scroll'], ['focus', 'input', 'password']]);
+  githubTokenCard(); await tick();
+  assert.equal(events.length, 2, 'drawn again after a save: the focus is not taken back');
+  events.length = 0; githubTokenCard.focused = false; location.hash = '';
+  githubTokenCard(); await tick();
+  assert.deepEqual(events, [], 'no #github, no move');
 })().catch(e => { console.error(e); process.exit(1); });
 """
         r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)

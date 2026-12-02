@@ -3332,6 +3332,12 @@ function githubTokenCard() {
       row.appendChild(rm);
     }
     box.appendChild(row); box.appendChild(out);
+    // a link ending in #github (the Repository card's) lands on the field: in view and ready to paste into, once per visit (#986)
+    if (location.hash === '#github' && !githubTokenCard.focused) {
+      githubTokenCard.focused = true;
+      var sec = document.getElementById('github'); if (sec && sec.scrollIntoView) sec.scrollIntoView();
+      input.focus();
+    }
   }, function (e) { box.textContent = e.message; });
 }
 function listSecrets() {
