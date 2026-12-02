@@ -35,7 +35,9 @@ class KeeperImages(unittest.TestCase):
              f'case "$1 $2" in\n'
              f' "pull -q") [ -e {self.home}/registry-down ] && {{ echo "connection refused" >&2; exit 1; }}\n'
              f'   touch "{self.home}/have-$(basename "$3")"; exit 0 ;;\n'
-             f' "image inspect") [ -e "{self.home}/daemon-down" ] && {{ echo "failed to connect to the docker API at unix:///Users/jac/.colima/default/docker.sock; check if the path is correct and if the daemon is running: dial unix: connect: no such file or directory" >&2; exit 1; }}\n'
+             f' "version --format") [ -e "{self.home}/daemon-down" ] && {{ echo "failed to connect to the docker API at unix:///Users/jac/.colima/default/docker.sock; check if the path is correct and if the daemon is running" >&2; exit 1; }}\n'
+             f'   echo 24.0; exit 0 ;;\n'
+             f' "image inspect") [ -e "{self.home}/daemon-down" ] && exit 1\n'
              f'   img=$(eval echo "\\${{$#}}"); [ -e "{self.home}/have-$(basename "$img")" ] || exit 1\n'
              f'   [ "$3" = --format ] && echo "$img@sha256:0123456789abcdef0123"; exit 0 ;;\n'
              f'esac\n'
@@ -120,8 +122,9 @@ class KeeperImages(unittest.TestCase):
         open(os.path.join(self.home, 'daemon-down'), 'w').close()
         state, detail = c.check(self.k.CREDENTIALS[1], c.env())
         self.assertEqual(state, 'unknown', 'it holds nothing: the image is not what is wrong')
-        self.assertIn('runtime is not running', detail)
+        self.assertIn('runtime is down', detail)
         self.assertIn('claude image cannot be checked', detail)
+        self.assertIn('colima/default/docker.sock', detail, 'the runtime row says why, and so does the image')
         self.assertNotIn('no claude image here yet', detail)
         os.remove(os.path.join(self.home, 'daemon-down'))
         self.assertEqual(c.check(self.k.CREDENTIALS[1], c.env())[0], 'missing', 'the daemon is back and the image is not: that is missing')
