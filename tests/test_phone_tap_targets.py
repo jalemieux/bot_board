@@ -10,7 +10,7 @@ class PhoneTapTargets(unittest.TestCase):
     def test_row_actions_have_a_phone_rule_after_the_base_rule(self):
         css = registry_web.REG_CSS
         base = css.index(".fleet-page .reg .acts a.act{")
-        phone = css.index("@media(max-width:760px){.fleet-page .reg .acts .act,")
+        phone = css.index("@media(max-width:760px){.fleet-page .reg .acts a.act,")
         self.assertGreater(phone, base)
         self.assertRegex(css[phone:phone + 400], r"min-height:44px")
 
