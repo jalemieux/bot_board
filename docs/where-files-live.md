@@ -52,6 +52,27 @@ A team template is copied into a workspace when the workspace is set up (`team.s
 agreement is that workspace's decision. This is a seed, not a mirror, and it is already how it works. A later change to the
 template reaches no workspace on its own; offering it as a proposal a human says yes to is a later idea, not part of this note.
 
+## What this changes about control
+
+Today a change merged to a shipped skill reaches no bot until a human or an admin bot does `PUT /api/skills/<name>`. That step is a
+second gate between a merge and the bots, and it is why the registry copy exists. This note removes it on purpose. After step 1 a
+file merged to `main` reaches every bot when the board's checkout updates. Skills and profiles are key files, so what protects the
+bots from then on is the two reviews at the merge, which is a behaviour the bots keep and not something the forge enforces
+(`docs/key-files.md`). That is a fair price for having no copy, and it is said here so nobody finds it later. Step 1 settles
+what makes it safe:
+
+1. **How the checkout moves.** The board's directory changes only by the existing update, `bot_board update` (it pulls, checks the
+   new code and rolls back what fails) or the release timer: a person's act, or a routine a person approved, moving to the
+   release branch. Nothing pulls an unreviewed ref or a fork's branch into the directory the lookup reads.
+2. **The directory is read-only to what serves bots.** Files are read as text and never executed or evaluated. The lookup resolves
+   the path and refuses anything that is not a regular file inside `docs/skills` (a symlink out is refused), and the file has the
+   size cap `put_skill` puts on a body.
+3. **The new write actions keep the old permission.** "Take the shipped one" and "keep mine" write a revision, so they sit behind
+   the check `PUT /api/skills` has (a human or an admin bot), made on the server and not only by hiding the button, and the
+   revision's author is the caller.
+4. **The difference on the page** (the shipped file against the override) is shown as text, as any skill body is.
+5. **The one-time move** compares after the same normalisation the writes use, and writes a revision; it deletes no row.
+
 ## What stays compatible
 
 - The routes keep their shapes. `GET /api/skills` and `GET /api/profiles` answer the same fields, plus `source`: `shipped`,
@@ -68,7 +89,7 @@ At the first start after the unit that brings the lookup, each skill that has a 
 - **Different**: it stays an override, and the page shows "differs from the shipped one" with the two buttons. A person decides
   once. The data cannot say whether a difference is an edit or a stale copy, so no code guesses.
 
-A marker in `registry_meta` makes the move happen once. The same applies to profiles in their own unit.
+A marker in `registry_meta` makes the move happen once (the normalisation and revision rules are in "What this changes about control", point 5). The same applies to profiles in their own unit.
 
 ## Rollout, and the issues it splits into
 
