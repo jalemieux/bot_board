@@ -279,7 +279,7 @@ def ago(ts: str | None) -> str:
         then = datetime.fromisoformat(ts)
     except ValueError:
         return ts
-    secs = (datetime.now(timezone.utc) - then).total_seconds()
+    secs = (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds()
     for limit, div, unit in ((60, 1, "s"), (3600, 60, "m"), (86400, 3600, "h")):
         if secs < limit:
             return f"{int(secs // div)}{unit} ago"
@@ -2663,8 +2663,8 @@ HOST_WARNING = ("It can read every bot's token in ~/.config/bot_board, your home
 
 
 FLEET_ALERTS_JS = r'''
-// The alerts and the host banner of the fleet pages (#887): built here from /api/fleet, with no data from the route. The model is a
-// pure function of the hosts and the claude token (testable under node); the render below builds DOM and sets every API value as text.
+// The alerts and the host banner of the fleet pages (#887, #918): the board builds them (app/fleet_alerts.py) and a human's GET /api/fleet
+// carries them; the render below only draws, building DOM and setting every value as text.
 function fleetUp(status) { status = String(status || ''); return status.indexOf('waiting') === 0 || status.indexOf('running') === 0; }
 function fleetAgo(ts) {
   if (!ts) return 'never';
@@ -2674,109 +2674,6 @@ function fleetAgo(ts) {
   if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
   if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
   return Math.floor(secs / 86400) + 'd ago';
-}
-function fleetPlural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
-// a diagnostic with timestamps in it: the text, with each valid ISO time as {time: iso}, which the browser localizes
-function fleetDetail(text) {
-  var re = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g, parts = [], end = 0, m;
-  text = String(text || '');
-  while ((m = re.exec(text))) {
-    if (isNaN(new Date(m[0]).getTime())) continue;      // 2026-99-99: not a time, left as text
-    if (m.index > end) parts.push(text.slice(end, m.index));
-    parts.push({time: m[0]}); end = m.index + m[0].length;
-  }
-  if (end < text.length) parts.push(text.slice(end));
-  return parts;
-}
-var FLEET_CLAUDE_LINK = {href: '/configuration#secrets', text: 'Configuration: shared secrets'};
-var FLEET_CLAUDE_HINT = [' Or log every machine in at once: run ', {code: 'claude setup-token'}, ' on a machine with a browser, and set the token it prints as ',
-  {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', FLEET_CLAUDE_LINK, '.'];
-// a box whose container runtime is down or missing cannot see or pull its harness images: that one cause is the alert, not an alert per image (#970)
-function fleetRtDown(h) { var rt = h.runtime && typeof h.runtime === 'object' ? h.runtime : {}; return (rt.setting || 'host') !== 'host' && (rt.state === 'down' || rt.state === 'missing'); }
-var FLEET_NO_IMAGE = 'image here yet';      // the words of the keeper's check() when a harness image is not on the box: tests/test_fleet_alerts.py reads bin/keeper for them
-var FLEET_IN_IMAGE = ['claude', 'codex', 'opencode', 'copilot'];      // the logins the keeper checks inside the harness image; gh is not one
-function fleetNoImage(text) { return String(text || '').indexOf(FLEET_NO_IMAGE) >= 0; }
-// a login of a harness that is 'missing' while the runtime is down was never reached: the image could not be looked at
-function fleetCredNoImage(h, c) { return fleetRtDown(h) && c.state === 'missing' && FLEET_IN_IMAGE.indexOf(c.name) >= 0; }
-function fleetAlertsModel(hosts, claudeToken) {
-  var groups = {}, order = [], alerts = [], banner = null;
-  hosts.forEach(function (h) {
-    if (!h.reporting) return;
-    var noLogin = {}; (h.credentials || []).forEach(function (c) { if (c.state !== 'ok') noLogin[c.name] = true; });
-    (h.bots || []).forEach(function (b) {
-      var st = b.state || {}, problem = b.problem || '';
-      if (st.state === 'needs login' && !problem && noLogin[b.harness]) return;
-      var limited = st.state === 'out of usage' || st.state === 'at capacity';
-      if (!(problem || limited || st.state === 'needs login' || (st.state === 'failing' && !st.can_work))) return;
-      // the same trouble on many bots, on many boxes, is one alert
-      var reason = problem || (limited ? String(st.reason || '').split(':')[0] : st.reason || '');
-      if (fleetRtDown(h) && fleetNoImage(reason)) return;      // the runtime alert below says it
-      var key = JSON.stringify([problem ? 'problem' : st.state, b.harness || '', reason]);
-      if (!groups[key]) { groups[key] = {kind: problem ? 'problem' : st.state, harness: b.harness || '', reason: reason, bots: []}; order.push(key); }
-      groups[key].bots.push({host: h.name, bot: b});
-    });
-  });
-  order.forEach(function (key) {
-    var g = groups[key], n = g.bots.length, bots = g.bots, harness = g.harness;
-    var boxes = bots.map(function (x) { return x.host; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
-    var clear = bots.filter(function (x) { return x.bot.clear_key; }).map(function (x) { return {host: x.host, handle: x.bot.handle, key: x.bot.clear_key}; });
-    var dismiss = clear.length === n ? [{cls: 'clear-alert', label: 'Dismiss', items: clear}] : [];
-    var redo = function (label, run, cls) { return {cls: 'redo' + (cls || ''), label: label, items: bots.map(function (x) { return {handle: x.bot.handle, host: x.host, run: run}; })}; };
-    var stopped = bots.every(function (x) { return !fleetUp(x.bot.status); });
-    var chips = bots.map(function (x) { return {handle: x.bot.handle, host: x.host}; });
-    if (g.kind === 'out of usage' || g.kind === 'at capacity') {
-      alerts.push({title: harness + (g.kind === 'out of usage' ? ' usage limit reached' : ' is at capacity'),
-        text: fleetDetail(String(bots[0].bot.state.reason || '').replace(/\.+$/, '')).concat(['. Nothing to do: ' + (n > 1 ? 'they carry on' : 'it carries on') + ' by itself once the limit resets.']),
-        bots: chips, buttons: stopped ? [] : [redo(n > 1 ? 'Stop them' : 'Stop it', 0)]});
-    } else if (g.kind === 'needs login') {
-      alerts.push({title: harness + ' needs a login on ' + boxes.join(', '),
-        text: fleetDetail(g.reason).concat(['. On ' + boxes.join(', ') + ', open a terminal, run ', {code: harness}, ' and sign in; the bots carry on by themselves.']).concat(harness === 'claude' ? FLEET_CLAUDE_HINT : []),
-        bots: chips, buttons: []});
-    } else {
-      var askedStart = bots.some(function (x) { return x.bot.want === 'running'; });
-      alerts.push({title: (askedStart && stopped ? 'Could not start ' : 'Trouble with ') + fleetPlural(n, 'bot'), text: fleetDetail(g.reason), bots: chips,
-        buttons: askedStart && stopped ? [redo('Try again', 1), redo('Leave stopped', 0, ' quiet')] : dismiss});
-    }
-  });
-  hosts.forEach(function (h) {
-    if (!h.reporting) {
-      alerts.push({title: h.name + ' stopped reporting', bots: [], buttons: [],
-        text: ['Last heard ' + fleetAgo(h.reported_at) + '. Its bots may still run, but the board cannot see or control them. On ' + h.name + ', run ',
-               {code: '~/.bot_board/src/bin/bot install'}, ' to restart its keeper.']});
-      return;
-    }
-    var held = 0;
-    if (fleetRtDown(h)) {
-      (h.credentials || []).forEach(function (c) { if (fleetCredNoImage(h, c)) held += Number(c.held) || 0; });
-      var rt = h.runtime;
-      alerts.push({title: rt.setting + ' is ' + (rt.state === 'down' ? 'not running' : 'not installed') + ' on ' + h.name, bots: [], buttons: [],
-        text: [String(rt.detail || '').replace(/\.+$/, '') + (rt.detail ? '. ' : '') + 'The bots here run in containers, so none can start until it is ' + (rt.state === 'down' ? 'running' : 'installed')
-          + '; the keeper then pulls the harness images by itself.' + (held ? ' It is holding ' + fleetPlural(held, 'bot') + '.' : '')]});
-    }
-    (h.credentials || []).forEach(function (c) {
-      if (c.state === 'ok') return;
-      if (fleetCredNoImage(h, c)) return;
-      var fix = [];
-      if (c.name === 'claude') fix = c.state === 'rejected'
-        ? [' Make a new one with ', {code: 'claude setup-token'}, ' and replace ', {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', {href: FLEET_CLAUDE_LINK.href, text: FLEET_CLAUDE_LINK.text}, '.']
-        : FLEET_CLAUDE_HINT;
-      alerts.push({title: c.name + ' ' + c.state + ' on ' + h.name, bots: [], buttons: [],
-        text: [String(c.detail || 'Check this login on the machine').replace(/\.+$/, '') + '.' + (c.held ? ' It is holding ' + fleetPlural(c.held, 'bot') + '.' : '')].concat(fix)});
-    });
-  });
-  if (claudeToken) {
-    alerts.push({title: "The fleet's claude token " + (claudeToken.days_left <= 0 ? 'has expired' : claudeToken.days_left === 1 ? 'expires today' : 'expires in ' + claudeToken.days_left + ' days'), bots: [], buttons: [],
-      text: ['It was set on ' + String(claudeToken.set_at).slice(0, 10) + ', and a token from ', {code: 'claude setup-token'}, ' lasts a year. Make a new one and replace ',
-             {code: 'CLAUDE_CODE_OAUTH_TOKEN'}, ' under ', FLEET_CLAUDE_LINK, '; every machine picks it up within minutes.']});
-  }
-  var host = [];
-  hosts.forEach(function (h) {
-    (h.bots || []).forEach(function (b) {
-      if ((b.host_flag || b.runmode === 'host') && !b.deleted) host.push({handle: b.handle, box: h.name, reason: b.host_reason || 'moved back; leaves the host at its next restart'});
-    });
-  });
-  if (host.length) banner = {n: host.length, items: host};
-  return {alerts: alerts, banner: banner};
 }
 function fleetNode(tag, attrs) {
   var el = document.createElement(tag);
@@ -3459,7 +3356,7 @@ if (document.getElementById('versions-slot')) {
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (d) {
       if (!d) return;
-      renderFleetAlerts(root, fleetAlertsModel(d.hosts || [], d.claude_token_due || null));
+      renderFleetAlerts(root, d.alerts || {alerts: [], banner: null});
       initFolds(); localizeTimes();
     }).catch(function () {});
 })();

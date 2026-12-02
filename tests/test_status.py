@@ -81,11 +81,11 @@ class Status(Base):
         self.assertFalse(st['ok'])
         got = {a['where']: a for a in st['attention']}
         texts = ' | '.join(a['text'] for a in st['attention'])
-        self.assertIn('claude missing on box, 2 bots held', texts)
-        self.assertIn('@tarzan on box: last run failed', texts)
+        self.assertIn('claude missing on box: not logged in', texts)      # one list with the Machines page (#918): its title and first sentence
+        self.assertNotIn('tarzan', texts, 'a bot that failed its last run and still takes work is not an alert (the page never said so)')
         self.assertIn('workspace game: none of its bots is up (@jane)', texts)
         self.assertIn('routine nightly failed: check exited 2', texts)
-        self.assertEqual({a['href'] for a in st['attention'] if a['where'] == 'fleet'}, {'/machines#box-box', '/a/tarzan'})
+        self.assertEqual({a['href'] for a in st['attention'] if a['where'] == 'fleet'}, {'/machines#box-box'})
         self.assertEqual(got['workspaces']['href'], '/workspaces/game')
         self.assertTrue(got['routines']['href'].startswith('/workspaces/game#routines/'))      # its workspace's Routines tab (#820)
         page = self.client.get('/admin').text
@@ -102,7 +102,7 @@ class Status(Base):
         attention = []
         status._fleet(hosts, attention)
         self.assertEqual(len(attention), 1)
-        self.assertEqual(attention[0]['text'], f'3 bots (@anya, @dara, @amos) on a, b: {why}')
+        self.assertEqual(attention[0]['text'], f'Trouble with 3 bots: {why}')
         self.assertEqual(attention[0]['href'], '/machines#fleet-attention')
 
     def test_usage_alert_groups_bots_even_with_healthy_login(self):
@@ -114,7 +114,7 @@ class Status(Base):
         self.assertFalse(st['ok'])
         alerts = [a for a in st['attention'] if a['where'] == 'fleet']
         self.assertEqual(len(alerts), 1)
-        self.assertIn('2 bot(s) blocked', alerts[0]['text'])
+        self.assertIn('claude usage limit reached', alerts[0]['text'])
         self.assertIn('resets Oct 19', alerts[0]['text'])
         self.assertEqual(st['fleet'][0]['up'], 0)
         self.assertIn('weekly limit', self.client.get('/api/fleet').text)      # the page's script draws it (#887)
@@ -127,7 +127,7 @@ class Status(Base):
         db.conn().execute("UPDATE fleet_hosts SET reported_at='2026-01-01T00:00:00+00:00'")
         db.conn().commit()
         st = self.status()
-        self.assertIn('box is not reporting', st['attention'][0]['text'])
+        self.assertIn('box stopped reporting', st['attention'][0]['text'])
 
     def test_stopped_bot_nobody_asked_for_is_not_a_problem(self):
         self.report([{'handle': 'old', 'harness': 'claude', 'status': 'stopped', 'pool': True,

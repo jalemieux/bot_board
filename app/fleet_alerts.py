@@ -1,0 +1,152 @@
+"""The fleet's alerts, written once (#918): what needs a person across the boxes, with its words, its buttons and where it
+points. `build` is a pure function of the hosts (as `fleet.hosts()` gives them, each bot with its `state` and `clear_key`) and
+the claude token's due date. Two readers use it: `status.rollup` takes each alert's one line and key for the bell and /admin,
+and `GET /api/fleet` gives a human the whole list for the Machines page, which only draws it (its buttons send each item's
+own key; pressing them is for a human, so a reader who is not one gets the list with no buttons. It is not on the open /api/status).
+
+An alert is {title, text: [parts], bots: [{handle, host}], buttons: [{cls, label, items}], href}. A part is a string, {code},
+{href, text} or {time}, which the page sets as text and the browser localizes."""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+from . import fleet, web
+
+CLAUDE_LINK = {"href": "/configuration#secrets", "text": "Configuration: shared secrets"}
+CLAUDE_HINT = [" Or log every machine in at once: run ", {"code": "claude setup-token"}, " on a machine with a browser, and set the token it prints as ",
+               {"code": "CLAUDE_CODE_OAUTH_TOKEN"}, " under ", CLAUDE_LINK, "."]
+NO_IMAGE = "image here yet"      # the words of the keeper's check() when a harness image is not on the box (tests/test_fleet_alerts.py reads bin/keeper)
+IN_IMAGE = ("claude", "codex", "opencode", "copilot")      # the logins the keeper checks inside the harness image; gh is not one
+_TIME = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})")
+
+
+def _plural(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def _detail(text) -> list:
+    """A diagnostic with timestamps in it: the text, with each valid ISO time as {time: iso}, which the browser localizes."""
+    text, parts, end = str(text or ""), [], 0
+    for m in _TIME.finditer(text):
+        try:
+            datetime.fromisoformat(m.group(0).replace("Z", "+00:00"))
+        except ValueError:
+            continue        # 2026-99-99: not a time, left as text
+        if m.start() > end:
+            parts.append(text[end:m.start()])
+        parts.append({"time": m.group(0)})
+        end = m.end()
+    if end < len(text):
+        parts.append(text[end:])
+    return parts
+
+
+def _rt_down(h: dict) -> bool:
+    """A box whose container runtime is down or missing cannot see or pull its harness images: that one cause is the alert, not one per image (#970)."""
+    rt = h.get("runtime") if isinstance(h.get("runtime"), dict) else {}
+    return (rt.get("setting") or "host") != "host" and rt.get("state") in ("down", "missing")
+
+
+def _cred_no_image(h: dict, c: dict) -> bool:
+    return _rt_down(h) and c.get("state") == "missing" and c.get("name") in IN_IMAGE
+
+
+def build(hosts: list, claude_token: dict | None = None) -> dict:
+    """{alerts, banner}: the banner is {n, items: [{handle, box, reason}]} for bots running outside a container, else None."""
+    groups: dict = {}
+    for h in hosts:
+        if not h.get("reporting"):
+            continue
+        no_login = {c["name"] for c in h.get("credentials") or [] if c.get("state") != "ok"}
+        for b in h.get("bots") or []:
+            st = b.get("state") or {}
+            problem = b.get("problem") or ""
+            if st.get("state") == "needs login" and not problem and b.get("harness") in no_login:
+                continue
+            limited = st.get("state") in ("out of usage", "at capacity")
+            if not (problem or limited or st.get("state") == "needs login" or (st.get("state") == "failing" and not st.get("can_work"))):
+                continue
+            # the same trouble on many bots, on many boxes, is one alert
+            reason = problem or (str(st.get("reason") or "").split(":")[0] if limited else st.get("reason") or "")
+            if _rt_down(h) and NO_IMAGE in str(reason):
+                continue        # the runtime alert below says it
+            key = (("problem" if problem else st.get("state")), b.get("harness") or "", reason)
+            g = groups.setdefault(key, {"kind": key[0], "harness": key[1], "reason": reason, "bots": []})
+            g["bots"].append((h["name"], b))
+    alerts = []
+    for g in groups.values():
+        bots, harness, n = g["bots"], g["harness"], len(g["bots"])
+        boxes = sorted(dict.fromkeys(host for host, _ in bots))
+        clear = [{"host": host, "handle": b["handle"], "key": b["clear_key"]} for host, b in bots if b.get("clear_key")]
+        dismiss = [{"cls": "clear-alert", "label": "Dismiss", "items": clear}] if len(clear) == n else []
+
+        def redo(label, run, cls="", bots=bots):
+            return {"cls": "redo" + cls, "label": label, "items": [{"handle": b["handle"], "host": host, "run": run} for host, b in bots]}
+        stopped = all(not str(b.get("status") or "").startswith(fleet.UP) for _, b in bots)
+        chips = [{"handle": b["handle"], "host": host} for host, b in bots]
+        href = f"/a/{bots[0][1]['handle']}" if n == 1 else "/machines#fleet-attention"
+        if g["kind"] in ("out of usage", "at capacity"):
+            reason = str(bots[0][1]["state"].get("reason") or "").rstrip(".")
+            alerts.append({"title": harness + (" usage limit reached" if g["kind"] == "out of usage" else " is at capacity"),
+                           "text": _detail(reason) + [". Nothing to do: " + ("they carry on" if n > 1 else "it carries on") + " by itself once the limit resets."],
+                           "bots": chips, "buttons": [] if stopped else [redo("Stop them" if n > 1 else "Stop it", 0)],
+                           "href": f"/machines#box-{boxes[0]}"})
+        elif g["kind"] == "needs login":
+            alerts.append({"title": f"{harness} needs a login on {', '.join(boxes)}",
+                           "text": _detail(g["reason"]) + [f". On {', '.join(boxes)}, open a terminal, run ", {"code": harness},
+                                                            " and sign in; the bots carry on by themselves."] + (CLAUDE_HINT if harness == "claude" else []),
+                           "bots": chips, "buttons": [], "href": f"/machines#box-{boxes[0]}"})
+        else:
+            asked = any(b.get("want") == "running" for _, b in bots)
+            alerts.append({"title": ("Could not start " if asked and stopped else "Trouble with ") + _plural(n, "bot"), "text": _detail(g["reason"]),
+                           "bots": chips, "buttons": [redo("Try again", 1), redo("Leave stopped", 0, " quiet")] if asked and stopped else dismiss,
+                           "href": href})
+    for h in hosts:
+        box = f"/machines#box-{h['name']}"
+        if not h.get("reporting"):
+            alerts.append({"title": f"{h['name']} stopped reporting", "bots": [], "buttons": [], "href": box,
+                           "text": [f"Last heard {web.ago(h.get('reported_at'))}. Its bots may still run, but the board cannot see or control them. On {h['name']}, run ",
+                                    {"code": "~/.bot_board/src/bin/bot install"}, " to restart its keeper."]})
+            continue
+        if _rt_down(h):
+            rt = h["runtime"]
+            held = sum(int(c.get("held") or 0) for c in h.get("credentials") or [] if _cred_no_image(h, c))
+            detail = str(rt.get("detail") or "").rstrip(".")
+            alerts.append({"title": f"{rt.get('setting')} is {'not running' if rt.get('state') == 'down' else 'not installed'} on {h['name']}", "bots": [], "buttons": [],
+                           "href": box,
+                           "text": [detail + (". " if detail else "") + "The bots here run in containers, so none can start until it is "
+                                    + ("running" if rt.get("state") == "down" else "installed") + "; the keeper then pulls the harness images by itself."
+                                    + (f" It is holding {_plural(held, 'bot')}." if held else "")]})
+        for c in h.get("credentials") or []:
+            if c.get("state") == "ok" or _cred_no_image(h, c):
+                continue
+            fix = []
+            if c.get("name") == "claude":
+                fix = ([" Make a new one with ", {"code": "claude setup-token"}, " and replace ", {"code": "CLAUDE_CODE_OAUTH_TOKEN"}, " under ",
+                        {"href": CLAUDE_LINK["href"], "text": CLAUDE_LINK["text"]}, "."] if c.get("state") == "rejected" else CLAUDE_HINT)
+            alerts.append({"title": f"{c.get('name')} {c.get('state')} on {h['name']}", "bots": [], "buttons": [], "href": box,
+                           "text": [str(c.get("detail") or "Check this login on the machine").rstrip(".") + "."
+                                    + (f" It is holding {_plural(int(c['held']), 'bot')}." if c.get("held") else "")] + fix})
+    if claude_token:
+        left = claude_token["days_left"]
+        alerts.append({"title": "The fleet's claude token " + ("has expired" if left <= 0 else "expires today" if left == 1 else f"expires in {left} days"),
+                       "bots": [], "buttons": [], "href": "/configuration#secrets",
+                       "text": [f"It was set on {str(claude_token['set_at'])[:10]}, and a token from ", {"code": "claude setup-token"},
+                                " lasts a year. Make a new one and replace ", {"code": "CLAUDE_CODE_OAUTH_TOKEN"}, " under ", CLAUDE_LINK,
+                                "; every machine picks it up within minutes."]})
+    host = [{"handle": b["handle"], "box": h["name"], "reason": b.get("host_reason") or "moved back; leaves the host at its next restart"}
+            for h in hosts for b in h.get("bots") or [] if (b.get("host_flag") or b.get("runmode") == "host") and not b.get("deleted")]
+    return {"alerts": alerts, "banner": {"n": len(host), "items": host} if host else None}
+
+
+def without_buttons(model: dict) -> dict:
+    """The same list for a reader who is not a human: what to read, with nothing to press (the buttons carry each bot's clear key)."""
+    return {**model, "alerts": [{**a, "buttons": []} for a in model["alerts"]]}
+
+
+def line(alert: dict) -> str:
+    """The alert in one line, for the bell: its title and the first sentence of its text, as plain words."""
+    plain = "".join(p if isinstance(p, str) else p.get("code") or p.get("text") or p.get("time") or "" for p in alert["text"])
+    first = re.split(r"(?<=[.!?])\s", plain.strip(), maxsplit=1)[0].rstrip(".")
+    return f"{alert['title']}: {first}" if first else alert["title"]

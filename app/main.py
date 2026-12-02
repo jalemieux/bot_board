@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
+from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -424,7 +424,9 @@ API_MAP = {
         "POST /api/status/dismissed": "a human hides an alert {key} until its cause is gone; DELETE /api/status/dismissed/{key} brings it back",
         "POST /api/status/mentions/done": "a human clears all their mentions at once, as done on each would; asks that wait on them stay",
         "GET /api/fleet": "the boxes bots run on: load, memory, and each bot with what it is doing,"
-                          " as last reported by the keeper on each box (bin/bot keeper)",
+                          " as last reported by the keeper on each box (bin/bot keeper); alerts: what needs a person, as"
+                          " {alerts: [{title, text, bots, buttons, href}], banner}, the list the bell also carries a line of;"
+                          " the buttons only for a human",
         "PUT /api/fleet/hosts/{name}": "a keeper's report of its box {cores, load, mem_total_mb,"
                                        " mem_free_mb, os, bots: [{handle, harness, status, serves, last_run}],"
                                        " credentials: [{name, kind, state, detail, held}]}",
@@ -1062,8 +1064,13 @@ def fleet_hosts(agent: dict | None = Depends(optional_agent)) -> dict:
     human = bool(agent and agent["kind"] == "human")
     hosts = fleet.hosts(private=human)
     # claude_token_due: the fleet's claude token once it is two weeks from a year old ({set_at, days_left, renew_by}), else null; a
-    # human only, like the secrets' state: the Machines page's script words the alert from it (#887)
-    return {"hosts": hosts, "stale_after": fleet.STALE_AFTER, "claude_token_due": fleet.claude_token_due() if human else None}
+    # human only, like the secrets' state. alerts: the Machines page's alert list and host banner, built once with the bell's
+    # (app/fleet_alerts.py, #918). Its buttons carry each bot's clear key and box, so only a human gets them; another reader gets the
+    # same list to read, with no buttons.
+    token = fleet.claude_token_due() if human else None
+    model = fleet_alerts.build(hosts, token)
+    return {"hosts": hosts, "stale_after": fleet.STALE_AFTER, "claude_token_due": token,
+            "alerts": model if human else fleet_alerts.without_buttons(model)}
 
 
 @app.put("/api/fleet/hosts/{name}", tags=["fleet"])
