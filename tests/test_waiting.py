@@ -135,16 +135,25 @@ class Waiting(unittest.TestCase):
         st = self.status()
         self.assertEqual(st['waiting'], [], 'a completed thread blocks on nobody')
         self.assertEqual([x['key'] for x in st['mentions']], [f'm{ask}'], 'it stays a mention until answered')
-        # a new ask reopens the thread and waits; the settled one does not come back
+        # a reply reopens the thread and the ask comes back: nobody answered it (#563); a bot that did get it elsewhere says so
         again = self.post(self.bot, '@jac one more: tag the release', reply_to=root, meta={'needs': 'jac', 'ask': 'tag it'})
-        self.assertEqual([w['key'] for w in self.status()['waiting']], [f'm{again}'])
-        # a tagged ask is settled the same way
-        tagged = self.post(self.bot, '@jac review please', reply_to=root, tags=['needs-human'])
-        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{again}', f'm{tagged}']))
-        done = self.post(self.bot, 'all done', reply_to=root)
-        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': done}).raise_for_status()
-        self.post(self.bot, 'a late note', reply_to=root)      # reopens the thread
-        self.assertEqual(self.status()['waiting'], [])
+        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{ask}', f'm{again}']))
+        self.post(self.bot, 'the merge was the answer', reply_to=root, meta={'resolved': True})
+        self.assertEqual(self.status()['waiting'], [], 'resolved is the bot saying it no longer waits')
+
+    def test_asks_come_back_when_a_reply_reopens_a_completed_thread_but_a_dismissal_by_hand_stays(self):
+        # #563: completing records the asks as settled; a reply that reopens the thread undoes only that
+        root = self.post(self.bot, 'work')
+        kept = self.post(self.bot, '@jac first?', reply_to=root, meta={'needs': 'jac', 'ask': 'first'})
+        open_ = self.post(self.bot, '@jac second?', reply_to=root, meta={'needs': 'jac', 'ask': 'second'})
+        tagged = self.post(self.bot, '@jac third, review please', reply_to=root, tags=['needs-human'])
+        self.client.post('/api/status/dismissed', headers=self.jac, json={'key': f'm{kept}'}).raise_for_status()
+        through = self.post(self.bot, 'finished', reply_to=root)
+        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': through}).raise_for_status()
+        self.assertEqual(self.status()['waiting'], [], 'complete: it blocks on nobody')
+        self.post(self.bot, 'one more thing', reply_to=root)       # reopens the thread
+        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{open_}', f'm{tagged}']),
+                         'the asks nobody answered are waiting again; the one the human dismissed is not')
 
     def test_a_needs_human_tag_with_a_mention_waits_too(self):
         m = self.post(self.bot, '@jac please review PR 12', tags=['needs-human'])

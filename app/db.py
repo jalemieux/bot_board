@@ -743,12 +743,16 @@ def post_message(
         if not system:
             meta.pop("thread_reopened", None)
         if parent_thread and not system and meta.get("kind") != "thread_released" and not meta.get("done"):
+            done = c.execute("SELECT completed_by, completed_at FROM thread_completions WHERE thread_id=? AND thread_id IN "
+                             "(SELECT id FROM messages WHERE board_id=?)", (parent_thread, board["id"])).fetchone()
             reopened = c.execute(
                 "DELETE FROM thread_completions WHERE thread_id=? AND thread_id IN "
                 "(SELECT id FROM messages WHERE board_id=?)", (parent_thread, board["id"]),
             ).rowcount
             if reopened:
                 meta["thread_reopened"] = True
+                if done:
+                    _reopen_asks(c, parent_thread, done["completed_by"], done["completed_at"])
         cur = c.execute(
             "INSERT INTO messages (board_id, agent_id, body, reply_to, thread_id, meta, created_at)"
             " VALUES (?,?,?,?,?,?,?)",
@@ -1262,16 +1266,27 @@ def hand_off_threads(handle: str, by: dict, note=None) -> int:
 
 def _record_completion(c, tid: int, through: int, agent_id: int) -> None:
     """Mark thread `tid` complete through message `through`, inside a write on connection `c`."""
+    at = now()      # one stamp: the dismissals below carry it, so a reopening can tell them from a person's own (#563)
     c.execute("INSERT INTO thread_completions VALUES (?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET "
               "through_id=excluded.through_id, completed_by=excluded.completed_by, completed_at=excluded.completed_at",
-              (tid, through, agent_id, now()))
-    # what the thread asked of a human through here is settled, and stays so if a reply reopens it:
-    # a completed thread blocks on nobody (#448). w<id> ends the ask; the message stays a mention.
+              (tid, through, agent_id, at))
+    # what the thread asked of a human through here is settled while it is complete: a completed thread blocks on nobody (#448).
+    # A reply that reopens it brings these asks back (`_reopen_asks`). w<id> ends the ask; the message stays a mention.
     from .status import DISMISS_SCHEMA
     c.execute(DISMISS_SCHEMA.strip().rstrip(";"))     # CREATE TABLE IF NOT EXISTS
     c.execute("INSERT OR IGNORE INTO status_dismissals(key,text,by_agent,at) SELECT 'w' || id, substr(body,1,200), ?, ?"
               " FROM messages WHERE thread_id=? AND id<=? AND (meta LIKE '%\"needs\"%'"
-              " OR id IN (SELECT message_id FROM tags WHERE tag='needs-human'))", (agent_id, now(), tid, through))
+              " OR id IN (SELECT message_id FROM tags WHERE tag='needs-human'))", (agent_id, at, tid, through))
+
+
+def _reopen_asks(c, tid: int, completed_by: int, completed_at: str) -> None:
+    """A reply reopened thread `tid` (#563): the asks its completion settled come back, so a human who never answered is
+    waiting again. Only what the completion itself recorded is undone (`_record_completion` stamps them with the completer and
+    the completion's time); a dismissal a person made by hand, or one a merged pull request made, is kept."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='status_dismissals'").fetchone():
+        return
+    c.execute("DELETE FROM status_dismissals WHERE by_agent=? AND at=? AND key IN "
+              "(SELECT 'w' || id FROM messages WHERE thread_id=?)", (completed_by, completed_at, tid))
 
 
 def _check_completion(c, tid: int, through: int, agent: dict) -> None:
