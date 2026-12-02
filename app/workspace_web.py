@@ -418,14 +418,26 @@ function activityView(w) {
 // exists. One field takes an address or owner/name; the board says what it found, and on which host, before anything is saved.
 var REPO_HOSTS = {forgejo: 'this fleet’s Forgejo', github: 'GitHub'};
 function hostBadge(host) { return h('span', {'class': 'badge ' + (host === 'github' ? 'gh' : 'fj'), text: host === 'github' ? 'GitHub' : 'Forgejo'}); }
-// the poller that reads GitHub's events is a later unit of #944: until it is in, the card says so rather than promise them
-function eventsLine(host) { return host === 'github' ? 'Events from GitHub are not read yet.' : 'Forgejo sends events to the board as they happen.'; }
-function ago(iso) {
+// How events reach the board, one line (sage's mockup). A GitHub repository's line comes from the poll's own status (`repository_events`),
+// which says how the last visit went; it promises nothing about how late an event is.
+function eventsLine(host, ev) {
+  if (host !== 'github') return 'Forgejo sends events to the board as they happen.';
+  var out = ev && ev.outcome || 'waiting', at = ev && ev.last_poll ? ago(ev.last_poll) : '';
+  if (out === 'ok') return 'The board checks GitHub about once a minute. Last checked ' + at + '.';
+  if (out === 'missed') return 'The board checks GitHub about once a minute. The last check found more events than it could read, so some were skipped.';
+  if (out === 'rate_limited') return 'GitHub asked the board to wait. It checks again at ' + (clockOf(ev.retry_at) || 'a later time') + '.';
+  if (out === 'no_token') return 'The board cannot see this repository without a token, so no events reach the board from it. A human adds a read-only token on the Configuration page.';
+  if (out === 'token_rejected') return 'GitHub refused the board\u2019s token, so no events reach the board. A human replaces it on the Configuration page.';
+  if (out === 'not_found') return 'The board cannot find this repository on GitHub, or its token cannot see it. Check the link.';
+  if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
+  return 'The board has not checked GitHub yet. It does so about once a minute.';
+}
+function daysAgo(iso) {      // not `ago`: the page already has one, for minutes and hours
   var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
   return isNaN(days) ? String(iso).slice(0, 10) : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
 }
 // Forgejo's repository has no push time: its last update stands for it
-function lastPush(c) { return c.pushed_at ? (c.host === 'forgejo' ? 'Last updated ' : 'Last pushed ') + ago(c.pushed_at) : ''; }
+function lastPush(c) { return c.pushed_at ? (c.host === 'forgejo' ? 'Last updated ' : 'Last pushed ') + daysAgo(c.pushed_at) : ''; }
 function clockOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
 // What the detect route found, in words, with a host badge. `choose` gets the one repository that may be linked, or nothing yet.
 // A manager who knows a Forgejo repository's name can still link it when the board could not find it (the forge down or without an
@@ -441,7 +453,7 @@ function foundBox(r, typed, choose, again, bare) {
   var one = function (c) { return h('p', {'class': 'sub'}, h('b', {'class': 'mono', text: c.repository}), ' ', hostBadge(c.host)); };
   if (r.result === 'forgejo' || r.result === 'github') {
     kind += ' ok'; title = 'Found on ' + REPO_HOSTS[r.result];
-    body = [one({repository: r.repository, host: r.result}), h('p', {'class': 'sub', text: eventsLine(r.result)})];
+    body = [one({repository: r.repository, host: r.result}), h('p', {'class': 'sub', text: r.result === 'github' ? 'The board will check GitHub about once a minute.' : eventsLine(r.result)})];
     choose({repository: r.repository, host: r.result});
   } else if (r.result === 'both') {
     kind += ' caution'; title = 'Found on both';
@@ -499,7 +511,7 @@ function repositoryCard(w) {
   };
   if (w.repository) {
     sec.appendChild(h('p', null, w.repository_url ? h('a', {href: w.repository_url, 'class': 'mono', text: w.repository}) : h('span', {'class': 'mono', text: w.repository}), ' ', hostBadge(host)));
-    sec.appendChild(h('p', {'class': 'sub', text: eventsLine(host)}));
+    sec.appendChild(h('p', {'class': 'sub', role: 'status', text: eventsLine(host, w.repository_events)}));
     // the routine that offers its new issues to the bots and reposts the stuck ones (#809): said once, linked, so a person can pause it
     if (w.issue_routine) sec.appendChild(h('p', {'class': 'sub'}, 'New issues are offered to the bots, and stuck ones are posted again, by ',
       h('a', {href: '/workspaces/' + encodeURIComponent(w.slug) + '#routines/' + w.issue_routine, text: 'this routine'}), '. Pause or delete it there.'));

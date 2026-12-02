@@ -39,9 +39,10 @@ def _iso(epoch: float) -> str:
 
 def forget_limit() -> None:
     """The token changed: a limit counted against the old one no longer holds."""
-    global _blocked_until
+    global _blocked_until, _remaining, _limit, _reset
     with _limit_lock:
         _blocked_until = 0.0
+    _remaining = _limit = _reset = None
 
 
 def _wait_until(got: dict) -> float:

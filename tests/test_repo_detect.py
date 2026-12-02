@@ -239,7 +239,9 @@ class Client(unittest.TestCase):
             with mock.patch.object(outbound.OPENER, "open", answer(left, limit)), mock.patch.object(github, "token", return_value=""):
                 github.get_repository("o", "n")
             self.assertEqual(github.low(), low, (left, limit))
-        github._remaining = github._limit = None
+        github._remaining, github._limit, github._reset = 3, 60, time.time() + 600
+        github.forget_limit()      # a new token: what GitHub said of the old one no longer holds
+        self.assertEqual((github._remaining, github._limit, github._reset, github.low()), (None, None, None, False))
 
     def test_a_rejected_token_is_said(self):
         def rejected(req, timeout=None):
