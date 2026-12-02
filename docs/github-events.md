@@ -174,6 +174,8 @@ treated as a place with strangers in it:
 
 ### 5. The token
 
+**Replaced by `docs/github-token.md` (jac, thread 22829): one token, `GH_TOKEN`, under Shared secrets, and the board's own route, table and card go.** What follows is the first design and stays for the history of the decision.
+
 GitHub's read token is not a fleet secret: those go to every bot. It is kept like the Forgejo hook secret,
 in a board-only table, set only by a human (`require_human`, as the Forgejo hook secret is) with
 `PUT /api/github/token {token}`, never shown again, never sent to a bot or a keeper. It is not under
