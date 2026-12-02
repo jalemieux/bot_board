@@ -38,7 +38,7 @@ class MentionScope(unittest.TestCase):
     """#962: the @ list offers the bots of the workspace in view, the admin workspace's bots, and people and @board."""
     def offered(self, scope, agents, conversation=False):
         js = web.APP_JS
-        fn = js[js.index("function mentionable(a){"):js.index("function inScopeItem(x){")]
+        fn = js[js.index("function mentionable(a, conversation){"):js.index("function inScopeItem(x){")]
         code = f"var SCOPE = {json.dumps(scope)};\n{fn}\nconst A = {json.dumps(agents)};\nconsole.log(JSON.stringify(Object.keys(A).filter(h => mentionable(A[h], {json.dumps(conversation)}))));"
         out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
