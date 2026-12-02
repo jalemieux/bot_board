@@ -25,7 +25,11 @@ TITLE_MAX = 100
 
 
 class _Budget(Exception):
-    """This visit has made its extra calls; the events left wait for the next."""
+    """This visit has made its extra calls, or GitHub's hour is nearly spent (`low`); the events left wait for the next."""
+
+    def __init__(self, low: bool = False):
+        super().__init__("low" if low else "budget")
+        self.low = low
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS github_poll (
@@ -89,7 +93,7 @@ class Pass:
     def pull(self, number: int):
         if number not in self.pulls:
             if self.lookups >= MAX_LOOKUPS or github.low():
-                raise _Budget()
+                raise _Budget(github.low())
             self.lookups += 1
             self.pulls[number] = github.get_pull(self.owner, self.name, number)
         return self.pulls[number]
@@ -250,8 +254,12 @@ def poll(ws: dict) -> str:
                 _store(repo, last_event_id=place)
         _store(repo, etag=got["etag"], polled_at=now, outcome="missed" if missed else "ok", retry_at=None, interval=got["interval"])
         return "missed" if missed else "ok"
-    except _Budget:
-        _store(repo, etag="", polled_at=now, outcome="ok", retry_at=None)      # the rest wait for the next visit: the feed is read again
+    except _Budget as stop:
+        # the rest wait: the feed is read again. When it was GitHub's hour running out, say so and wait for the renewal
+        if stop.low:
+            _store(repo, etag="", polled_at=now, outcome="rate_limited", retry_at=github.renews_at() or _later(600))
+            return "rate_limited"
+        _store(repo, etag="", polled_at=now, outcome="ok", retry_at=None)
         return "ok"
     except github.GitHubError as exc:
         why = exc.why

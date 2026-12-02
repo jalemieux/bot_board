@@ -2,6 +2,7 @@
 announcement of a new issue, and the keys that carry the host. GitHub is patched; nothing leaves the machine. Run with
 python -m unittest discover -s tests."""
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -159,14 +160,38 @@ class Poller(Base):
         self.poll(complete=False)
         self.assertGreater(db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()[0], stored)
 
-    def test_when_the_hour_is_nearly_spent_only_the_calls_that_cannot_wait_are_made(self):
+    def test_when_the_hour_is_nearly_spent_only_the_calls_that_cannot_wait_are_made_and_the_card_says_why(self):
         self.start()
         self.assoc[("comment", 5)] = "OWNER"
+        self.pulls[9] = {"number": 9, "title": "p", "body": "", "author_association": "OWNER", "html_url": "https://github.com/acme/site/pull/9",
+                         "labels": [{"name": f"thread:{self.tid}"}]}
         self.feed.append(ev(101, "IssueCommentEvent", {"action": "created", "issue": issue(7, "t", [f"thread:{self.tid}"]), "comment": {"id": 5, "body": "hi"}}))
         with mock.patch.object(github, "low", return_value=True):
             self.poll()
         self.assertEqual(self.calls, [], "no author lookups under the reserve")
         self.assertEqual(self.thread_lines(), [], "and so the comment is a stranger's: nothing posted")
+        self.feed.append(ev(102, "PullRequestEvent", {"action": "opened", "number": 9, "pull_request": {"number": 9}}))
+        github._reset = time.time() + 1800
+        with mock.patch.object(github, "low", return_value=True):
+            self.assertEqual(self.poll(), "rate_limited")
+        st = self.call('GET', '/api/workspaces/game', auth=self.human)['workspace']['repository_events']
+        self.assertEqual(st['outcome'], 'rate_limited')
+        self.assertTrue(st['retry_at'].startswith("20"), "the card is told when it renews")
+        github._reset = None
+
+    def test_without_a_token_sixty_an_hour_is_not_low_until_it_nearly_is(self):
+        for left, limit, low in ((59, 60, False), (13, 60, False), (11, 60, True), (4000, 5000, False), (900, 5000, True)):
+            github._remaining, github._limit = left, limit
+            self.assertEqual(github.low(), low, (left, limit))
+        github._remaining = github._limit = None
+        self.start()
+        self.pulls[9] = {"number": 9, "title": "p", "body": "", "author_association": "OWNER", "html_url": "https://github.com/acme/site/pull/9",
+                         "labels": [{"name": f"thread:{self.tid}"}]}
+        github._remaining, github._limit = 59, 60
+        self.feed.append(ev(101, "PullRequestEvent", {"action": "closed", "number": 9, "pull_request": {"number": 9}}))
+        self.assertEqual(self.poll(), "ok")
+        self.assertEqual(len(self.thread_lines()), 1, "the poll goes on without a token")
+        github._remaining = github._limit = None
 
     def test_a_login_that_is_not_a_login_is_not_printed(self):
         self.start()

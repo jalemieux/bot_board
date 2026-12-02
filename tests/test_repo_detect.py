@@ -233,13 +233,13 @@ class Client(unittest.TestCase):
         class H(dict):
             def get(self, k, d=None):
                 return super().get(k.lower(), d)
-        def answer(left):
-            return lambda req, timeout=None: self.reply(200, b'{"full_name": "o/n"}', H({"x-ratelimit-remaining": str(left)}))
-        for left, low in ((4000, False), (150, True)):
-            with mock.patch.object(outbound.OPENER, "open", answer(left)), mock.patch.object(github, "token", return_value=""):
+        def answer(left, limit):
+            return lambda req, timeout=None: self.reply(200, b'{"full_name": "o/n"}', H({"x-ratelimit-remaining": str(left), "x-ratelimit-limit": str(limit)}))
+        for left, limit, low in ((4000, 5000, False), (150, 5000, True), (59, 60, False), (10, 60, True)):
+            with mock.patch.object(outbound.OPENER, "open", answer(left, limit)), mock.patch.object(github, "token", return_value=""):
                 github.get_repository("o", "n")
-            self.assertEqual(github.low(), low, left)
-        github._remaining = None
+            self.assertEqual(github.low(), low, (left, limit))
+        github._remaining = github._limit = None
 
     def test_a_rejected_token_is_said(self):
         def rejected(req, timeout=None):

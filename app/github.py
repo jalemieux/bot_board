@@ -116,13 +116,19 @@ def clear_token() -> dict:
     return status()
 
 
-_remaining = None       # the calls GitHub says are left in the hour, from the last answer that said so
-RESERVE = 200           # extra lookups stop when fewer are left: the poll itself and detect keep their share
+_remaining = _limit = _reset = None      # what GitHub said last: the calls left in the hour, the hour's allowance, when it renews
+RESERVE_PART = 5         # extra lookups stop when less than a fifth of the allowance is left (12 of 60 without a token, 1000 of 5000 with one)
 
 
 def low() -> bool:
-    """Whether the hour's budget is nearly spent, so only the calls that cannot wait are made (#944)."""
-    return _remaining is not None and _remaining < RESERVE
+    """Whether the hour's budget is nearly spent, so only the calls that cannot wait are made (#944). Relative to the allowance GitHub
+    gave: without a token that is 60 an hour, and an absolute reserve would always be spent."""
+    return _remaining is not None and _limit is not None and _remaining < max(5, _limit // RESERVE_PART)
+
+
+def renews_at() -> str:
+    """When GitHub renews the hour's allowance, as an ISO time, or "" when it has not said."""
+    return _iso(_reset) if _reset else ""
 
 
 def _get(path: str, key: str = "", extra: dict | None = None, keep: tuple = ("x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"),
@@ -132,10 +138,13 @@ def _get(path: str, key: str = "", extra: dict | None = None, keep: tuple = ("x-
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "bot-board", **(extra or {})}
     if key:
         headers["Authorization"] = "Bearer " + key
-    global _remaining
-    status, data, got = outbound.request(BASE, "GET", path, headers, None, TIMEOUT, limit, "GitHub", GitHubError, keep=keep + ("x-ratelimit-remaining",))
+    global _remaining, _limit, _reset
+    status, data, got = outbound.request(BASE, "GET", path, headers, None, TIMEOUT, limit, "GitHub", GitHubError,
+                                         keep=tuple(dict.fromkeys(keep + ("x-ratelimit-remaining", "x-ratelimit-limit", "x-ratelimit-reset"))))
     try:
         _remaining = int(got["x-ratelimit-remaining"]) if got.get("x-ratelimit-remaining") is not None else _remaining
+        _limit = int(got["x-ratelimit-limit"]) if got.get("x-ratelimit-limit") is not None else _limit
+        _reset = float(got["x-ratelimit-reset"]) if got.get("x-ratelimit-reset") is not None else _reset
     except (ValueError, TypeError):
         pass
     return status, data, got
