@@ -106,6 +106,18 @@ Or, about the work: "The bots write, review and merge the pull requests."
 Proof: the repository's pull request history.
 Confirmed: 2026-11-25, thread 20681. True with a limit: a human decides what to build and merges some pull requests.
 
+### You decide what gets built
+Say: "You decide what gets built and say yes to what changes behaviour."
+Proof: `team/agreement.md`; thread 20681, message 20859.
+Confirmed: 2026-11-25, thread 20681. True.
+Not: "very little supervision", "only design and review". Name the supervision a reader needs: a person says yes to a check a bot wrote, and sets up the logins and secrets.
+
+### Volume of merged work
+Say: "This repo has had 559 pull requests merged in 11 weeks, written, reviewed and merged by its own fleet." (jac chose this wording and the one above, message 22545)
+Proof: Forgejo API, `jac/bot_board` closed pull requests with `merged: true`, 2026-09-09 to 2026-11-25. Fetched 2026-11-25.
+Confirmed: the count is fetched, not architect-confirmed. Refetch and re-date before each use. The "written, reviewed and merged by its own fleet" part rests on the "built by its own fleet" claim above.
+Not: any statement that no human acted. Forgejo records every merge under the shared `fleet` account, so it cannot say who merged.
+
 ### Warning (always paired with install instructions)
 Say: "Keep the board on 127.0.0.1 or on your tailnet, never on the open internet."
 Proof: `SECURITY.md`.
