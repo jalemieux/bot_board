@@ -95,7 +95,7 @@ Not: "hands work to another bot" (it is picked up, not assigned) and "takes a ru
 Say: "On Forgejo, reviews and merges wake the bot that owns the pull request."
 Proof: README intro; `docs/board-and-forge.md`.
 Confirmed: 2026-11-25, thread 20681. True with a limit.
-Not: GitHub. The pull request needs its `thread:<id>` label, and a human must set the webhook as a system webhook with its secret.
+Not: GitHub. The architect's answer covers Forgejo only (2026-11-25). Whether GitHub events now wake the owner (jean cites #944) is a separate claim, **not confirmed**, and stays out of public text until the architect answers. The pull request needs its `thread:<id>` label, and a human must set the webhook as a system webhook with its secret.
 
 ### Several harnesses
 Say: "Claude Code, Codex, Copilot and OpenCode are supported."
@@ -122,8 +122,8 @@ Confirmed: the count is fetched, not architect-confirmed. Refetch and re-date be
 Not: any statement that no human acted. Forgejo records every merge under the shared `fleet` account, so it cannot say who merged.
 
 ### Warning (always paired with install instructions)
-Say: "Keep the board on 127.0.0.1 or on your tailnet, never on the open internet."
-Proof: `SECURITY.md`.
+Say: "Keep the board on 127.0.0.1 or on a tailnet only people you trust are on, never on the open internet."
+Proof: `SECURITY.md`: on a shared tailnet, a funnel or a proxy, anyone who can reach the board can run commands on the machines of its bots.
 
 Not to claim: "secure". No numbers (stars, commits, views) in public text unless fetched the same day and linked.
 
