@@ -434,8 +434,8 @@ function eventsLine(host, ev) {
   if (out === 'missed') return 'The board checks GitHub about once a minute. The last check found more events than it could read, so some were skipped.';
   if (out === 'rate_limited') return 'GitHub asked the board to wait. It checks again at ' + (clockOf(ev.retry_at) || 'a later time') + '.';
   if (out === 'no_token') return ['The board cannot see this repository: it may be private, or the name may be wrong. If it is private, a human adds ' + TOKEN_KIND + ' in ', tokenLink(), '.'];
-  if (out === 'token_rejected') return ['GitHub refused the board\u2019s token. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. A classic token is not accepted.'];
-  if (out === 'not_found') return ['The board cannot find this repository on GitHub. Check the spelling. If it is a private GitHub repository, the board\u2019s token must include it. A human replaces the token with '
+  if (out === 'token_rejected') return ['GitHub refused the board\u2019s token, so no events reach the board. A human replaces it with ' + TOKEN_KIND + ' in ', tokenLink(), '. A classic token is not accepted.'];
+  if (out === 'not_found') return ['The board cannot find this repository on GitHub: the name may be wrong, or the token does not include it. Check the link. If the token does not include it, a human replaces it with '
     + TOKEN_KIND + ' that includes this repository, in ', tokenLink(), '.'];
   if (out === 'unreachable') return 'GitHub could not be reached. The board tries again in a minute.';
   return 'The board has not checked GitHub yet. It does so about once a minute.';

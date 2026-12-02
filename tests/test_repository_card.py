@@ -110,8 +110,8 @@ assert.ok(said({host: 'github', outcome: 'rate_limited', retry_at: '2026-12-02T1
 const KIND = 'a fine-grained token with read access (it starts with github_pat_)', LINK = 'the GitHub token section of the Configuration page';
 assert.ok(said({outcome: 'no_token'}).includes('The board cannot see this repository: it may be private, or the name may be wrong. If it is private, a human adds ' + KIND + ' in ' + LINK + '.'));
 assert.ok(card({outcome: 'no_token'}).all('a').some(a => a.attrs.href === '/configuration#github' && a.textContent === LINK), 'the Events line links to the token section');
-assert.ok(said({outcome: 'token_rejected'}).includes('GitHub refused the board\\u2019s token. A human replaces it with ' + KIND + ' in ' + LINK + '. A classic token is not accepted.'));
-assert.ok(said({outcome: 'not_found'}).includes('The board cannot find this repository on GitHub. Check the spelling. If it is a private GitHub repository, the board\\u2019s token must include it. A human replaces the token with ' + KIND + ' that includes this repository, in ' + LINK + '.'));
+assert.ok(said({outcome: 'token_rejected'}).includes('GitHub refused the board\\u2019s token, so no events reach the board. A human replaces it with ' + KIND + ' in ' + LINK + '. A classic token is not accepted.'));
+assert.ok(said({outcome: 'not_found'}).includes('The board cannot find this repository on GitHub: the name may be wrong, or the token does not include it. Check the link. If the token does not include it, a human replaces it with ' + KIND + ' that includes this repository, in ' + LINK + '.'));
 assert.ok(said({outcome: 'unreachable'}).includes('could not be reached'));
 assert.ok(said({outcome: 'missed'}).includes('some were skipped'));
 assert.ok(said(undefined).includes('has not checked GitHub yet'));
