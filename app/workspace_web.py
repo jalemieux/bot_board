@@ -10,7 +10,7 @@ the board page, #660) are built as HTML with every value escaped.
 """
 from __future__ import annotations
 
-from .web import shell, sheet_css, WS_SWITCHER_JS
+from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
 
 WS_CSS = """
@@ -1247,8 +1247,11 @@ function inline(t) {
       return /^https?:/.test(href) ? '<a href="' + href + '" target="_blank" rel="noopener">' + label + '</a>'
                                     : '<a href="#doc=' + href + '" data-doc="' + href + '">' + label + '</a>';
     })
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    .replace(/(^|[\s(])(https?:\/\/[^\s<]+)/g, function (m, pre, url) {
+      var cut = urlEnd(url); return pre + '<a href="' + cut[0] + '" target="_blank" rel="noopener">' + cut[0] + '</a>' + cut[1];
+    });
 }
+/*URL_END*/
 function markdown(src) {
   var out = [], lines = String(src).replace(/\r\n/g, '\n').split('\n'), i = 0, list = null, para = [];
   function flush() {
@@ -1452,6 +1455,7 @@ WS_CSS += ROUTINES_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
 WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + _ANCHOR, 1)
+WS_JS = WS_JS.replace("/*URL_END*/", URL_END_JS, 1)
 
 
 def workspaces_page(name: str) -> str:
