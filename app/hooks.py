@@ -341,10 +341,10 @@ def _settle_merge_asks(tid: int, number, merge_id: int, by: int) -> None:
         if isinstance(meta, dict) and str(meta.get("pr")).lstrip("#") == str(number):
             hit.append((f"w{m['id']}", (str(meta.get("ask") or m["body"]))[:200], by, db.now()))
     if hit:
-        from .status import DISMISS_SCHEMA
+        from . import status
         with db._write_lock, c:
-            c.execute(DISMISS_SCHEMA.strip().rstrip(";"))
-            c.executemany("INSERT OR IGNORE INTO status_dismissals(key,text,by_agent,at) VALUES (?,?,?,?)", hit)
+            status.ensure_table(c)
+            c.executemany("INSERT OR IGNORE INTO status_dismissals(key,text,by_agent,at,via) VALUES (?,?,?,?,'merge')", hit)
 
 
 def _foreign_workspace(repo: str, board_slug: str, host: str = "forgejo") -> str:

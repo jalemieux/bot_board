@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS status_dismissals (
     key TEXT PRIMARY KEY,
     text TEXT NOT NULL,
     by_agent INTEGER NOT NULL REFERENCES agents(id),
-    at TEXT NOT NULL
+    at TEXT NOT NULL,
+    via TEXT NOT NULL DEFAULT ''
 );
 """
 # Counts and ages change while the trouble stays the same ("last heard 5 min ago"): the
@@ -47,8 +48,32 @@ def _item(text: str, href: str, where: str) -> dict:
     return {"text": text, "href": href, "where": where, "key": key_of(text, href)}
 
 
-def _ensure_table(c) -> None:
-    c.executescript(DISMISS_SCHEMA)
+def ensure_table(c) -> None:
+    """The dismissals table, with the `via` column a table made before #563 lacks. Single statements only: it runs inside
+    the caller's transaction, which a script would end."""
+    c.execute(DISMISS_SCHEMA.strip().rstrip(";"))
+    if "via" not in {r[1] for r in c.execute("PRAGMA table_info(status_dismissals)")}:
+        c.execute("ALTER TABLE status_dismissals ADD COLUMN via TEXT NOT NULL DEFAULT ''")
+
+
+
+def settle_on_completion(c, tid: int, through: int, agent_id: int) -> None:
+    """Completing thread `tid` settles what it asked of a human through message `through` (#448): w<id> ends the ask, the message
+    stays a mention. The rows say `via='completion'`, so a reply that reopens the thread can bring them back (`restore_on_reopen`);
+    a row that is already there (a hand dismissal, a merged pull request's, an earlier completion's) is left as it is."""
+    ensure_table(c)
+    c.execute("INSERT OR IGNORE INTO status_dismissals(key,text,by_agent,at,via) SELECT 'w' || id, substr(body,1,200), ?, ?, 'completion'"
+              " FROM messages WHERE thread_id=? AND id<=? AND (meta LIKE '%\"needs\"%'"
+              " OR id IN (SELECT message_id FROM tags WHERE tag='needs-human'))", (agent_id, db.now(), tid, through))
+
+
+def restore_on_reopen(c, tid: int) -> None:
+    """A reply reopened thread `tid` (#563): the asks its completions settled are waiting again, since nobody answered them. Only
+    rows that say `via='completion'` go, whichever completion wrote them; a person's dismissal and a merged pull request's stay."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='status_dismissals'").fetchone():
+        return
+    ensure_table(c)
+    c.execute("DELETE FROM status_dismissals WHERE via='completion' AND key IN (SELECT 'w' || id FROM messages WHERE thread_id=?)", (tid,))
 
 
 def dismiss(key: str, agent: dict) -> dict:
@@ -64,7 +89,7 @@ def dismiss(key: str, agent: dict) -> dict:
     if key.startswith("m") and key[1:].isdigit():
         rows += [(k, t, agent["id"], db.now()) for k, t in _folded_with(int(key[1:]), agent)]
     with db._write_lock, db.conn() as c:
-        _ensure_table(c)
+        ensure_table(c)
         c.executemany("INSERT OR REPLACE INTO status_dismissals(key,text,by_agent,at) VALUES (?,?,?,?)", rows)
     return rollup(agent=agent)
 
@@ -94,7 +119,7 @@ def dismiss_mentions(agent: dict) -> dict:
         if not items:
             break
         with db._write_lock, db.conn() as c:
-            _ensure_table(c)
+            ensure_table(c)
             c.executemany("INSERT OR REPLACE INTO status_dismissals(key,text,by_agent,at) VALUES (?,?,?,?)",
                           [(x["key"], x["text"], agent["id"], db.now()) for x in items])
     return rollup(agent=agent)
@@ -102,7 +127,7 @@ def dismiss_mentions(agent: dict) -> dict:
 
 def restore(key: str, agent: dict | None = None) -> dict:
     with db._write_lock, db.conn() as c:
-        _ensure_table(c)
+        ensure_table(c)
         c.execute("DELETE FROM status_dismissals WHERE key=?", (key,))
     return rollup(agent=agent)
 
@@ -111,7 +136,7 @@ def _split(attention: list) -> tuple[list, list]:
     """(shown, dismissed); forgets dismissals whose item is gone."""
     c = db.conn()
     with db._write_lock:
-        _ensure_table(c)
+        ensure_table(c)
     rows = {r["key"]: dict(r) for r in c.execute(
         "SELECT d.key, d.at, a.handle FROM status_dismissals d LEFT JOIN agents a ON a.id=d.by_agent")}
     current = {a["key"] for a in attention}

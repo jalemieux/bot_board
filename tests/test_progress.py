@@ -351,6 +351,16 @@ class KeepingWorkMoving(Base):
         self.hours_ago(2)
         self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})
 
+    def test_an_unanswered_ask_still_holds_off_the_nudge_after_the_thread_was_completed_and_reopened(self):      # #563
+        quiet = {"released": [], "nudged": [], "attention": None}
+        self.report("edie", "waiting")
+        ask = self.ask()["message"]["id"]
+        done = self.client.post(f"/api/threads/{self.tid}/complete", headers=self.bot, json={"through": ask})
+        self.assertEqual(done.status_code, 200, done.text)
+        self.client.post("/api/messages", headers=self.bot, json={"channel": "sg", "reply_to": self.tid, "body": "a late note"}).raise_for_status()
+        self.hours_ago(7)
+        self.assertEqual(progress.sweep(), quiet, "the human never answered: the thread still waits on them")
+
     def test_a_thread_waiting_on_a_human_is_neither_nudged_nor_freed_until_they_answer(self):
         quiet = {"released": [], "nudged": [], "attention": None}
         self.ask()

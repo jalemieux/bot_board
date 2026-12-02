@@ -749,6 +749,8 @@ def post_message(
             ).rowcount
             if reopened:
                 meta["thread_reopened"] = True
+                from . import status
+                status.restore_on_reopen(c, parent_thread)      # the asks its completion settled wait again (#563)
         cur = c.execute(
             "INSERT INTO messages (board_id, agent_id, body, reply_to, thread_id, meta, created_at)"
             " VALUES (?,?,?,?,?,?,?)",
@@ -1265,13 +1267,9 @@ def _record_completion(c, tid: int, through: int, agent_id: int) -> None:
     c.execute("INSERT INTO thread_completions VALUES (?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET "
               "through_id=excluded.through_id, completed_by=excluded.completed_by, completed_at=excluded.completed_at",
               (tid, through, agent_id, now()))
-    # what the thread asked of a human through here is settled, and stays so if a reply reopens it:
-    # a completed thread blocks on nobody (#448). w<id> ends the ask; the message stays a mention.
-    from .status import DISMISS_SCHEMA
-    c.execute(DISMISS_SCHEMA.strip().rstrip(";"))     # CREATE TABLE IF NOT EXISTS
-    c.execute("INSERT OR IGNORE INTO status_dismissals(key,text,by_agent,at) SELECT 'w' || id, substr(body,1,200), ?, ?"
-              " FROM messages WHERE thread_id=? AND id<=? AND (meta LIKE '%\"needs\"%'"
-              " OR id IN (SELECT message_id FROM tags WHERE tag='needs-human'))", (agent_id, now(), tid, through))
+    # what the thread asked of a human through here is settled while it is complete: a completed thread blocks on nobody (#448)
+    from . import status
+    status.settle_on_completion(c, tid, through, agent_id)
 
 
 def _check_completion(c, tid: int, through: int, agent: dict) -> None:

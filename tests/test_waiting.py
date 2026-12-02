@@ -135,16 +135,62 @@ class Waiting(unittest.TestCase):
         st = self.status()
         self.assertEqual(st['waiting'], [], 'a completed thread blocks on nobody')
         self.assertEqual([x['key'] for x in st['mentions']], [f'm{ask}'], 'it stays a mention until answered')
-        # a new ask reopens the thread and waits; the settled one does not come back
+        # a reply reopens the thread and the ask comes back: nobody answered it (#563); a bot that did get it elsewhere says so
         again = self.post(self.bot, '@jac one more: tag the release', reply_to=root, meta={'needs': 'jac', 'ask': 'tag it'})
-        self.assertEqual([w['key'] for w in self.status()['waiting']], [f'm{again}'])
-        # a tagged ask is settled the same way
-        tagged = self.post(self.bot, '@jac review please', reply_to=root, tags=['needs-human'])
-        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{again}', f'm{tagged}']))
-        done = self.post(self.bot, 'all done', reply_to=root)
-        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': done}).raise_for_status()
-        self.post(self.bot, 'a late note', reply_to=root)      # reopens the thread
+        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{ask}', f'm{again}']))
+        self.post(self.bot, 'the merge was the answer', reply_to=root, meta={'resolved': True})
+        self.assertEqual(self.status()['waiting'], [], 'resolved is the bot saying it no longer waits')
+
+    def test_asks_come_back_when_a_reply_reopens_a_completed_thread_but_a_dismissal_by_hand_stays(self):
+        # #563: completing records the asks as settled; a reply that reopens the thread undoes only that
+        root = self.post(self.bot, 'work')
+        kept = self.post(self.bot, '@jac first?', reply_to=root, meta={'needs': 'jac', 'ask': 'first'})
+        open_ = self.post(self.bot, '@jac second?', reply_to=root, meta={'needs': 'jac', 'ask': 'second'})
+        tagged = self.post(self.bot, '@jac third, review please', reply_to=root, tags=['needs-human'])
+        self.client.post('/api/status/dismissed', headers=self.jac, json={'key': f'm{kept}'}).raise_for_status()
+        through = self.post(self.bot, 'finished', reply_to=root)
+        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': through}).raise_for_status()
+        self.assertEqual(self.status()['waiting'], [], 'complete: it blocks on nobody')
+        self.post(self.bot, 'one more thing', reply_to=root)       # reopens the thread
+        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{open_}', f'm{tagged}']),
+                         'the asks nobody answered are waiting again; the one the human dismissed is not')
+
+    def test_a_thread_completed_twice_gets_both_completions_asks_back_on_reopen(self):
+        # #563, gina: the second completion must not leave the first one's asks settled for good
+        root = self.post(self.bot, 'work')
+        first = self.post(self.bot, '@jac first?', reply_to=root, meta={'needs': 'jac', 'ask': 'first'})
+        a = self.post(self.bot, 'pausing', reply_to=root)
+        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': a}).raise_for_status()
+        second = self.post(self.bot, '@jac second?', reply_to=root, tags=['needs-human'])
+        b = self.post(self.bot, 'done again', reply_to=root)       # a reply: reopens, then complete again
+        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': b}).raise_for_status()
         self.assertEqual(self.status()['waiting'], [])
+        self.post(self.bot, 'one more thing', reply_to=root)
+        self.assertEqual(sorted(w['key'] for w in self.status()['waiting']), sorted([f'm{first}', f'm{second}']))
+
+    def test_an_ask_settled_by_a_merged_pull_request_stays_settled_when_the_thread_reopens(self):
+        # #563: only what completing recorded comes back; the merge's rows say via 'merge'
+        from app import db, status
+        root = self.post(self.bot, 'work')
+        ask = self.post(self.bot, '@jac merge PR 7?', reply_to=root, meta={'needs': 'jac', 'ask': 'merge', 'pr': 7})
+        c = db.conn()
+        status.ensure_table(c)
+        c.execute("INSERT INTO status_dismissals(key,text,by_agent,at,via) VALUES (?,?,?,?,'merge')", (f'w{ask}', 'merge', 1, db.now()))
+        c.commit()
+        done = self.post(self.bot, 'merged', reply_to=root)
+        self.client.post(f'/api/threads/{root}/complete', headers=self.bot, json={'through': done}).raise_for_status()
+        self.post(self.bot, 'a late note', reply_to=root)
+        self.assertEqual(self.status()['waiting'], [], 'the pull request that settled it merged')
+
+    def test_a_dismissals_table_from_before_the_via_column_is_migrated(self):      # #563
+        import sqlite3
+        from app import status
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE TABLE status_dismissals (key TEXT PRIMARY KEY, text TEXT NOT NULL, by_agent INTEGER NOT NULL, at TEXT NOT NULL)")
+        c.execute("INSERT INTO status_dismissals VALUES ('w1','old',1,'2026-11-01T00:00:00')")
+        status.ensure_table(c)
+        status.ensure_table(c)      # twice: nothing to add the second time
+        self.assertEqual(c.execute("SELECT via FROM status_dismissals").fetchall(), [("",)])
 
     def test_a_needs_human_tag_with_a_mention_waits_too(self):
         m = self.post(self.bot, '@jac please review PR 12', tags=['needs-human'])
