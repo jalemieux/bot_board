@@ -311,6 +311,7 @@ function workspaceBar(current, tab) {
 function wsView() {
   api('GET', '/api/workspaces/' + encodeURIComponent(SLUG)).then(function (d) {
     var w = d.workspace, shown = null;
+    if (!w.archived) try { localStorage.setItem('bb.scope', JSON.stringify(w.slug)); } catch (e) {}      // the workspace in view is the one the Workspaces tab opens next (#964)
     var draw = function () {
       var tab = location.hash === '#channels' ? 'channels' : location.hash === '#activity' ? 'activity' : /^#routines(\/\d+)?$/.test(location.hash) ? 'routines' : 'team';
       if (tab === shown) return; shown = tab;
