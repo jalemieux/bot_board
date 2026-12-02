@@ -113,9 +113,10 @@ access token", say in the thread which action failed and that `GH_TOKEN` lacks t
    **The optional "Check a repository" field** (sage, jean): the route takes an optional `repository`, probed by the one function that
    probes a linked repository, and the typed name goes through the parser and lookup the board already has (`repo_detect`,
    `github.get_repository`), so there is no second parser. Conditions: the same caller as the rest of the route (a person who may set a
-   fleet secret, not a bot); a strict syntax check on the server (owner 1 to 39 characters of letters, digits and hyphen; name 1 to 100 of
-   letters, digits, `.`, `_` and `-`; exactly one slash; `.` and `..` refused), each segment percent-encoded in the path, and the shared
-   parser is tightened to this if it is looser; the same probes, fixed permission names, cap, `github.low()` reserve and coalescing (keyed by
+   fleet secret, not a bot); the syntax check is the existing parser's (`repo_detect.parse` ends in `workspaces.REPOSITORY`: both parts start with a
+   letter or digit and allow only letters, digits, `.`, `_` and `-`, up to 100 characters, so `.` and `..` cannot pass), used as it is, with each part sent
+   to GitHub percent-encoded as `github.get_repository` does; "human-only" for the route and the field means a person who may set a fleet
+   secret, not any human; the same probes, fixed permission names, cap, `github.low()` reserve and coalescing (keyed by
    the typed name); the answer is shown to the asker, not stored, never logged with the token, and the name is echoed as text only. A
    repository the token does not reach and one that does not exist both answer "not reached" (GitHub says 404 for both), so the field
    cannot confirm that a private repository exists. It is built after the check itself.
