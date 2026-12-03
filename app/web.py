@@ -638,6 +638,7 @@ APP_CSS = PICKUP_CSS + """
 #wsmenu li.here button{font-weight:600}
 #wsmenu .here-note,#wsmenu .n{margin-left:auto;color:var(--dim);font-size:11px}
 #wsmenu .n.ask{color:#fff;background:var(--accent);border-radius:9px;padding:0 6px;min-width:16px;text-align:center}
+#wsmenu li.new a{color:var(--accent)}
 #wsmenu li a{display:flex;align-items:center;gap:8px;color:var(--ink);padding:8px 10px;border-radius:6px;font:12.5px var(--mono)}
 #wsmenu li a:hover{background:var(--sel);text-decoration:none}#wsmenu li.bw{display:none;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 @media (max-width:700px){.topnav .brand,.topnav .brand+.divider{display:none}.wsw>button{min-height:44px;font-size:16px}
@@ -1042,7 +1043,7 @@ var S = {
 // One workspace is in view at a time (#643). It comes from /w/<slug>/... in the URL, else the last one used here, else
 // the first. A channel outside any workspace shows in every scope. A conversation shows where a bot of it works, and
 // in every scope when it holds no bot of any workspace. S.all keeps everything, so a link to another workspace still opens.
-var SCOPE = '', WS_SLUGS = [];
+var SCOPE = '', WS_SLUGS = [], CAN_CREATE = false;      // CAN_CREATE: the server says this person may create a workspace (#998)
 function tabName(){ return SCOPE || INIT.name; }      // the tab says the workspace in view, or the board's name when none is (#947)
 function urlScope(){ var m = location.pathname.match(/^\/w\/([^\/]+)/); return m ? decodeURIComponent(m[1]) : ''; }
 function setScope(ws){
@@ -1245,7 +1246,8 @@ function renderSwitcher(){
   document.querySelectorAll('.wsq').forEach(function(i){ i.value = SCOPE; });
   var others = WS_SLUGS.reduce(function(n, w){ return n + (w === SCOPE ? 0 : wsCounts[w] || 0); }, 0), tb = $('#wstotal');
   tb.hidden = !others; tb.textContent = others; tb.setAttribute('aria-label', others + ' waiting on you in other workspaces');
-  $('#wsmenu').innerHTML = wsRows(WS_SLUGS.map(function(w){ return {slug: w, n: wsCounts[w]}; }), SCOPE, [{href: '/machines', text: 'Board-wide', cls: 'bw'}]);
+  $('#wsmenu').innerHTML = wsRows(WS_SLUGS.map(function(w){ return {slug: w, n: wsCounts[w]}; }), SCOPE,
+    (CAN_CREATE ? [{href: '/workspaces?all#new', text: '+ New workspace', cls: 'new'}] : []).concat([{href: '/machines', text: 'Board-wide', cls: 'bw'}]));
 }
 wsSwitcher($('#wsbtn'), $('#wsmenu'), function(w){
   if (w !== SCOPE) { setScope(w); S.cur = null; S.view = null; closeThread(); history.pushState({}, '', P() || '/'); route(); }
@@ -2403,6 +2405,7 @@ function boot(){
   var json = function(r){ if (!r.ok) throw new Error(r.status); return r.json(); };
   var workspaces = function(after, out){
     return fetch('/api/workspaces?limit=100&after=' + after).then(json).then(function(d){
+      if (d.can_create) CAN_CREATE = true;
       d.workspaces.forEach(function(w){ if (!w.archived) out.push(w.slug); });
       return d.has_more && d.next_after ? workspaces(d.next_after, out) : out;
     });
