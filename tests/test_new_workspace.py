@@ -90,6 +90,11 @@ class NewWorkspace(unittest.TestCase):
         page.goto("http://board.test/workspaces?all")
         page.wait_for_selector("button.newws")
         self.assertGreaterEqual(page.evaluate("document.querySelector('button.newws').getBoundingClientRect().height"), 44)
+        page.click("button.newws")
+        for sel in ("#newws input[name=slug]", "#newws input[name=name]", "#newws button[type=submit]"):
+            self.assertGreaterEqual(page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().height"), 44, sel)
+        self.assertGreaterEqual(float(page.evaluate("getComputedStyle(document.querySelector('#newws input[name=slug]')).fontSize").replace("px", "")), 16,
+                                "16px or more, so a phone does not zoom on the focused slug field")
 
 
 if __name__ == "__main__":
