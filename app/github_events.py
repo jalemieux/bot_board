@@ -247,12 +247,14 @@ def _mark(repo: str, events) -> None:
             c.commit()
 
 
-def _forget_old(repo: str) -> None:
-    """The feed holds 300 events at most and about three months: the board keeps its record for two weeks, which is more than any visit needs."""
+def _forget_old(repo: str, in_feed) -> None:
+    """Drop the record of events older than two weeks, but never one the feed still holds: the feed keeps events for about three months, and an
+    event forgotten while it is still in the feed would come back as new at every visit, oldest first (#1000)."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    keep = [str(e["id"]) for e in in_feed if e.get("id") is not None]
     with db._write_lock:
         c = db.conn()
-        c.execute("DELETE FROM github_seen WHERE repo=? AND created_at<?", (repo, cutoff))
+        c.execute("DELETE FROM github_seen WHERE repo=? AND created_at<? AND event_id NOT IN (%s)" % ",".join("?" * len(keep)), (repo, cutoff, *keep))
         c.commit()
 
 
@@ -301,7 +303,7 @@ def poll(ws: dict) -> str:
             except Exception as exc:       # one bad event must not stop the rest
                 print(f"github: event {e.get('id')} of {repo} not posted: {type(exc).__name__}: {exc}", flush=True)
             _mark(repo, [e])
-        _forget_old(repo)
+        _forget_old(repo, events)
         _store(repo, etag=got["etag"], polled_at=now, outcome="missed" if missed else "ok", retry_at=None, interval=got["interval"])
         return "missed" if missed else "ok"
     except _Budget as stop:

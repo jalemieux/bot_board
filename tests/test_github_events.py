@@ -145,6 +145,24 @@ class Poller(Base):
         github_events.init(); github_events.init()
         self.assertEqual(dict((r[0], r[1]) for r in c.execute("SELECT repo, ready FROM github_poll")), {"a/read": 1, "a/never": 0})
 
+    def test_an_old_event_the_feed_still_holds_is_not_forgotten_and_does_not_come_back_as_new(self):      # #1000
+        """The feed keeps events for about three months; the record of them for two weeks. A 30-day-old event is still in the feed."""
+        old_at = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = ev(22000000001, "IssueCommentEvent", {"action": "created", "issue": issue(7, "t", [f"thread:{self.tid}"], pull=True), "comment": {"id": 4, "body": "old"}}, at=old_at)
+        self.feed = [old]
+        self.assertEqual(self.poll(), "ok")          # the first visit marks it
+        self.feed.append(ev(300, "IssueCommentEvent", {"action": "created", "issue": issue(7, "t", [f"thread:{self.tid}"], pull=True), "comment": {"id": 5, "body": "new"}}))
+        self.assertEqual(self.poll(), "ok")
+        lines = [m["body"] for m in self.thread_lines()]
+        self.assertEqual(len(lines), 1, "only the new one: the old one is still in the feed, so its record stays")
+        self.assertIn("> new", lines[0])
+        self.assertNotIn(("comment", "acme", "site", 4), self.calls, "no lookup was spent on the old event")
+        self.assertEqual(sorted(self.calls), [("comment", "acme", "site", 5), ("issue", "acme", "site", 7)])
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM github_seen WHERE event_id='22000000001'").fetchone()[0], 1)
+        self.feed = [self.feed[1]]          # the old one has left the feed: now its record may go
+        self.poll()
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM github_seen WHERE event_id='22000000001'").fetchone()[0], 0)
+
     def test_a_comment_from_a_trusted_author_is_one_line_with_its_text_and_no_mention(self):
         self.start()
         self.feed.append(ev(101, "IssueCommentEvent", {"action": "created", "issue": issue(7, "Add search", [f"thread:{self.tid}"], pull=True),
