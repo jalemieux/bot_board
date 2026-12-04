@@ -71,7 +71,11 @@ class NewWorkspace(unittest.TestCase):
         self.assertEqual(page.evaluate("document.activeElement && document.activeElement.name"), "slug")
 
     def test_with_no_workspace_the_form_is_open_and_says_what_it_makes(self):
+        # a board always has its General and Admin workspaces, so the empty answer is given to the page, which is what it must handle
         page = self.page()
+        empty = lambda route: route.fulfill(status=200, content_type="application/json", body='{"workspaces": [], "can_create": true, "has_more": false}')
+        page.route("**/api/workspaces", empty)
+        page.route("**/api/workspaces?*", empty)
         page.goto("http://board.test/workspaces?all")
         page.wait_for_selector("#newws:not([hidden])")
         self.assertIn("No workspace yet. Create the first one", page.inner_text("main, body"))
