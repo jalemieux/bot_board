@@ -24,6 +24,7 @@ WS_CSS = """
 .ws #wsmenu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:12.5px var(--mono);color:var(--ink);background:none;border:0;border-radius:6px;padding:8px 10px;cursor:pointer}
 .ws #wsmenu button:hover,.ws #wsmenu a:hover{background:var(--sel)}
 .ws #wsmenu a{display:block;font:12.5px var(--mono);color:var(--dim);border-radius:6px;padding:8px 10px;text-decoration:none}
+.ws #wsmenu li.new a{color:var(--accent)}
 .ws #wsmenu li.bw{display:none;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 .ws #wsmenu .here-note,.ws #wsmenu .n{margin-left:auto;color:var(--dim);font-size:11px}
 .ws #wsmenu .n.ask{color:#fff;background:var(--accent);border-radius:9px;padding:0 6px}
@@ -97,6 +98,8 @@ WS_CSS = """
 .ws .dlg textarea,.ws .dlg input[type=text]{font-size:16px}.ws .dlg label.check{min-height:44px;align-items:center}.ws .dlg input[type=checkbox]{width:22px;height:22px}
 .ws .dlg select{min-height:44px;font-size:16px}
 .ws .wsw>button{min-height:44px;font-size:16px}.ws .tabs a{padding:12px 2px}
+.ws #newws input:not([type=checkbox]):not([type=radio]),.ws #newws textarea,.ws #newws select{min-height:44px;font-size:16px}
+.ws #newws button[type=submit]{min-height:44px}.ws #newws label.check{min-height:44px;align-items:center}
 """ + sheet_css(".ws #wsmenu:not([hidden])") + """.ws #wsmenu button,.ws #wsmenu a{min-height:48px;font-size:16px}.ws #wsmenu a{display:flex;align-items:center}.ws #wsmenu li.bw{display:block}
 .ws pre.diff{max-height:50vh}
 .ws .kb-side{max-width:none;flex-basis:100%}.ws .kb-reader{flex-basis:100%}
@@ -105,6 +108,11 @@ WS_CSS = """
 .ws .sub{color:var(--dim);font-size:13px}
 .ws section{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:14px 16px;margin:0 0 14px}
 .ws section h2{margin:0 0 8px;font-size:15px;text-transform:none;letter-spacing:0;display:flex;gap:10px;align-items:baseline}
+.ws .wshead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ws .wshead h1{margin:0}
+.ws button.newws{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:600 13px var(--sans);cursor:pointer}
+.ws section[hidden]{display:none}
+@media (max-width:700px){.ws button.newws{min-height:44px}}
 .ws section h2 small{font:12px var(--mono);color:var(--dim)}
 .ws form{display:grid;gap:8px;margin:6px 0 0}
 .ws label{display:grid;gap:3px;font-size:12px;color:var(--dim);font-family:var(--mono)}
@@ -236,7 +244,9 @@ function listView() {
       location.replace('/workspaces/' + encodeURIComponent(scope)); return;
     }
     root.textContent = '';
-    root.appendChild(h('h1', {text: 'Workspaces'}));
+    var title = h('h1', {text: 'Workspaces'}), create = null;
+    if (d.can_create) create = h('button', {type: 'button', 'class': 'newws', text: '+ New workspace', 'aria-expanded': 'false', 'aria-controls': 'newws'});
+    root.appendChild(h('div', {'class': 'wshead'}, title, create));
     if (moved) {
       if (movedFrom === 'routines') root.appendChild(h('p', {'class': 'sub', role: 'status', text: 'The routines page moved. Each workspace has a Routines tab, the Admin workspace too: open one to see its routines. The ones the board ships, such as the daily review, are in the Admin workspace.'}));
       else root.appendChild(h('p', {'class': 'sub', role: 'status', text: 'The bots page moved. Open a workspace: its Team tab starts, stops and shows its bots. Machines and Configuration have their own pages in the top bar.'}));
@@ -244,8 +254,26 @@ function listView() {
     }
     root.appendChild(h('p', {'class': 'sub', text: 'A workspace is where bots work: its channels, its bots and its knowledge base. A bot sees only its own workspace.'}));
     var mod = moderatorNote(d); if (mod) root.appendChild(mod);
+    // the form sits under the heading, shut until asked for: by the button, by #new in the address, or when there is no workspace yet (#998)
+    var form = null;
+    if (d.can_create) {
+      form = newWorkspace(); form.id = 'newws';
+      var openForm = function (focus) {
+        form.hidden = false; create.setAttribute('aria-expanded', 'true');
+        if (focus) { form.scrollIntoView && form.scrollIntoView({block: 'nearest'}); var slug = form.querySelector('input[name=slug]'); if (slug) slug.focus(); }
+      };
+      form.hidden = true;
+      create.addEventListener('click', function () { if (form.hidden) openForm(true); else { form.hidden = true; create.setAttribute('aria-expanded', 'false'); } });
+      root.appendChild(form);
+      if (!d.workspaces.length) {
+        root.appendChild(h('p', {'class': 'sub', text: 'No workspace yet. Create the first one: it gets a General channel, and a team if you ask for one.'}));
+        openForm(false);
+      } else if (location.hash === '#new') openForm(true);
+    } else {
+      root.appendChild(h('p', {'class': 'sub', id: 'newws-why', role: 'note', text: 'Creating a workspace: only a person signed in on the board page can create one. Sign in there, then come back to this page.'}));
+    }
     var cards = h('div', {'class': 'cards'});
-    if (!d.workspaces.length) cards.appendChild(h('p', {'class': 'sub', text: 'No workspace yet.'}));
+    if (!d.workspaces.length && !d.can_create) cards.appendChild(h('p', {'class': 'sub', text: 'No workspace yet.'}));
     d.workspaces.forEach(function (w) {
       cards.appendChild(h('div', {'class': 'card'},
         h('h3', null, h('a', {href: '/workspaces/' + encodeURIComponent(w.slug), text: w.name || w.slug}),
@@ -256,8 +284,7 @@ function listView() {
           h('span', null, 'bots ', h('b', {text: w.bots.length ? w.bots.map(function (b) { return '@' + b; }).join(', ') : 'none'})))));
     });
     root.appendChild(cards);
-    if (d.can_create) root.appendChild(newWorkspace());
-    if (!ME) root.appendChild(h('p', {'class': 'sub', text: 'Sign in on the board page to create or change workspaces.'}));
+    window.addEventListener('hashchange', function () { if (form && form.hidden && location.hash === '#new') { form.hidden = false; create.setAttribute('aria-expanded', 'true'); var slug = form.querySelector('input[name=slug]'); if (slug) slug.focus(); } });
   }).catch(function (e) { root.textContent = ''; root.appendChild(h('p', {'class': 'msg-err', text: e.message})); });
 }
 function newWorkspace() {
@@ -295,7 +322,8 @@ function workspaceBar(current, tab) {
       var n = x.slug === current ? 0 : counts[x.slug] || 0; others += n;
       return {slug: x.slug, label: x.name, n: n};
     });
-    menu.innerHTML = wsRows(items, current, [{href: '/workspaces?all', text: 'All workspaces'}, {href: '/machines', text: 'Board-wide', cls: 'bw'}]);
+    menu.innerHTML = wsRows(items, current, [{href: '/workspaces?all', text: 'All workspaces'}].concat(r[0].can_create ? [{href: '/workspaces?all#new', text: '+ New workspace', cls: 'new'}] : [],
+      [{href: '/machines', text: 'Board-wide', cls: 'bw'}]));
     total.textContent = others; total.hidden = !others;
   });
   wsSwitcher(btn, menu, function (w) {
