@@ -933,6 +933,14 @@ function stopDialog(b, kill, ctx) {
         .catch(function (e) { el.disabled = false; fail(e.message); });
     }}]);
 }
+// The switch for how a bot takes new threads, after the board has taken the change (#1002). It acts at once, on the board's own data, so the drawer
+// is not reloaded (a reload closed it and the confirmation was out of view): the switch, the fact line and a note beside it change in place.
+function claimsChanged(b, to, sw, fact, say) {
+  b.claims = to;
+  sw.setAttribute('aria-checked', String(to === 'open'));
+  fact.textContent = to === 'mentioned' ? 'no, works when mentioned' : 'yes';
+  say.textContent = to === 'open' ? 'Now takes new work.' : 'Now works only when a thread mentions it.';
+}
 // A bot's drawer (#18527): facts, the threads it holds, and one action for each thing a manager changes. Each calls the endpoint the
 // bots page used, and asks again before anything that cannot be undone.
 function drawer(b, up, ctx) {
@@ -943,7 +951,8 @@ function drawer(b, up, ctx) {
                ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says']].filter(function (x) { return x[1]; });
   var why = [b.problem, st.reason, up ? b.health : ''].filter(Boolean);
   why.forEach(function (t) { d.appendChild(h('p', {'class': 'warn', text: t})); });      // what is wrong comes first
-  d.appendChild(h('div', {'class': 'd-facts'}, facts.map(function (x) { return h('span', null, x[0] + ' ', h('b', {text: x[1]})); })));
+  var takesFact = null;      // the "takes new work" value, changed in place by its switch
+  d.appendChild(h('div', {'class': 'd-facts'}, facts.map(function (x) { var v = h('b', {text: x[1]}); if (x[0] === 'takes new work') takesFact = v; return h('span', null, x[0] + ' ', v); })));
   var vtext = function (label, v, dflt) { return h('p', {'class': 'sub clamp'}, h('b', {text: label + ': '}), v ? v : h('span', {'class': 'dim', text: 'the fleet default, until set'})); };
   d.appendChild(vtext('Voice', b.voice)); d.appendChild(vtext('Personality', b.personality));
   var held = b.open_threads || 0, list = b.open_thread_list || [];
@@ -984,9 +993,12 @@ function drawer(b, up, ctx) {
           .then(function () { done(close, 'The role of @' + b.handle + ' is now ' + sel.value + (fresh.checked ? ', with a new session.' : '.')); }).catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   });
+  var swSaid = h('span', {'class': 'sub', role: 'status'});
   var sw = act('Takes new work', function () {
     var to = b.claims === 'mentioned' ? 'open' : 'mentioned';
-    api('PUT', url + '/claims', {claims: to}).then(function () { ctx.said('@' + b.handle + (to === 'open' ? ' now takes new work.' : ' now works only when a thread mentions it.'), true); ctx.again(); }).catch(function (e) { ctx.said(e.message); });
+    sw.disabled = true;
+    api('PUT', url + '/claims', {claims: to}).then(function () { sw.disabled = !ctx.canAct; claimsChanged(b, to, sw, takesFact || h('b'), swSaid); swSaid.className = 'sub msg-ok'; })
+      .catch(function (e) { sw.disabled = !ctx.canAct; swSaid.className = 'sub msg-err'; swSaid.textContent = e.message; });
   }, 'quiet switch');
   sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(b.claims !== 'mentioned'));
   act('channels…', function () {
@@ -1035,7 +1047,7 @@ function drawer(b, up, ctx) {
         api('PUT', url, {host: b._host, run: false, kill: true, harness: b.harness || null}).then(function () { done(close, 'Kill asked for @' + b.handle + '.'); }).catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   }, 'quiet danger');
-  d.appendChild(acts);
+  d.appendChild(acts); d.appendChild(swSaid);
   if (b.host_flag) d.appendChild(hostBlock(b, ctx));
   return d;
 }
