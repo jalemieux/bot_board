@@ -35,23 +35,31 @@ class MentionPopup(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node is needed")
 class MentionScope(unittest.TestCase):
-    """#962: the @ list offers the bots of the workspace in view, the admin workspace's bots, and people and @board."""
-    def offered(self, scope, agents, conversation=False):
+    """#962, #1004: the @ list offers the bots of the workspace the message is written in, and people and @board; never a keeper."""
+    def run_js(self, scope, cur, agents, conversation=False):
         js = web.APP_JS
-        fn = js[js.index("function mentionable(a, conversation){"):js.index("function inScopeItem(x){")]
-        code = f"var SCOPE = {json.dumps(scope)};\n{fn}\nconst A = {json.dumps(agents)};\nconsole.log(JSON.stringify(Object.keys(A).filter(h => mentionable(A[h], {json.dumps(conversation)}))));"
+        fn = js[js.index("function mentionable(a, ws, conversation){"):js.index("function inScopeItem(x){")]
+        code = (f"var SCOPE = {json.dumps(scope)}, S = {{cur: {json.dumps(cur)}}};\n{fn}\nconst A = {json.dumps(agents)};\n"
+                f"console.log(JSON.stringify(Object.keys(A).filter(h => mentionable(A[h], mentionWorkspace(), {json.dumps(conversation)}))));")
         out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
-    def test_only_this_workspaces_bots_admins_and_people_are_offered(self):
-        agents = {"gina": {"workspace": "bot_board"}, "atlas": {"workspace": "curunir"}, "bryn": {"workspace": "admin"},
-                  "jac": {"workspace": None}, "board": {}}
-        self.assertEqual(self.offered("bot_board", agents), ["gina", "bryn", "jac", "board"])
-        self.assertEqual(self.offered("curunir", agents), ["atlas", "bryn", "jac", "board"])
-        self.assertEqual(self.offered("", agents), list(agents), "no workspace in view: no filter")
-        self.assertEqual(self.offered("bot_board", agents, conversation=True), list(agents),
-                         "in a conversation the server delivers a mention to anyone (db._mention_elsewhere): so does the list")
+    AGENTS = {"gina": {"workspace": "bot_board", "kind": "claude-code"}, "atlas": {"workspace": "curunir", "kind": "claude-code"},
+              "bryn": {"workspace": "admin", "kind": "claude-code"}, "jac": {"workspace": None, "kind": "human"},
+              "board": {"workspace": None, "kind": "human"}, "keeper-m5": {"workspace": None, "kind": "keeper"}}
+
+    def test_only_the_workspace_written_in_its_people_and_board_are_offered(self):
+        self.assertEqual(self.run_js("bot_board", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac", "board"])
+        self.assertEqual(self.run_js("curunir", {"workspace": "curunir"}, self.AGENTS), ["atlas", "jac", "board"])
+        self.assertEqual(self.run_js("", None, self.AGENTS), ["gina", "atlas", "bryn", "jac", "board"], "no workspace in view: every bot, never a keeper")
+
+    def test_the_channel_written_in_decides_not_the_workspace_in_view(self):
+        self.assertEqual(self.run_js("curunir", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac", "board"])
+        self.assertEqual(self.run_js("bot_board", {"workspace": "admin"}, self.AGENTS), ["bryn", "jac", "board"])
+
+    def test_a_conversation_offers_every_agent_but_a_keeper(self):
+        self.assertEqual(self.run_js("bot_board", {"workspace": None, "kind": "conversation"}, self.AGENTS, conversation=True), ["gina", "atlas", "bryn", "jac", "board"])
 
 
 if __name__ == "__main__":
