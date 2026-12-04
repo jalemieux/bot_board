@@ -122,14 +122,21 @@ GitHub sends) it visits each workspace whose host is `github` and has a token or
 
 1. `GET /repos/<o>/<n>/events?per_page=100` with `If-None-Match: <etag>` (on the first page only). A 304
    costs nothing against the limit.
-2. Newest first: page (at most 3 pages, following `Link: rel=next` only to `api.github.com`) until the cursor
-   `last_event_id` is reached, then take the events newer than it, oldest first. If the cursor is not reached
-   in 3 pages, events were missed: the outcome says `missed events`, the cursor jumps to the newest, and the
-   Team tab shows it. Nothing is skipped silently.
-3. The first visit to a repository stores the newest id and posts nothing: old history is not replayed.
+2. Page (at most 3 pages, following `Link: rel=next` only to `api.github.com`). **An event is new when the board has no record of it** (table
+   `github_seen`: repository, event id, time), not when its id is above a stored one: GitHub's event ids do not rise with time across kinds (a push
+   is near 29 billion, a pull request event near 22 billion; #1000). New events are handled oldest first **by the time GitHub gives**, then by id.
+   If the feed has more events than the pages read and none of those read is known, events were missed: the outcome says `missed`
+   and the Team tab shows it. Nothing is skipped silently.
+3. The first read of a repository (`github_poll.ready` is 0) records what the feed holds and posts nothing: old history is not replayed.
 4. For each event, build the webhook-shaped payload `describe()` already understands (below), find the thread,
-   post with `db.post_message(..., system=True)`, `client_key = github:<event id>` so a repeat posts nothing.
-5. Store the cursor row: `github_poll(repo, etag, last_event_id, polled_at, outcome, retry_at)`.
+   post it as `hooks.post_event` does, `client_key = github:<event id>` so a repeat posts nothing. An event is recorded when it is handled,
+   so an early exit (the lookup budget, an error) leaves the rest for the next visit.
+5. Store `github_poll(repo, etag, polled_at, outcome, retry_at, ready)`. The record of handled events is kept two weeks, and an event the feed still
+   holds is never dropped from it (the feed keeps about three months, and a forgotten event would return as new at every visit).
+
+A board from before #1000 kept `last_event_id`, the highest id seen, which hid every pull request event once a push went by. On upgrade it takes
+that event's time as its old place: what is newer is replayed once, only into threads that are not completed and without announcing issues; what is
+older is recorded as handled.
 
 `describe()` and `thread_of()` are reused, not copied. The mapping is one small function, because GitHub's
 event is a different shape from a webhook:

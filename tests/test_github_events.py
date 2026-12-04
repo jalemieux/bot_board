@@ -4,6 +4,7 @@ python -m unittest discover -s tests."""
 import sys
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -14,8 +15,10 @@ from app import db, github, github_events, hooks, repo_detect, workspaces      #
 REPO = "acme/site"
 
 
-def ev(i, kind, payload, actor="alice"):
-    return {"id": str(i), "type": kind, "actor": {"login": actor}, "repo": {"name": REPO}, "payload": payload}
+def ev(i, kind, payload, actor="alice", at=None):
+    """An event; `at` is when it happened (default: the id as seconds past a fixed time, so ids and times agree unless a test says otherwise)."""
+    when = at or (datetime(2026, 12, 2, 10, 0, 0) + timedelta(seconds=int(i))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"id": str(i), "type": kind, "created_at": when, "actor": {"login": actor}, "repo": {"name": REPO}, "payload": payload}
 
 
 def issue(n, title="Fix it", labels=(), pull=False, url=None):
@@ -73,8 +76,92 @@ class Poller(Base):
         self.feed = [ev(100, "IssueCommentEvent", {"action": "created", "issue": issue(7, labels=[f"thread:{self.tid}"], pull=True), "comment": {"id": 1, "body": "old"}})]
         self.assertEqual(self.poll(), "ok")
         self.assertEqual(self.thread_lines(), [])
-        row = db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()
-        self.assertEqual(row[0], 100)
+        self.assertEqual([r[0] for r in db.conn().execute("SELECT event_id FROM github_seen")], ["100"], "it remembers what it saw and posts none of it")
+
+    def test_event_ids_do_not_rise_with_time_and_a_push_does_not_hide_a_pull_request(self):      # #1000
+        """GitHub's ids: a push is near 29 billion, a pull request event near 22 billion, and the pull request event is later."""
+        self.start()
+        self.feed.append(ev(29134876359, "PushEvent", {}, at="2026-12-03T03:45:39Z"))
+        self.assertEqual(self.poll(), "ok")
+        self.pulls[9] = {"number": 9, "title": "Add search", "body": "b", "author_association": "MEMBER", "merged": True,
+                         "html_url": "https://github.com/acme/site/pull/9", "labels": [{"name": f"thread:{self.tid}"}]}
+        self.feed.append(ev(22298289505, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, actor="bob", at="2026-12-04T17:59:27Z"))
+        self.feed.append(ev(22297587978, "PullRequestReviewEvent", {"action": "created", "pull_request": {"number": 9}, "review": {"id": 3, "state": "approved", "body": "lgtm"}},
+                            actor="gina", at="2026-12-04T17:52:41Z"))
+        self.assertEqual(self.poll(), "ok")
+        lines = [m["body"] for m in self.thread_lines()]
+        self.assertEqual(len(lines), 2, lines)
+        self.assertTrue(lines[0].startswith("GitHub: gina approved PR #9"), "oldest first by time, not by id: " + lines[0])
+        self.assertTrue(lines[1].startswith("GitHub: bob merged PR #9"))
+        self.assertEqual(self.poll(), "ok")
+        self.assertEqual(len(self.thread_lines()), 2, "and none twice")
+
+    def test_a_board_from_before_replays_what_it_missed_once_not_into_a_completed_thread_and_announces_nothing(self):      # #1000
+        other = self.call('POST', '/api/messages', {'channel': 'game', 'body': 'finished work'}, auth=self.human, expected=201)['message']['id']
+        self.call('POST', f'/api/threads/{other}/complete', {'through': other}, auth=self.human, expected=200)
+        for n, tid in ((9, self.tid), (10, other)):
+            self.pulls[n] = {"number": n, "title": f"p{n}", "body": "", "author_association": "OWNER", "html_url": f"https://github.com/acme/site/pull/{n}",
+                             "labels": [{"name": f"thread:{tid}"}]}
+        old = ev(22000000001, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, at="2026-12-03T02:00:00Z")
+        anchor = ev(29134876359, "PushEvent", {}, at="2026-12-03T03:45:39Z")
+        later = [ev(22000000002, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, actor="bob", at="2026-12-04T09:00:00Z"),
+                 ev(22000000003, "PullRequestEvent", {"action": "merged", "number": 10, "pull_request": {"number": 10}}, actor="bob", at="2026-12-04T10:00:00Z"),
+                 ev(22000000004, "IssuesEvent", {"action": "opened", "issue": issue(12, "A new one")}, actor="bob", at="2026-12-04T11:00:00Z")]
+        db.conn().execute("INSERT INTO github_poll (repo, etag, last_event_id, polled_at, outcome, interval, ready) VALUES (?, 'e0', ?, NULL, 'ok', 60, 1)", (REPO, 29134876359))
+        db.conn().commit()
+        self.feed = [old, anchor] + later
+        self.assertEqual(self.poll(), "ok")
+        lines = [m["body"] for m in self.thread_lines()]
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith("GitHub: bob merged PR #9"), "only what is newer than the old place, and only into a thread that is open")
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM messages WHERE json_extract(meta,'$.event')='issue_announced'").fetchone()[0], 0, "a missed issue is not announced late")
+        self.assertEqual(db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()[0], 0, "the old place is retired")
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM github_seen").fetchone()[0], 5, "everything in the feed is handled now")
+        self.poll()
+        self.assertEqual(len(self.thread_lines()), 1, "once")
+
+    def test_an_old_place_the_feed_no_longer_holds_starts_from_now(self):      # #1000
+        db.conn().execute("INSERT INTO github_poll (repo, etag, last_event_id, polled_at, outcome, interval, ready) VALUES (?, 'e0', 555, NULL, 'ok', 60, 1)", (REPO,))
+        db.conn().commit()
+        self.pulls[9] = {"number": 9, "title": "p", "body": "", "author_association": "OWNER", "html_url": "https://github.com/acme/site/pull/9", "labels": [{"name": f"thread:{self.tid}"}]}
+        self.feed = [ev(22000000002, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}})]
+        self.assertEqual(self.poll(), "ok")
+        self.assertEqual(self.thread_lines(), [], "no anchor to say what was missed: nothing is replayed")
+
+    def test_a_row_made_by_a_failure_is_not_a_first_read_flood(self):      # #1000
+        self.pulls[9] = {"number": 9, "title": "p", "body": "", "author_association": "OWNER", "html_url": "https://github.com/acme/site/pull/9", "labels": [{"name": f"thread:{self.tid}"}]}
+        with mock.patch.object(github, "get_events", side_effect=github.GitHubError("limit", "rate_limited", "2999-01-01T00:00:00+00:00")):
+            self.assertEqual(github_events.poll(self.ws()), "rate_limited")
+        db.conn().execute("UPDATE github_poll SET polled_at=NULL, retry_at=NULL"); db.conn().commit()
+        self.feed = [ev(22000000002, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}})]
+        self.assertEqual(self.poll(), "ok")
+        self.assertEqual(self.thread_lines(), [], "the first read of a feed marks it, whatever rows a failure left")
+
+    def test_the_ready_column_is_added_to_an_old_table_and_set_for_a_row_that_has_read(self):      # #1000
+        c = db.conn()
+        c.executescript("DROP TABLE github_poll; CREATE TABLE github_poll (repo TEXT PRIMARY KEY COLLATE NOCASE, etag TEXT NOT NULL DEFAULT '',"
+                        " last_event_id INTEGER NOT NULL DEFAULT 0, polled_at TEXT, outcome TEXT NOT NULL DEFAULT '', retry_at TEXT, interval INTEGER NOT NULL DEFAULT 60);"
+                        " INSERT INTO github_poll (repo, etag, last_event_id) VALUES ('a/read', 'e1', 5), ('a/never', '', 0);")
+        github_events.init(); github_events.init()
+        self.assertEqual(dict((r[0], r[1]) for r in c.execute("SELECT repo, ready FROM github_poll")), {"a/read": 1, "a/never": 0})
+
+    def test_an_old_event_the_feed_still_holds_is_not_forgotten_and_does_not_come_back_as_new(self):      # #1000
+        """The feed keeps events for about three months; the record of them for two weeks. A 30-day-old event is still in the feed."""
+        old_at = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = ev(22000000001, "IssueCommentEvent", {"action": "created", "issue": issue(7, "t", [f"thread:{self.tid}"], pull=True), "comment": {"id": 4, "body": "old"}}, at=old_at)
+        self.feed = [old]
+        self.assertEqual(self.poll(), "ok")          # the first visit marks it
+        self.feed.append(ev(300, "IssueCommentEvent", {"action": "created", "issue": issue(7, "t", [f"thread:{self.tid}"], pull=True), "comment": {"id": 5, "body": "new"}}))
+        self.assertEqual(self.poll(), "ok")
+        lines = [m["body"] for m in self.thread_lines()]
+        self.assertEqual(len(lines), 1, "only the new one: the old one is still in the feed, so its record stays")
+        self.assertIn("> new", lines[0])
+        self.assertNotIn(("comment", "acme", "site", 4), self.calls, "no lookup was spent on the old event")
+        self.assertEqual(sorted(self.calls), [("comment", "acme", "site", 5), ("issue", "acme", "site", 7)])
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM github_seen WHERE event_id='22000000001'").fetchone()[0], 1)
+        self.feed = [self.feed[1]]          # the old one has left the feed: now its record may go
+        self.poll()
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM github_seen WHERE event_id='22000000001'").fetchone()[0], 0)
 
     def test_a_comment_from_a_trusted_author_is_one_line_with_its_text_and_no_mention(self):
         self.start()
@@ -155,10 +242,11 @@ class Poller(Base):
                              "labels": [{"name": f"thread:{self.tid}"}]}
         self.feed = [ev(5000 + n, "PullRequestEvent", {"action": "opened", "number": n, "pull_request": {"number": n}}) for n in range(1, 61)]
         self.poll(complete=False)       # the feed had more pages than were read: the oldest event is far past the cursor
-        stored = db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()[0]
-        self.assertEqual(stored, 5000 + github_events.MAX_LOOKUPS, "the cursor stands where the visit stopped, not at the newest event")
+        count = lambda: db.conn().execute("SELECT COUNT(*) FROM github_seen").fetchone()[0]
+        stored = count()
+        self.assertEqual(stored, 1 + github_events.MAX_LOOKUPS, "the visit marked what it handled, not the events it did not reach")
         self.poll(complete=False)
-        self.assertGreater(db.conn().execute("SELECT last_event_id FROM github_poll").fetchone()[0], stored)
+        self.assertGreater(count(), stored)
 
     def test_when_the_hour_is_nearly_spent_only_the_calls_that_cannot_wait_are_made_and_the_card_says_why(self):
         self.start()
@@ -311,7 +399,8 @@ class Poller(Base):
         self.start()
         self.feed = [ev(i, "PushEvent", {}) for i in range(300, 310)]
         self.assertEqual(self.poll(complete=False), "missed")
-        self.assertEqual(db.conn().execute("SELECT last_event_id, outcome FROM github_poll").fetchone()[:], (309, "missed"))
+        self.assertEqual(db.conn().execute("SELECT outcome FROM github_poll").fetchone()[0], "missed")
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM github_seen").fetchone()[0], 11, "and what it read is handled now")
 
     def test_an_unchanged_feed_costs_a_304_and_the_interval_is_kept(self):
         self.start()
