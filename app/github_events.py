@@ -32,6 +32,14 @@ class _Budget(Exception):
         self.low = low
 
 SCHEMA = """
+-- The events the board has handled, per repository (#1000). GitHub's event ids do not rise with time across kinds (a push is near 29
+-- billion, a pull request event near 22 billion), so "newer than the highest id seen" drops events: what is new is what is not here.
+CREATE TABLE IF NOT EXISTS github_seen (
+    repo TEXT NOT NULL COLLATE NOCASE,
+    event_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (repo, event_id)
+);
 CREATE TABLE IF NOT EXISTS github_poll (
     repo TEXT PRIMARY KEY COLLATE NOCASE,
     etag TEXT NOT NULL DEFAULT '',
@@ -39,7 +47,8 @@ CREATE TABLE IF NOT EXISTS github_poll (
     polled_at TEXT,
     outcome TEXT NOT NULL DEFAULT '',
     retry_at TEXT,
-    interval INTEGER NOT NULL DEFAULT 60
+    interval INTEGER NOT NULL DEFAULT 60,
+    ready INTEGER NOT NULL DEFAULT 0      -- the feed has been read once: what it held then is handled, what comes later is new (#1000)
 );
 """
 
@@ -52,7 +61,12 @@ REVIEW_KINDS = {"approved": "pull_request_review_approved", "changes_requested":
 
 def init() -> None:
     with db._write_lock:
-        db.conn().executescript(SCHEMA)
+        c = db.conn()
+        c.executescript(SCHEMA)
+        if "ready" not in {r["name"] for r in c.execute("PRAGMA table_info(github_poll)")}:
+            c.execute("ALTER TABLE github_poll ADD COLUMN ready INTEGER NOT NULL DEFAULT 0")
+            c.execute("UPDATE github_poll SET ready=1 WHERE etag != '' OR last_event_id > 0")      # a row that has read a feed before this column
+            c.commit()
 
 
 def status(repo: str) -> dict:
@@ -172,8 +186,9 @@ def thread_by_label(payload: dict) -> int | None:
     return None
 
 
-def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
-    """Post one event; the outcome in words for the log. Raises GitHubError when GitHub could not be asked."""
+def deliver(ws: dict, repo: str, e: dict, ps: Pass, replay: bool = False) -> str:
+    """Post one event; the outcome in words for the log. Raises GitHubError when GitHub could not be asked. `replay`: the event is one the board
+    missed (#1000): it is not announced, and it does not go into a completed thread."""
     built = build(ps, e)
     if built == "silent":
         return "ignored: from someone you do not know"
@@ -192,6 +207,8 @@ def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
         if tid is not None and name == "issues" and payload["action"] == "opened":
             return "replayed"
     if tid is None:
+        if replay:
+            return "ignored: a missed event does not announce"
         if name == "issues" and payload["action"] == "opened":
             title = " ".join(str(issue.get("title") or "").split())[:TITLE_MAX] or f"opened by {payload['sender']['login']}, from someone you do not know"
             tid, why = hooks.announce("github", ws, repo, issue["number"], title, issue.get("html_url") or "")
@@ -199,7 +216,7 @@ def deliver(ws: dict, repo: str, e: dict, ps: Pass) -> str:
         return "ignored: no thread:<id> label"
     if stranger:
         what += " " + hooks.STRANGER_MARK
-    res = hooks.post_event("github", repo, tid, what, excerpt, obj, payload, e.get("type", ""), str(e.get("id")), stranger)
+    res = hooks.post_event("github", repo, tid, what, excerpt, obj, payload, e.get("type", ""), str(e.get("id")), stranger, quiet=replay)
     return "ignored: " + res["ignored"] if res.get("ignored") else "replayed" if res.get("replayed") else "posted"
 
 
@@ -213,6 +230,30 @@ def _store(repo: str, **fields) -> None:
 
 def _later(seconds: int) -> str:
     return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def _when(e: dict) -> tuple:
+    """The order of events: by the time GitHub says they happened, then by id. Never by id alone: ids do not rise with time (#1000)."""
+    return (str(e.get("created_at") or ""), int(e.get("id") or 0))
+
+
+def _mark(repo: str, events) -> None:
+    """Remember these events as handled."""
+    rows = [(repo, str(e["id"]), str(e.get("created_at") or "")) for e in events if e.get("id") is not None]
+    if rows:
+        with db._write_lock:
+            c = db.conn()
+            c.executemany("INSERT OR IGNORE INTO github_seen (repo, event_id, created_at) VALUES (?,?,?)", rows)
+            c.commit()
+
+
+def _forget_old(repo: str) -> None:
+    """The feed holds 300 events at most and about three months: the board keeps its record for two weeks, which is more than any visit needs."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with db._write_lock:
+        c = db.conn()
+        c.execute("DELETE FROM github_seen WHERE repo=? AND created_at<?", (repo, cutoff))
+        c.commit()
 
 
 def poll(ws: dict) -> str:
@@ -231,29 +272,36 @@ def poll(ws: dict) -> str:
         if got["status"] == 304:
             _store(repo, polled_at=now, outcome="ok", retry_at=None, interval=got["interval"])
             return "ok"
-        events = sorted(got["events"], key=lambda e: int(e.get("id") or 0))
-        last = row["last_event_id"] if row else 0
-        if row is None:         # the first visit starts from now: GitHub's history is not replayed
-            _store(repo, etag=got["etag"], last_event_id=int(events[-1]["id"]) if events else 0, polled_at=now, outcome="ok", interval=got["interval"])
+        events = sorted(got["events"], key=_when)
+        if row is None or not row["ready"]:         # the first read starts from now: GitHub's history is not replayed
+            _mark(repo, events)
+            _store(repo, etag=got["etag"], polled_at=now, outcome="ok", interval=got["interval"], ready=1)
             return "ok"
-        fresh = [e for e in events if int(e.get("id") or 0) > last]
-        missed = not got["complete"] and bool(events) and int(events[0]["id"]) > last
-        done, to_the_end = last, False
-        try:
-            for e in fresh:
-                try:
-                    deliver(ws, repo, e, ps)
-                except (github.GitHubError, _Budget):
-                    raise
-                except Exception as exc:       # one bad event must not stop the rest
-                    print(f"github: event {e.get('id')} of {repo} not posted: {type(exc).__name__}: {exc}", flush=True)
-                done = int(e["id"])
-            to_the_end = True
-        finally:
-            # the cursor jumps to the newest event only when the visit read them all; an early exit keeps its place
-            place = int(events[-1]["id"]) if missed and to_the_end else done
-            if place > last:
-                _store(repo, last_event_id=place)
+        seen = {r[0] for r in db.conn().execute("SELECT event_id FROM github_seen WHERE repo=?", (repo,))}
+        replay = False
+        if row["last_event_id"] and not seen:
+            # a board from before #1000 kept the highest event id it had seen, which stopped it taking pull request events once a push went by.
+            # Its place is the time of that event, if the feed still holds it: what is newer is replayed once (into threads that are not completed),
+            # what is older is marked handled. If the feed no longer holds it, the board starts from now, as on a first visit.
+            anchor = next((e for e in events if int(e.get("id") or 0) == row["last_event_id"]), None)
+            cutoff = str(anchor.get("created_at") or "") if anchor else None
+            old = [e for e in events if cutoff is None or str(e.get("created_at") or "") <= cutoff]
+            _mark(repo, old)
+            seen = {str(e["id"]) for e in old}
+            replay = cutoff is not None
+            _store(repo, last_event_id=0)
+        fresh = [e for e in events if str(e.get("id")) not in seen]
+        # more events than the pages read, and none of the ones read is known: some were never seen
+        missed = not got["complete"] and bool(seen) and not any(str(e.get("id")) in seen for e in events)
+        for e in fresh:
+            try:
+                deliver(ws, repo, e, ps, replay)
+            except (github.GitHubError, _Budget):
+                raise       # this event and the rest wait: they are not marked, so the next visit takes them
+            except Exception as exc:       # one bad event must not stop the rest
+                print(f"github: event {e.get('id')} of {repo} not posted: {type(exc).__name__}: {exc}", flush=True)
+            _mark(repo, [e])
+        _forget_old(repo)
         _store(repo, etag=got["etag"], polled_at=now, outcome="missed" if missed else "ok", retry_at=None, interval=got["interval"])
         return "missed" if missed else "ok"
     except _Budget as stop:

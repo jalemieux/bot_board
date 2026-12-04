@@ -315,7 +315,11 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   Repeated input is answered from a 60-second cache.
 - **GitHub's events (#944).** Every `GITHUB_POLL_INTERVAL` seconds (default 60, never under a minute; `BOT_BOARD_GITHUB=0` turns it off) the
   board visits each active workspace whose repository is on GitHub: one request, free when nothing changed (an ETag), a few pages
-  when something did. A first visit starts from now; GitHub's history is not replayed. A thread comes from the `thread:<id>` label
+  when something did. A first visit starts from now; GitHub's history is not replayed. The board remembers the events it has handled (table `github_seen`, two weeks)
+  and treats every other event in the feed as new; it posts them oldest first by the time GitHub gives, never by id, because GitHub's event
+  ids do not rise with time across kinds (a push is near 29 billion, a pull request event near 22 billion; #1000). A board from before that fix
+  kept the highest id it had seen: it replays, once, what is newer than that event's time, into threads that are not completed and without
+  announcing issues, and marks the rest handled. A thread comes from the `thread:<id>` label
   only (the body link of a Forgejo issue is not used: a stranger could write one). A new issue with no thread is announced in General, as
   on Forgejo, with the same cap. The title of an issue or pull request, and the text of a comment or review, are shown only when its
   author's `author_association` is OWNER, MEMBER or COLLABORATOR. A comment or review by anyone else posts nothing (each would wake the

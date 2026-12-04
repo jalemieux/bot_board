@@ -365,17 +365,20 @@ STRANGER_CAP = 3        # lines about a stranger's issue or pull request per thr
 
 
 def post_event(host: str, repo: str, tid: int, what: str, excerpt: str, obj: dict, payload: dict, label: str, delivery,
-               stranger: bool = False) -> dict:
+               stranger: bool = False, quiet: bool = False) -> dict:
     """Post one forge event into thread `tid` as a line from the board (the one way, for both hosts, #944): the thread's root, the
     workspace check, the line and its `meta`, the post (a repeat of `delivery` posts nothing), and the settling of the asks a merged pull
     request closes. Returns {"status": 201, "message", "thread"}, {"status": 200, "replayed": True, ...} or {"status": 202, "ignored": why}.
     `what` and `excerpt` are already safe to show; the host is only a word in the line and a field in `meta` (absent for Forgejo).
     `stranger`: the line is about something a person nobody can vouch for wrote (#944). Such a line never goes into a completed thread,
-    which a line would reopen, and at most STRANGER_CAP go into one thread in an hour: a stranger cannot keep waking a worker."""
+    which a line would reopen, and at most STRANGER_CAP go into one thread in an hour: a stranger cannot keep waking a worker.
+    `quiet`: an event the board missed and now catches up on (#1000): it never goes into a completed thread either."""
     root = db.get_message(tid)
     if root is None:
         return {"status": 202, "ignored": f"thread {tid} does not exist on this board", "event": label}
     tid = root["thread_id"] or root["id"]
+    if quiet and db.conn().execute("SELECT 1 FROM thread_completions WHERE thread_id=?", (tid,)).fetchone():
+        return {"status": 202, "ignored": f"thread {tid} is completed, and a late event does not reopen it", "event": label}
     if stranger:
         if db.conn().execute("SELECT 1 FROM thread_completions WHERE thread_id=?", (tid,)).fetchone():
             return {"status": 202, "ignored": f"thread {tid} is completed, and a stranger's issue does not reopen it", "event": label}
