@@ -1768,13 +1768,13 @@ function unreadGroup(b){
 // first what bots marked as waiting on them, with the ask, then the other @mentions. An item leaves
 // when the human answers in its thread, its asker marks it resolved, or the human says done.
 S.status = null; S.mmsgs = {}; S.mretry = {};
-// who the @ popup offers (#1004, jac): the bots of the workspace the message is being written in, and whoever belongs to no workspace (people,
-// @board). A machine keeper or a cron is never offered: nobody writes to one. In a conversation, everyone else. `ws` is the workspace of the
-// channel being written in (see mentionWorkspace), not the one in view. The server delivers a mention of another workspace's bot too (the
-// admin workspace's bots always, db._mention_elsewhere): typing the whole handle still works, the list just does not offer it.
+// who the @ popup offers (#1004, #1006, jac): with a workspace in view (the one of the channel being written in, see mentionWorkspace), its bots and
+// the people; a bot that belongs to no workspace is not offered. A machine keeper, a cron (@board, @routines) and a CI bot are never offered: nobody
+// writes to them. With no workspace in view and in a conversation, every other agent. The server delivers a mention of another workspace's bot
+// too (the admin workspace's bots always, db._mention_elsewhere): typing the whole handle still works, the list just does not offer it.
 function mentionable(a, ws, conversation){
-  if (a.kind === 'keeper' || a.kind === 'cron') return false;
-  return !!conversation || !ws || !a.workspace || a.workspace === ws;
+  if (['keeper', 'cron', 'ci'].indexOf(a.kind) >= 0) return false;
+  return !!conversation || !ws || a.kind === 'human' || a.workspace === ws;
 }
 function mentionWorkspace(){ return S.cur && S.cur.workspace ? S.cur.workspace : SCOPE; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view

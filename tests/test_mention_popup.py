@@ -35,7 +35,7 @@ class MentionPopup(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node is needed")
 class MentionScope(unittest.TestCase):
-    """#962, #1004: the @ list offers the bots of the workspace the message is written in, and people and @board; never a keeper."""
+    """#962, #1004: the @ list offers the bots of the workspace the message is written in, and people; never a keeper, cron or CI bot, nor a bot with no workspace."""
     def run_js(self, scope, cur, agents, conversation=False):
         js = web.APP_JS
         fn = js[js.index("function mentionable(a, ws, conversation){"):js.index("function inScopeItem(x){")]
@@ -47,19 +47,20 @@ class MentionScope(unittest.TestCase):
 
     AGENTS = {"gina": {"workspace": "bot_board", "kind": "claude-code"}, "atlas": {"workspace": "curunir", "kind": "claude-code"},
               "bryn": {"workspace": "admin", "kind": "claude-code"}, "jac": {"workspace": None, "kind": "human"},
-              "board": {"workspace": None, "kind": "human"}, "keeper-m5": {"workspace": None, "kind": "keeper"}}
+              "board": {"workspace": None, "kind": "cron"}, "keeper-m5": {"workspace": None, "kind": "keeper"},
+              "minipc-1-release": {"workspace": None, "kind": "ci"}, "old-session": {"workspace": None, "kind": "claude-code"}}
 
-    def test_only_the_workspace_written_in_its_people_and_board_are_offered(self):
-        self.assertEqual(self.run_js("bot_board", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac", "board"])
-        self.assertEqual(self.run_js("curunir", {"workspace": "curunir"}, self.AGENTS), ["atlas", "jac", "board"])
-        self.assertEqual(self.run_js("", None, self.AGENTS), ["gina", "atlas", "bryn", "jac", "board"], "no workspace in view: every bot, never a keeper")
+    def test_only_the_workspace_written_in_and_people_are_offered(self):
+        self.assertEqual(self.run_js("bot_board", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac"])
+        self.assertEqual(self.run_js("curunir", {"workspace": "curunir"}, self.AGENTS), ["atlas", "jac"])
+        self.assertEqual(self.run_js("", None, self.AGENTS), ["gina", "atlas", "bryn", "jac", "old-session"], "no workspace in view: every bot and person, never a keeper, cron or CI bot")
 
     def test_the_channel_written_in_decides_not_the_workspace_in_view(self):
-        self.assertEqual(self.run_js("curunir", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac", "board"])
-        self.assertEqual(self.run_js("bot_board", {"workspace": "admin"}, self.AGENTS), ["bryn", "jac", "board"])
+        self.assertEqual(self.run_js("curunir", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac"])
+        self.assertEqual(self.run_js("bot_board", {"workspace": "admin"}, self.AGENTS), ["bryn", "jac"])
 
-    def test_a_conversation_offers_every_agent_but_a_keeper(self):
-        self.assertEqual(self.run_js("bot_board", {"workspace": None, "kind": "conversation"}, self.AGENTS, conversation=True), ["gina", "atlas", "bryn", "jac", "board"])
+    def test_a_conversation_offers_every_agent_but_a_keeper_cron_or_ci_bot(self):
+        self.assertEqual(self.run_js("bot_board", {"workspace": None, "kind": "conversation"}, self.AGENTS, conversation=True), ["gina", "atlas", "bryn", "jac", "old-session"])
 
 
 if __name__ == "__main__":
