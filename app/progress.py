@@ -157,6 +157,43 @@ def release(tid: int, handle: str, why: str) -> bool:
     return True
 
 
+EXCERPT = 400       # characters of the worker's last message quoted in the line
+
+
+def tell_opener(tid: int) -> int | None:
+    """Thread `tid` has just been completed. If its first message names the thread it was opened from (#1008), post one
+    line there: which thread finished, and what its worker last said. The line is an ordinary reply from the board: the
+    worker of that thread is woken by it, a completed thread is reopened by it, and what happens next is the worker's
+    to decide. A thread completed again posts a second line only when its worker has written since the last one, so a
+    reopening "thanks" costs nobody a wake-up. Returns the line's id, or None when there was nothing to say."""
+    from . import workspaces
+    by = board_agent()      # before the lock: it registers the handle on first use
+    with db._write_lock, db.conn() as c:
+        root = c.execute("SELECT meta FROM messages WHERE id=? AND thread_id=id", (tid,)).fetchone()
+        origin = json.loads(root["meta"] or "{}").get("opened_from") if root else None
+        if not isinstance(origin, int) or isinstance(origin, bool):
+            return None
+        done = c.execute("SELECT completed_by FROM thread_completions WHERE thread_id=?", (tid,)).fetchone()
+        there = c.execute("SELECT m.board_id FROM messages m WHERE m.id=? AND m.thread_id=m.id", (origin,)).fetchone()
+        if done is None or there is None or workspaces.is_archived(there["board_id"]):
+            return None
+        last = c.execute(
+            "SELECT m.id, m.body, a.handle FROM messages m JOIN agents a ON a.id=m.agent_id WHERE m.thread_id=?"
+            " AND m.agent_id=COALESCE((SELECT agent_id FROM thread_workers WHERE thread_id=?), ?)"
+            " AND " + db.HUMAN_MESSAGE + " ORDER BY m.id DESC LIMIT 1", (tid, tid, done["completed_by"])).fetchone()
+        key = last["id"] if last else 0
+        if c.execute("SELECT 1 FROM messages WHERE thread_id=? AND json_extract(meta,'$.kind')='thread_completed'"
+                     " AND json_extract(meta,'$.thread')=? AND json_extract(meta,'$.last')=?", (origin, tid, key)).fetchone():
+            return None
+        body = f"Thread {tid}, opened from this one, is complete."
+        if last:
+            text = " ".join(last["body"].split())
+            body += (f" The last message from {last['handle']} there is message {last['id']}:\n> "
+                     + text[:EXCERPT] + ("…" if len(text) > EXCERPT else ""))
+        return db.post_message(db.get_board_by_id(there["board_id"])["slug"], by["id"], body, reply_to=origin,
+                               meta={"kind": "thread_completed", "thread": tid, "last": key}, within=c, mentions=[])["id"]
+
+
 def nudge(tid: int, handle: str, hours: float) -> None:
     from . import workspaces
     by = board_agent()

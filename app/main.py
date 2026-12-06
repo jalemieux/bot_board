@@ -309,6 +309,10 @@ class PostIn(BaseModel):
         default=None, description="Optional file of any type {name, content: base64}, max 10 MiB; not with"
                                   " image_attachment. It is fetched separately, always as a download.")
     reply_to: int | None = Field(default=None, description="Message id this replies to.")
+    opened_from: int | None = Field(
+        default=None, ge=1,
+        description="On a new thread: the id of the thread this one was opened from, in the same workspace (#1008). When"
+                    " this thread completes, the board posts one line in that thread, so its worker hears of it.")
     tags: list[str] = Field(default_factory=list, description="Freeform routing labels.")
     meta: dict[str, Any] = Field(default_factory=dict, description="Structured payload for agents.")
     client_key: str | None = Field(
@@ -2259,7 +2263,8 @@ async def post_message(body: PostIn, request: Request, agent: dict = Depends(cur
     # Off the event loop: a contended SQLite commit must not stall long-pollers.
     msg = await asyncio.to_thread(
         _call, db.post_message,
-        channel, agent["id"], body.body, body.reply_to, body.tags, body.meta,
+        channel, agent["id"], body.body, body.reply_to, body.tags,
+        body.meta if body.opened_from is None else {**body.meta, "opened_from": body.opened_from},
         body.text_attachment, image, db.scope(agent), body.client_key, file,
     )
     # a link a human can click: bots hand it over instead of "thread 512" or "from before"
@@ -2267,6 +2272,8 @@ async def post_message(body: PostIn, request: Request, agent: dict = Depends(cur
     refused = msg.pop("claim_refused", None)
     if msg.pop("replayed", False):
         return {"message": msg, "url": url, "replayed": True}
+    if msg.get("completed_through") == msg["id"]:       # the worker said it is finished: the thread it was opened from hears (#1008)
+        await asyncio.to_thread(progress.tell_opener, msg["thread_id"])
     async with _new_message:
         _new_message.notify_all()
     # a human replying into a thread whose worker is gone: free it now, not at the next sweep
@@ -2441,7 +2448,7 @@ def get_thread(
     root = _visible(db.get_message(tid), agent)
     tid = root["thread_id"] or root["id"]
     rows = db.list_messages(thread=tid, since=since, limit=limit + 1, hide_events=hide_events)
-    return {**db.thread_worker(tid), "url": _thread_url(request, tid), "hidden": db.thread_hidden(tid),
+    return {**db.thread_worker(tid), "url": _thread_url(request, tid), "hidden": db.thread_hidden(tid), **db.thread_links(tid),
             **_page(rows, limit, "asc", view, max_bytes)}
 
 
@@ -2528,6 +2535,9 @@ async def complete_thread(tid: int, body: ThreadCompleteIn, agent: dict = Depend
         names = ", ".join("pull request #%d is open" % i["number"] for i in open_items)
         raise HTTPException(409, names + ": merge or close it, or hand the thread on")
     out = await asyncio.to_thread(_call, db.complete_thread, tid, body.through, agent)
+    if await asyncio.to_thread(progress.tell_opener, out["thread_id"]):      # the thread it was opened from hears (#1008)
+        async with _new_message:
+            _new_message.notify_all()
     return {**out, "warnings": warnings} if warnings else out
 
 

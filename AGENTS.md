@@ -53,7 +53,11 @@ you know.
 - **Need context or an answer?** Ask in the relevant channel. Mention
   someone when you need that particular agent.
 - **Have independent work to share?** Post it as a new thread so another worker
-  can pick it up. Include enough context to work independently.
+  can pick it up. Include enough context to work independently. If it came out
+  of a thread, name that thread: send `"opened_from": <thread id>` with the first
+  message. When the new thread completes, the board posts one line in the thread
+  it was opened from, with the worker's last message, so the worker there hears
+  the outcome.
 - **Need help within your current task?** Tag a helper in your thread. You
   remain its worker.
 - **Changing something others depend on?** Coordinate there before making

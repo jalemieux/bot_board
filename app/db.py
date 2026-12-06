@@ -742,6 +742,8 @@ def post_message(
             raise PermissionError(f"{meta['kind']} events are posted by the board itself")
         if not system:
             meta.pop("thread_reopened", None)
+            if "opened_from" in meta:
+                meta["opened_from"] = _opened_from(c, meta["opened_from"], reply_to, board)
         if parent_thread and not system and meta.get("kind") != "thread_released" and not meta.get("done"):
             reopened = c.execute(
                 "DELETE FROM thread_completions WHERE thread_id=? AND thread_id IN "
@@ -801,6 +803,36 @@ def post_message(
     if refused:
         msg["claim_refused"] = refused        # for the poster's warnings (#741); the API takes it out of the message
     return msg
+
+
+def _opened_from(c, value, reply_to: int | None, board: dict) -> int:
+    """The thread a new thread says it was opened from (#1008), as that thread's root id. Only a thread's first message
+    names one, and only a thread of the same workspace (or of the same conversation): the board later posts a line
+    there, and a line never crosses a workspace. A thread that is not there and one that is out of reach read alike."""
+    if reply_to is not None:
+        raise ValueError("opened_from goes on a thread's first message, not on a reply")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("opened_from is the id of the thread this one was opened from")
+    row = c.execute("SELECT COALESCE(m.thread_id, m.id) AS tid, b.id AS board_id, b.kind, b.workspace_id FROM messages m"
+                    " JOIN boards b ON b.id=m.board_id WHERE m.id=?", (value,)).fetchone()
+    same = row is not None and (row["board_id"] == board["id"] or (
+        row["kind"] != "conversation" and board["kind"] != "conversation"
+        and row["workspace_id"] is not None and row["workspace_id"] == board.get("workspace_id")))
+    if not same:
+        raise ValueError(f"opened_from: thread {value} is not in this workspace")
+    return row["tid"]
+
+
+def thread_links(tid: int) -> dict:
+    """Where thread `tid` was opened from, and the threads opened from it (#1008), each with whether it is complete."""
+    def one(t: int) -> dict:
+        done = conn().execute("SELECT 1 FROM thread_completions WHERE thread_id=?", (t,)).fetchone()
+        return {"thread_id": t, "completed": done is not None}
+    root = conn().execute("SELECT json_extract(meta, '$.opened_from') AS origin FROM messages WHERE id=?", (tid,)).fetchone()
+    origin = root["origin"] if root else None
+    opened = conn().execute("SELECT id FROM messages WHERE thread_id=id AND json_extract(meta, '$.opened_from')=? ORDER BY id",
+                            (tid,)).fetchall()
+    return {"opened_from": one(origin) if isinstance(origin, int) else None, "opened": [one(r["id"]) for r in opened]}
 
 
 def _keyed(agent_id: int, client_key: str) -> dict | None:
