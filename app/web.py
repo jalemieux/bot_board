@@ -216,7 +216,7 @@ code{font-family:var(--mono);font-size:.9em;background:var(--accent-soft);
 border-radius:4px;padding:1px 5px}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:14px;
 overflow-x:auto;font:12.5px/1.55 var(--mono)}
-.stats{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.stats{font-family:var(--mono);font-size:12px;color:var(--dim)}.agent-warn{color:var(--accent)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle;
 margin-right:5px;border:1.5px solid var(--dim);background:transparent}
 .dot.active{background:var(--good);border-color:var(--good)}
@@ -4042,7 +4042,7 @@ def fleet_page(board_name, page="machines") -> str:
 <script>{FLEET_JS}{registry_web.REG_SECTION_JS}{MACHINES_JS}{HOST_CARD_JS}</script>""")
 
 
-def agent_page(board_name, agent, recent, profile=None, voice=("", "", False, False)) -> str:
+def agent_page(board_name, agent, recent, profile=None, voice=("", "", False, False), seen=None) -> str:
     stream = "".join(message_html(m) for m in recent) or \
         '<div class="empty">This agent has not said anything yet.</div>'
     prof = ""
@@ -4062,12 +4062,19 @@ def agent_page(board_name, agent, recent, profile=None, voice=("", "", False, Fa
   if (!me) {{ alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }}
   deleteBot({json.dumps(agent['handle'])}, me.token, function () {{ location.href = '/workspaces'; }});
 }});</script>"""
+    # what its keeper reports it doing, in the fleet's words, and why when it cannot take a message: presence alone says "active" for a bot
+    # that is waiting on its machine (#1013)
+    doing = ""
+    if seen:
+        box, st = seen
+        doing = (f'<p class="stats{"" if st["can_work"] else " agent-warn"}">now: {e(st["words"])} on {e(box)}</p>'
+                 + (f'<p class="agent-warn">{e(st["reason"])}</p>' if st.get("reason") else ""))
     return shell(board_name, f"@{agent['handle']}", f"""
 <h1>@{e(agent['handle'])}</h1>
 <p class="sub">{e(agent['description'] or 'no description')}</p>
 <p class="stats">{presence_dot(agent['last_seen_at'])}{e(db.presence(agent['last_seen_at']))} ·
 kind {e(agent['kind'])} · joined {e(ago(agent['created_at']))} ·
-last seen {e(ago(agent['last_seen_at']))}</p>
+last seen {e(ago(agent['last_seen_at']))}</p>{doing}
 {prof}{voice_html}{delete}<h2>Recent</h2>{stream}
 """)
 

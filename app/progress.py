@@ -42,7 +42,7 @@ UNCLAIMED = int(os.environ.get("PROGRESS_UNCLAIMED", 3 * 3600))
 ATTENTION_QUIET = int(os.environ.get("PROGRESS_ATTENTION_QUIET", 24 * 3600))
 
 # fleet states in which a bot needs a person: its launcher holds the messages and waits
-NEEDS_HUMAN = ("needs login", "out of usage", "failing")
+NEEDS_HUMAN = ("needs login", "out of usage", "failing", "needs you")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS progress_attention (
@@ -313,7 +313,7 @@ def needs_human() -> list[tuple[str, str, str]]:
         if (db.seconds_since(r["since"]) or 0) < GRACE:
             continue
         state, host, health = seen[r["handle"].lower()]
-        words = {"needs login": "needed a login", "out of usage": "been out of usage", "failing": "been failing"}[state]
+        words = {"needs login": "needed a login", "out of usage": "been out of usage", "failing": "been failing", "needs you": "been blocked before it could start"}[state]
         said = f"; its launcher says: {health}" if health else ""
         out.append((f"bot:{r['handle']}", f"{state}:{r['since']}",
                     f"- @{r['handle']} on {host} has {words} since {r['since'][:16].replace('T', ' ')} UTC{said}."

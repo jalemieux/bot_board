@@ -978,7 +978,8 @@ function drawer(b, up, ctx) {
         el.disabled = true;
         var want = b.want === 'running' || (!b.want && botUp(b));      // the change must not start or stop it
         api('PUT', url, Object.assign({host: b._host, run: want, harness: b.harness || null}, part.values()))
-          .then(function () { done(close, 'Asked for @' + b.handle + ' to run ' + (part.values().runs === 'host' ? 'on the machine' : 'in a container') + '. It starts a new session when it is idle.'); })
+          .then(function () { done(close, 'Asked for @' + b.handle + ' to run ' + (part.values().runs === 'host' ? 'on the machine' : 'in a container') + '. It starts a new session when it is idle.'
+            + (part.values().runs === 'host' && box.runtime && box.runtime.setting !== 'host' ? ' The machine must also list @' + b.handle + ' in its host-bots-allowed file; until it does, the bot waits and says so here and on the Machines page.' : '')); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   });

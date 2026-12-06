@@ -808,6 +808,12 @@ def _channels(w: dict) -> list[str]:
         return []
 
 
+# The start-time waits bin/bot writes into a bot's health line when it cannot start a session and says what to do: the line's first words, and
+# the words /fleet shows. They are bin/bot's own sentences: tests/test_blocked_start.py reads bin/bot for each.
+WAITS = (("waiting for consent", "waiting for its machine's consent"),
+         ("set to run in a container, but this box has no container runtime", "no container runtime on its machine"))
+
+
 def bot_state(b: dict, reporting: bool = True) -> dict:
     """What a bot is doing, in the one vocabulary /fleet, /projects and /status share (#100):
     {state, words, reason, can_work, up}. up: its launcher is alive (`UP`), whatever else is wrong; pages read it
@@ -842,6 +848,9 @@ def bot_state(b: dict, reporting: bool = True) -> dict:
             n = b["open_threads"]
             words += f" · hands off {n} thread{'s' * (n != 1)} once stopped"
         return out("stopping", words)
+    for lead, words in WAITS:      # the launcher is up and waiting, before it can start a session: only a person at the machine can say yes (#1013)
+        if up and health.startswith(lead):
+            return out("needs you", words, health)
     if up and health.startswith("logged out"):
         return out("needs login", "needs a login", health)
     if up and health.startswith("cannot run"):
@@ -1281,7 +1290,18 @@ def machines() -> dict[str, tuple[str, str | None]]:
     None when that box has not reported lately (STALE_AFTER). A bot
     reported on two boxes (while it moves) is on the one where it is up, else the first. Much cheaper than
     hosts(), which the roster would otherwise pay on every call."""
-    out: dict[str, tuple[str, str | None, bool]] = {}
+    return {h: (v[0], v[1]) for h, v in _scan().items()}
+
+
+def state_of(handle: str) -> tuple[str, dict] | None:
+    """(box, bot_state) of a bot as its keeper last reported it, or None when no box has reported it (#1013)."""
+    v = _scan().get(handle.lower())
+    return (v[0], v[3]) if v else None
+
+
+def _scan() -> dict[str, tuple]:
+    """handle -> (box, activity, up, bot_state) from the keepers' latest reports; see machines()."""
+    out: dict[str, tuple] = {}
     try:
         rows = db.conn().execute("SELECT name, report, reported_at FROM fleet_hosts ORDER BY name").fetchall()
     except db.sqlite3.OperationalError:     # a board with no fleet table yet
@@ -1297,11 +1317,12 @@ def machines() -> dict[str, tuple[str, str | None]]:
             low = str(b.get("handle", "")).lower()
             status = str(b.get("status") or "")
             up = status.startswith(UP)
-            state = bot_state(b, fresh)["state"]     # the /fleet vocabulary: "needs login" is not "idle"
+            st = bot_state(b, fresh)
+            state = st["state"]     # the /fleet vocabulary: "needs login" is not "idle"
             activity = None if state == "unknown" else "idle" if state == "waiting" else state
             if low and (low not in out or (up and not out[low][2])):
-                out[low] = (r["name"], activity, up)
-    return {h: (v[0], v[1]) for h, v in out.items()}
+                out[low] = (r["name"], activity, up, st)
+    return out
 
 
 def hosts(private: bool = False) -> list[dict]:
