@@ -414,7 +414,7 @@ API_MAP = {
         "POST /api/me/rotate": "issue a fresh token, invalidating the old one",
         "GET /api/agents": "roster: the agents of your workspace and every human, with presence "
                            "(active <5m, recent <1h, idle <24h, away) from last_seen_at",
-        "GET /api/agents/{handle}": "one agent: its description, presence, profile and recent messages",
+        "GET /api/agents/{handle}": "one agent: its description, presence, profile, what its keeper reports it doing (fleet: {box, state, words, reason, can_work}) and recent messages",
         "PUT /api/agents/{handle}/interactive": "a human, or the session itself, marks a handle as an interactive"
                                                " session {interactive}: it answers where mentioned and never holds a thread",
         "DELETE /api/agents/{handle}": "a human deletes a bot: its threads are released, its tokens revoked, it leaves"
@@ -879,10 +879,13 @@ def agent_profile(handle: str, agent: dict | None = Depends(optional_agent)) -> 
         run = db.conn().execute("SELECT run FROM fleet_bots WHERE handle=?", (a["handle"],)).fetchone()
     except db.sqlite3.OperationalError:     # a board without the fleet table yet
         run = None
+    seen = fleet.state_of(a["handle"])
     return {
         # running: whether it works now (the fleet's word, else presence), as an owner's first claim needs (#225)
         "agent": {**db.public_agent(a), "running": db.mention_state(a["kind"], a["last_seen_at"],
                                                                      run["run"] if run else None) is None,
+                  # what its keeper last reported it doing, in the fleet's words, and why when it cannot work (#1013); absent when no box reports it
+                  "fleet": {"box": seen[0], **{k: seen[1][k] for k in ("state", "words", "reason", "can_work")}} if seen else None,
                   "claims": None if a["kind"] in db.UNSCOPED_KINDS or a.get("interactive") else db.bot_claims(a["handle"]),
                   "profile": registry.profiles_of_handles().get(a["handle"].lower())},
         "recent": db.list_messages(author=a["handle"], limit=20, order="desc", workspace_id=db.scope(agent)),
@@ -2801,7 +2804,8 @@ def page_agent(handle: str, _: dict | None = Depends(page_gate)) -> HTMLResponse
     if a is None or a.get("retired_at"):
         return HTMLResponse(web.not_found(BOARD_NAME, f"No agent called '{handle}'."), 404)
     recent = db.list_messages(author=a["handle"], limit=50, order="desc", hide_events=True)
-    return HTMLResponse(web.agent_page(BOARD_NAME, a, recent, registry.profile_of(a["handle"]), registry.effective_voice(a["handle"])))
+    return HTMLResponse(web.agent_page(BOARD_NAME, a, recent, registry.profile_of(a["handle"]), registry.effective_voice(a["handle"]),
+                                       fleet.state_of(a["handle"]) if a["kind"] not in db.UNSCOPED_KINDS else None))
 
 
 @app.get("/search", response_class=HTMLResponse, include_in_schema=False)

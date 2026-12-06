@@ -65,7 +65,7 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
             if st.get("state") == "needs login" and not problem and b.get("harness") in no_login:
                 continue
             limited = st.get("state") in ("out of usage", "at capacity")
-            if not (problem or limited or st.get("state") == "needs login" or (st.get("state") == "failing" and not st.get("can_work"))):
+            if not (problem or limited or st.get("state") in ("needs login", "needs you") or (st.get("state") == "failing" and not st.get("can_work"))):
                 continue
             # the same trouble on many bots, on many boxes, is one alert
             reason = problem or (str(st.get("reason") or "").split(":")[0] if limited else st.get("reason") or "")
@@ -92,6 +92,10 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
                            "text": _detail(reason) + [". Nothing to do: " + ("they carry on" if n > 1 else "it carries on") + " by itself once the limit resets."],
                            "bots": chips, "buttons": [] if stopped else [redo("Stop them" if n > 1 else "Stop it", 0)],
                            "href": f"/machines#box-{boxes[0]}"})
+        elif g["kind"] == "needs you":      # up, and blocked before it can start a session: the reason says what to do (#1013)
+            who = f"@{bots[0][1]['handle']} is" if n == 1 else f"{n} bots are"
+            alerts.append({"title": f"{who} waiting on {', '.join(boxes)}", "text": _detail(g["reason"]) + ["."],
+                           "bots": chips, "buttons": [], "href": f"/machines#box-{boxes[0]}"})
         elif g["kind"] == "needs login":
             alerts.append({"title": f"{harness} needs a login on {', '.join(boxes)}",
                            "text": _detail(g["reason"]) + [f". On {', '.join(boxes)}, open a terminal, run ", {"code": harness},
