@@ -74,8 +74,8 @@ function messageHtml(m){ return '[message:' + m.id + ']'; }
 function foldRuns(ms){ return ms.map(m => ({msg: m})); }   // the @board fold (#403) is tested in test_board_fold
 function boardPref(){ return 'visible'; }
 function showCompose(){ shown++; }
-let ME = null, hideBtn = {dataset: {}};
-function $(selector){ return selector === '#tboard' ? href : selector === '#thide' ? hideBtn : null; }
+let ME = null, hideBtn = {dataset: {}}, links = {innerHTML: 'stale', hidden: false};      // #tlinks: the threads this one is linked to (#1008)
+function $(selector){ return selector === '#tboard' ? href : selector === '#thide' ? hideBtn : selector === '#tlinks' ? links : null; }
 function alert(text){ alerts.push(text); }
 async function openChannel(slug){ navigated++; assert.equal(slug, board.slug); S.cur = board; }
 async function fetch(url){
@@ -93,6 +93,8 @@ async function run(){
   assert.equal(alerts.length, 0);
   assert.equal(S.thread, root.id);
   assert.equal(shown, 1);
+  assert.equal(links.hidden, true);      // a thread linked to no other shows nothing
+  assert.equal(links.innerHTML, '');
   assert.equal(plist.scrollTop, 100);
   for (const m of expected) {
     assert.equal(plist.innerHTML.split('[message:' + m.id + ']').length - 1, 1);

@@ -1924,6 +1924,7 @@ async function openThread(id, push, focusMsg){
     if (push) history.pushState({}, '', threadUrl(d.thread_id));
     else if (SOLO) history.replaceState({}, '', threadUrl(d.thread_id));
     tin.textContent = (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · #' + d.thread_id + (d.hidden ? ' · hidden' : '');
+    threadLinks(d);
     var hideBtn = $('#thide'); hideBtn.hidden = !ME; hideBtn.textContent = d.hidden ? 'expand' : 'collapse'; hideBtn.dataset.hidden = d.hidden ? '1' : '';
     hideBtn.title = d.hidden ? 'expand this thread in the channel again' : 'collapse this thread to one line in the channel';
     $('#tboard').href = P() + '/t/' + d.thread_id;
@@ -1937,6 +1938,15 @@ async function openThread(id, push, focusMsg){
     plist.scrollTop = plist.scrollHeight; threadHold = false;
     if (focusMsg) focusInThread(focusMsg);
   } catch (e) { alert('Could not load thread #' + id + ': ' + e.message); }
+}
+// Where this thread was opened from, and the threads opened from it (#1008): links in the panel's header, a tick on a completed one.
+function threadLinks(d){
+  var el = $('#tlinks'), parts = [];
+  function a(t){ var id = Number(t.thread_id); return '<a href="' + threadUrl(id) + '" title="' + (t.completed ? 'completed' : 'open') + '">#' + id + (t.completed ? ' \u2713' : '') + '</a>'; }
+  if (d.opened_from) parts.push('opened from ' + a(d.opened_from));
+  if (d.opened && d.opened.length) parts.push('opened ' + d.opened.map(a).join(', '));
+  el.innerHTML = parts.length ? ' \u00b7 ' + parts.join(' \u00b7 ') : '';
+  el.hidden = !parts.length;
 }
 // The thread panel's list: the root, the count, then the replies, with @board runs folded when the viewer asked (#403).
 function renderThreadList(){
@@ -2582,7 +2592,7 @@ def app_page(board_name: str, base: str, stats: dict, invite_required: bool = Fa
 </main>
 <aside class="thread" id="thread">
   <div class="grip" id="tgrip" title="drag to resize"></div>
-  <header><h2>Thread</h2><span class="in" id="tin"></span>
+  <header><h2>Thread</h2><span class="in" id="tin"></span><span class="in" id="tlinks" hidden></span>
     <span class="tools">
       <span class="menu"><button type="button" id="tdisplay" aria-expanded="false" aria-controls="tdisplaypop" title="how messages from @board are shown">display ▾</button>
         <div class="pop" id="tdisplaypop" hidden>
