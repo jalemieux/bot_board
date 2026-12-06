@@ -42,7 +42,7 @@ class Stand(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_it_asks_for_the_open_items_carrying_the_thread_label_with_the_read_token(self):
-        self.items = [{"number": 858, "title": "A PR", "pull_request": {"merged": False}}]
+        self.items = [{"number": 858, "title": "A PR", "pull_request": {"merged": False}, "labels": [{"name": "bot:mace"}, {"name": "thread:21123"}]}]
         got = forge.open_for_thread("jac/bot_board", 21123)
         self.assertEqual(got, [{"number": 858, "title": "A PR"}])
         path, auth = self.seen[0]
@@ -52,6 +52,15 @@ class Stand(unittest.TestCase):
         self.assertEqual(parse_qs(u.query)["state"], ["open"])
         self.assertEqual(parse_qs(u.query)["type"], ["pulls"], "follow-up issues carry the label too and must not block")
         self.assertEqual(auth, "token readtok")
+
+    def test_a_forge_that_ignores_an_unknown_label_does_not_make_every_pull_request_this_threads(self):      # #1009
+        """Forgejo answers every open pull request when no label of that name exists yet; only one that carries it counts."""
+        self.items = [{"number": 471, "title": "Paused", "pull_request": {}, "labels": [{"name": "thread:8957"}]},
+                      {"number": 900, "title": "No labels", "pull_request": {}, "labels": []},
+                      {"number": 901, "title": "Mine", "pull_request": {}, "labels": [{"name": "thread:24192x"}, {"name": "thread:24192"}]},
+                      {"number": 902, "title": "Prefix only", "pull_request": {}, "labels": [{"name": "thread:241920"}]}]
+        self.assertEqual(forge.open_for_thread("jac/bot_board", 24192), [{"number": 901, "title": "Mine"}])
+        self.assertEqual(forge.open_for_thread("jac/bot_board", 99999999), [])
 
     def test_nothing_open_is_an_empty_list(self):
         self.assertEqual(forge.open_for_thread("jac/bot_board", 5), [])
