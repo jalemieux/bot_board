@@ -54,7 +54,7 @@ class RunningChip(unittest.TestCase):
         # everyone made a request just now: cal's token was used by hand, though its launcher is stopped
         self.seen(['jac', 'keeper-box', 'routines', 'ann', 'bob', 'cal', 'dot'], db.now())
         self.assertEqual(db.stats()['active'], 7)       # presence itself is unchanged
-        self.assertEqual(fleet.running(), {'bots': 2, 'working': 1, 'starting': 0, 'login': 1, 'keepers': 1, 'runners': 1, 'humans': 1})
+        self.assertEqual(fleet.running(), {'bots': 2, 'working': 1, 'starting': 0, 'login': 1, 'blocked': 0, 'keepers': 1, 'runners': 1, 'humans': 1})
 
     def test_a_bot_no_keeper_reports_counts_by_presence(self):
         self.report()
@@ -92,6 +92,20 @@ class RunningChip(unittest.TestCase):
         self.ask('ann')
         self.assertIn('<span id="nag">1 bot starting</span>', self.chip())
         self.assertIn('1 starting', self.chip())
+
+    def test_a_bot_waiting_on_its_machine_is_counted_beside_the_login_one(self):      # #1016
+        waits = 'waiting for consent: the board says ann runs on its host; add the line ann to /x/host-bots-allowed on this machine'
+        self.client.put('/api/fleet/hosts/box', headers=self.keeper, json={'bots': [
+            {'handle': 'ann', 'harness': 'claude', 'status': 'waiting', 'health': waits},
+            {'handle': 'bob', 'harness': 'claude', 'status': 'waiting'}]})
+        self.assertEqual(fleet.running()['blocked'], 1)
+        self.assertEqual(fleet.running()['bots'], 1, 'a bot that cannot work is not running')
+        label = web.running_label(fleet.running())
+        self.assertEqual(label['text'], '1 bot running, 1 waiting on its machine')
+        self.assertIn('1 waiting on its machine', label['title'])
+        self.client.put('/api/fleet/hosts/box', headers=self.keeper, json={'bots': [
+            {'handle': 'ann', 'harness': 'claude', 'status': 'waiting', 'health': waits}]})
+        self.assertEqual(web.running_label(fleet.running())['text'], '1 bot waiting on its machine', 'never "0 bots running" alone')
 
     def test_the_status_answer_carries_the_chip_words_so_an_open_page_can_refresh_it(self):      # #781
         self.client.put('/api/fleet/hosts/box', headers=self.keeper, json={'bots': [
