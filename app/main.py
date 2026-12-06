@@ -2688,7 +2688,7 @@ def api_status(agent: dict | None = Depends(optional_agent)) -> dict:
     each with a link to where it is fixed. Read-only; nothing secret in it. For a human it
     adds `waiting` (messages a bot marked as needing them), `mentions` (#223) and `counts` (how many of both wait in each workspace, by slug). `blocked` lists every open ask
     to any human: {key, who, from, text, href, at} (#516). `running` is what the header chip counts (the same as
-    the page's: bots, working, starting, login, keepers, runners, humans) and `running_label` its words {text, title}, so an open
+    the page's: bots, working, starting, login, blocked, keepers, runners, humans) and `running_label` its words {text, title}, so an open
     page refreshes the chip without a reload (#781)."""
     from . import status
     hosts = fleet.hosts()          # one scan of the fleet for the rollup and the chip: every open page polls this

@@ -880,6 +880,7 @@ def running(hosts_now: list | None = None) -> dict:
     # the bots that are wanted but not taking work yet, in bot_state's own words, so the chip never says "0 running" while one starts (#776)
     starting = sum(st["state"] == "starting" for st in states.values())
     login = sum(st["state"] == "needs login" for st in states.values())
+    blocked = sum(st["state"] == "needs you" for st in states.values())      # up, waiting on its machine before it can start (#1013, #1016)
     out = {"keepers": 0, "runners": 0, "humans": 0}
     for a in db.conn().execute("SELECT handle, kind, last_seen_at FROM agents"):
         if db.presence(a["last_seen_at"]) != "active":
@@ -892,7 +893,7 @@ def running(hosts_now: list | None = None) -> dict:
             out["humans"] += 1
         elif a["handle"].lower() not in states:
             bots += 1
-    return {"bots": bots, "working": working, "starting": starting, "login": login, **out}
+    return {"bots": bots, "working": working, "starting": starting, "login": login, "blocked": blocked, **out}
 
 
 def pools() -> list[dict]:

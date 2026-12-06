@@ -2483,9 +2483,11 @@ def running_label(r: dict | None) -> dict | None:
         return f"{r[k]} {word}{'' if r[k] == 1 else 's'}"
     title = " · ".join([f"{n('bots', 'bot')} running ({r['working']} working)"]
                        + [n(k, w) for k, w in (("keepers", "keeper"), ("runners", "runner"), ("humans", "human")) if r[k]]
-                       + [f"{r['starting']} starting"] * bool(r.get("starting")) + [f"{r['login']} waiting for a login"] * bool(r.get("login")))
-    parts = [(r["bots"], "running")] * bool(r["bots"] or not (r.get("starting") or r.get("login"))) \
-        + [(r["starting"], "starting")] * bool(r.get("starting")) + [(r["login"], "waiting for a login")] * bool(r.get("login"))
+                       + [f"{r['starting']} starting"] * bool(r.get("starting")) + [f"{r['login']} waiting for a login"] * bool(r.get("login"))
+                       + [f"{r['blocked']} waiting on its machine"] * bool(r.get("blocked")))
+    parts = [(r["bots"], "running")] * bool(r["bots"] or not (r.get("starting") or r.get("login") or r.get("blocked"))) \
+        + [(r["starting"], "starting")] * bool(r.get("starting")) + [(r["login"], "waiting for a login")] * bool(r.get("login")) \
+        + [(r["blocked"], "waiting on its machine")] * bool(r.get("blocked"))
     # the first part carries the noun ("1 bot starting", "2 bots running"); the next ones follow it ("2 bots running, 1 starting")
     text = ", ".join((f"{c} bot{'' if c == 1 else 's'} {w}" if k == 0 else f"{c} {w}") for k, (c, w) in enumerate(parts))
     return {"text": text, "title": title}
