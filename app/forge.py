@@ -228,9 +228,13 @@ def open_for_thread(full_name: str, thread_id: int, timeout: float | None = None
     status, data = _call("GET", _repo_path(full_name, "/issues?" + q), read=True, timeout=timeout or 5)
     if status != 200 or not isinstance(data, list):
         raise ForgeError(f"the forge answered {status} when asked for the open pull requests of thread {thread_id}")
+    # Forgejo drops a label filter whose label does not exist in the repository and answers every open pull request: a thread whose label
+    # nothing has carried yet would be refused for any pull request that is open (#1009). So the label is checked on each item.
+    label = "thread:%d" % thread_id
     out = []
     for i in data:
-        if isinstance(i, dict) and isinstance(i.get("number"), int):
+        if isinstance(i, dict) and isinstance(i.get("number"), int) and any(
+                isinstance(x, dict) and x.get("name") == label for x in i.get("labels") or []):
             out.append({"number": i["number"], "title": str(i.get("title") or "")})
     return out
 

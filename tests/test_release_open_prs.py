@@ -1,6 +1,7 @@
 """#932: a release or hand-off notice lists the open pull requests of its thread, and the forge never blocks or changes it.
 A local server stands in for Forgejo. Run with python -m unittest discover -s tests."""
 import json
+from urllib.parse import parse_qs, urlparse
 import os
 import sys
 import tempfile
@@ -30,7 +31,9 @@ class Release(unittest.TestCase):
 
             def do_GET(self):
                 outer.seen.append(self.path)
-                raw = json.dumps(outer.items).encode()
+                wanted = parse_qs(urlparse(self.path).query).get("labels", [""])[0]
+                # a forge that applied the label filter: the items it answers carry the label (a test's item may say its own labels)
+                raw = json.dumps([{"labels": [{"name": wanted}], **i} for i in outer.items]).encode()
                 self.send_response(outer.status)
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
