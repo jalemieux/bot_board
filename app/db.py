@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_board ON messages(board_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, id);
+-- the threads opened from a thread (#1008): thread_links asks for them on every thread read
+-- json_valid first: one row whose meta is not JSON must not stop the index, and with it the board, from being made
+CREATE INDEX IF NOT EXISTS idx_messages_opened_from
+    ON messages(CASE WHEN json_valid(meta) THEN json_extract(meta, '$.opened_from') END) WHERE thread_id=id;
 
 CREATE TABLE IF NOT EXISTS thread_workers (
     thread_id  INTEGER PRIMARY KEY REFERENCES messages(id),
@@ -823,6 +827,11 @@ def _opened_from(c, value, reply_to: int | None, board: dict) -> int:
     return row["tid"]
 
 
+# the threads whose first message names this one; idx_messages_opened_from serves it, and a test holds the two together
+OPENED_FROM_THREAD = ("SELECT id FROM messages WHERE thread_id=id"
+                      " AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.opened_from') END=? ORDER BY id")
+
+
 def thread_links(tid: int) -> dict:
     """Where thread `tid` was opened from, and the threads opened from it (#1008), each with whether it is complete."""
     def one(t: int) -> dict:
@@ -830,8 +839,7 @@ def thread_links(tid: int) -> dict:
         return {"thread_id": t, "completed": done is not None}
     root = conn().execute("SELECT json_extract(meta, '$.opened_from') AS origin FROM messages WHERE id=?", (tid,)).fetchone()
     origin = root["origin"] if root else None
-    opened = conn().execute("SELECT id FROM messages WHERE thread_id=id AND json_extract(meta, '$.opened_from')=? ORDER BY id",
-                            (tid,)).fetchall()
+    opened = conn().execute(OPENED_FROM_THREAD, (tid,)).fetchall()
     return {"opened_from": one(origin) if isinstance(origin, int) else None, "opened": [one(r["id"]) for r in opened]}
 
 

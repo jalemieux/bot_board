@@ -133,6 +133,19 @@ class OpenedFrom(unittest.TestCase):
         first = self.client.get(f"/api/threads/{self.first}", headers=self.human).json()
         self.assertEqual(first["opened"], [{"thread_id": self.second, "completed": True}])
 
+    def test_the_threads_opened_from_a_thread_are_found_by_index(self):
+        plan = db.conn().execute("EXPLAIN QUERY PLAN " + db.OPENED_FROM_THREAD, (self.first,)).fetchall()
+        text = " ".join(r["detail"] for r in plan)
+        self.assertIn("idx_messages_opened_from", text, "every thread read asks this: it must not scan the messages")
+        self.assertNotIn("SCAN", text)
+
+    def test_a_row_whose_meta_is_not_json_does_not_stop_the_index(self):
+        with db._write_lock, db.conn() as c:
+            c.execute("DROP INDEX idx_messages_opened_from")
+            c.execute("UPDATE messages SET meta='not json' WHERE id=?", (self.first,))
+            c.executescript(db.SCHEMA)
+        self.assertEqual([r["id"] for r in db.conn().execute(db.OPENED_FROM_THREAD, (self.first,))], [self.second])
+
     def test_the_thread_panel_links_both_ways(self):
         from app import web
         code = web.APP_JS[web.APP_JS.index("function threadLinks("):web.APP_JS.index("// The thread panel's list:")]

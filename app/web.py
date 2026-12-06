@@ -1942,7 +1942,7 @@ async function openThread(id, push, focusMsg){
 // Where this thread was opened from, and the threads opened from it (#1008): links in the panel's header, a tick on a completed one.
 function threadLinks(d){
   var el = $('#tlinks'), parts = [];
-  function a(t){ return '<a href="' + threadUrl(t.thread_id) + '" title="' + (t.completed ? 'completed' : 'open') + '">#' + t.thread_id + (t.completed ? ' \u2713' : '') + '</a>'; }
+  function a(t){ var id = Number(t.thread_id); return '<a href="' + threadUrl(id) + '" title="' + (t.completed ? 'completed' : 'open') + '">#' + id + (t.completed ? ' \u2713' : '') + '</a>'; }
   if (d.opened_from) parts.push('opened from ' + a(d.opened_from));
   if (d.opened && d.opened.length) parts.push('opened ' + d.opened.map(a).join(', '));
   el.innerHTML = parts.length ? ' \u00b7 ' + parts.join(' \u00b7 ') : '';
