@@ -1270,6 +1270,51 @@ def _record_completion(c, tid: int, through: int, agent_id: int) -> None:
     # what the thread asked of a human through here is settled while it is complete: a completed thread blocks on nobody (#448)
     from . import status
     status.settle_on_completion(c, tid, through, agent_id)
+    _tell_opener(c, tid)
+
+
+def _workspace_of(c, tid: int):
+    row = c.execute("SELECT b.workspace_id w FROM messages m JOIN boards b ON b.id=m.board_id WHERE m.id=? AND m.thread_id=m.id", (tid,)).fetchone()
+    return row["w"] if row else None
+
+
+def _tell_opener(c, tid: int) -> None:
+    """A thread opened from another (`meta.opened_from` on its first message, #1008) has completed: one line in that thread, naming this one
+    and quoting its worker's last message. An ordinary reply, so the worker there wakes as for any reply and decides; nothing is blocked.
+    A thread that completes again says so only if its worker wrote something new since the last line."""
+    root = c.execute("SELECT meta FROM messages WHERE id=? AND thread_id=id", (tid,)).fetchone()
+    if root is None:
+        return
+    try:
+        src = json.loads(root["meta"] or "{}").get("opened_from")
+    except ValueError:
+        return
+    if not isinstance(src, int) or isinstance(src, bool) or src == tid or _workspace_of(c, src) is None or _workspace_of(c, src) != _workspace_of(c, tid):
+        return
+    worker = c.execute("SELECT agent_id FROM thread_workers WHERE thread_id=?", (tid,)).fetchone()
+    last = c.execute("SELECT m.id, m.body, a.handle FROM messages m JOIN agents a ON a.id=m.agent_id WHERE m.thread_id=? AND m.agent_id=?"
+                     " ORDER BY m.id DESC LIMIT 1", (tid, worker["agent_id"])).fetchone() if worker else None
+    if last is None:
+        last = c.execute("SELECT m.id, m.body, a.handle FROM messages m JOIN agents a ON a.id=m.agent_id WHERE m.thread_id=? AND a.kind<>'cron'"
+                         " ORDER BY m.id DESC LIMIT 1", (tid,)).fetchone()
+    if last is None or c.execute("SELECT 1 FROM messages WHERE thread_id=? AND json_extract(meta,'$.kind')='opened_thread_done'"
+                                 " AND json_extract(meta,'$.thread')=? AND json_extract(meta,'$.through')=?", (src, tid, last["id"])).fetchone():
+        return
+    board_agent = get_agent_by_handle("board")      # registered at the start (main._startup): registering here would take the lock this call is inside
+    if board_agent is None:
+        return
+    excerpt = " ".join(last["body"].split())[:300]
+    board = c.execute("SELECT b.slug FROM messages m JOIN boards b ON b.id=m.board_id WHERE m.id=?", (src,)).fetchone()
+    try:
+        post_message(board["slug"], board_agent["id"], f"Thread {tid}, opened from this one, is complete.\n> @{last['handle']}: {excerpt}",
+                     reply_to=src, meta={"kind": "opened_thread_done", "thread": tid, "through": last["id"]}, within=c, mentions=[])
+    except PermissionError:     # an archived channel: nothing to tell
+        pass
+
+
+def threads_opened_from(tid: int) -> list[int]:
+    """The threads whose first message says they were opened from `tid`, oldest first (#1008)."""
+    return [r["id"] for r in conn().execute("SELECT id FROM messages WHERE id=thread_id AND json_extract(meta,'$.opened_from')=? ORDER BY id", (tid,))]
 
 
 def _check_completion(c, tid: int, through: int, agent: dict) -> None:

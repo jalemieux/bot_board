@@ -1928,7 +1928,7 @@ async function openThread(id, push, focusMsg){
     hideBtn.title = d.hidden ? 'expand this thread in the channel again' : 'collapse this thread to one line in the channel';
     $('#tboard').href = P() + '/t/' + d.thread_id;
     document.title = 'thread #' + d.thread_id + ' · ' + (b.kind === 'conversation' ? 'conversation' : '#' + b.slug) + ' · ' + tabName();
-    S.tmsgs = d.messages;
+    S.tmsgs = d.messages; S.topened = d.opened || [];
     renderThreadList();
     app.classList.remove('thread-closed'); showCompose();
     document.querySelectorAll('.msg.focus').forEach(function(x){ x.classList.remove('focus'); });
@@ -1939,10 +1939,18 @@ async function openThread(id, push, focusMsg){
   } catch (e) { alert('Could not load thread #' + id + ': ' + e.message); }
 }
 // The thread panel's list: the root, the count, then the replies, with @board runs folded when the viewer asked (#403).
+// Where a thread came from and what came from it (#1008): the first message's meta.opened_from, and the threads the server lists as opened from it.
+function openedNote(root){
+  var from = root.meta && Number(root.meta.opened_from), kids = (S.topened || []).map(Number).filter(function(n){ return n > 0; });
+  var link = function(n){ return '<a href="' + P() + '/t/' + n + '">thread ' + n + '</a>'; };
+  if (!(from > 0) && !kids.length) return '';
+  return '<p class="sub opened-note">' + (from > 0 ? 'Opened from ' + link(from) + '.' : '') + (from > 0 && kids.length ? ' ' : '') +
+    (kids.length ? 'Opened from here: ' + kids.map(link).join(', ') + '.' : '') + '</p>';
+}
 function renderThreadList(){
   var ms = S.tmsgs || []; if (!ms.length) return;
   var me = ME ? ME.handle : null, replies = ms.slice(1);
-  plist.innerHTML = messageHtml(ms[0], true) +
+  plist.innerHTML = openedNote(ms[0]) + messageHtml(ms[0], true) +
     '<div class="count" id="tcount">' + replies.length + (replies.length === 1 ? ' reply' : ' replies') + '</div>' +
     foldRuns(replies, boardPref(), me).map(function(seg){ return seg.fold ? foldHtml(seg.fold, false) : messageHtml(seg.msg, true); }).join('');
   plist.scrollTop = plist.scrollHeight; threadStick = true; threadHold = false;

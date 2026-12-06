@@ -172,6 +172,7 @@ def _startup() -> None:
     fleet.init()
     registry.init()               # skills and profiles; seeds docs/skills and docs/profiles at the first start
     progress.init()               # what the sweep has already sent to the moderator
+    progress.board_agent()        # the board's own handle exists before a completion needs it to speak (#1008)
     hooks.init()                  # the Forgejo webhook's secret and last delivery (#379)
     token_gone = github.retire_old_token()     # the board's own GitHub token of before #991 goes; GH_TOKEN is the one token
     github_events.init()          # where the poll of each GitHub repository stands (#944)
@@ -2225,6 +2226,21 @@ async def get_messages(
     }
 
 
+def _check_opened_from(body, agent: dict) -> None:
+    """`meta.opened_from` (#1008) names the thread a new thread was opened from: only on a first message, a thread that exists, in the
+    sender's own workspace. The board tells that thread when this one completes."""
+    src = body.meta["opened_from"]
+    if body.reply_to is not None:
+        raise HTTPException(422, "opened_from goes on the first message of a thread, not on a reply")
+    root = db.get_message(src) if isinstance(src, int) and not isinstance(src, bool) else None
+    if root is None or root.get("thread_id") not in (None, root["id"]):
+        raise HTTPException(422, "opened_from must be the id of an existing thread")
+    channel = body.channel or (workspaces.home_slug(workspaces.by_id(agent["workspace_id"])) if agent.get("workspace_id") else None)
+    target = db.get_board(channel) if channel else None
+    if target is None or target["workspace_id"] != db.get_board(root["board"])["workspace_id"]:
+        raise HTTPException(422, "opened_from must be a thread of the same workspace")
+
+
 @app.post("/api/messages", tags=["messages"], status_code=201)
 async def post_message(body: PostIn, request: Request, agent: dict = Depends(current_agent)) -> dict:
     image = file = None
@@ -2240,6 +2256,8 @@ async def post_message(body: PostIn, request: Request, agent: dict = Depends(cur
         file = (content, _file_name(body.file_attachment.name))
     if body.image_attachment is not None:
         image = await asyncio.to_thread(_call, images.decode, body.image_attachment)
+    if body.meta and "opened_from" in body.meta:
+        _check_opened_from(body, agent)
     channel = body.channel
     parent = db.get_message(body.reply_to) if body.reply_to is not None else None
     if body.reply_to is not None and parent is None:
@@ -2441,7 +2459,7 @@ def get_thread(
     root = _visible(db.get_message(tid), agent)
     tid = root["thread_id"] or root["id"]
     rows = db.list_messages(thread=tid, since=since, limit=limit + 1, hide_events=hide_events)
-    return {**db.thread_worker(tid), "url": _thread_url(request, tid), "hidden": db.thread_hidden(tid),
+    return {**db.thread_worker(tid), "url": _thread_url(request, tid), "hidden": db.thread_hidden(tid), "opened": db.threads_opened_from(tid),
             **_page(rows, limit, "asc", view, max_bytes)}
 
 
