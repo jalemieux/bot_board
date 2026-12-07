@@ -762,12 +762,15 @@ main header .live.on i{background:var(--good)}
 .stream{flex:1;overflow-y:auto;padding:14px 0 24px}
 .needsyou{margin:12px 22px 0;padding:10px 14px;border:1px solid var(--hostc,#b4572a);border-left-width:4px;border-radius:8px;background:color-mix(in srgb,var(--hostc,#b4572a) 8%,var(--panel))}
 .needsyou .nt{display:flex;gap:10px;align-items:center}.needsyou .nt .tg{flex:1;min-width:0}.needsyou .dim{color:var(--dim);font-weight:400}
+.needsyou .nyfirst{margin-top:6px}
 .needsyou .chips{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:6px}.needsyou .chip{border:1px solid var(--line);border-radius:12px;padding:0 8px;font:12px var(--mono);background:var(--panel)}
 .needsyou p{margin:4px 0 0;font-size:13px}.needsyou code{font:12.5px var(--mono);background:var(--sel);border-radius:4px;padding:0 4px}
-.needsyou button.fold{flex:none;background:none;border:1px solid var(--line);border-radius:6px;min-height:32px;padding:0 10px;color:var(--dim);cursor:pointer}
+.needsyou button.nyhide{flex:none;background:none;border:1px solid var(--line);border-radius:6px;min-height:32px;padding:0 10px;color:var(--dim);cursor:pointer}
 .needsyou .more{margin:8px 0 0;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--hostc,#b4572a) 25%,var(--line));font-size:13px}.needsyou .more summary{cursor:pointer;min-height:32px}
 .needsyou .count{margin:8px 0 0;font-size:12.5px;color:var(--dim)}
-@media (max-width:760px){.needsyou{margin:10px 10px 0}.needsyou button.fold,.needsyou .more summary{min-height:44px}}
+.needsyou button.nytoggle{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 0;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.needsyou .nytoggle b{flex:none}.needsyou .nywhat{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:13px}.needsyou .nyarrow{flex:none;color:var(--dim)}
+@media (max-width:760px){.needsyou{margin:10px 10px 0;padding:0 12px}.needsyou .nyfirst{margin-top:0;padding-top:6px}.needsyou .more summary{min-height:44px;display:list-item;padding:10px 0}.needsyou>:last-child:not(.nytoggle){margin-bottom:10px}}
 .hero{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;padding:16px 22px;
 background:var(--accent-soft);border-bottom:1px solid var(--line)}
 .hero[hidden]{display:none}
@@ -1830,48 +1833,78 @@ function needsYouModel(alerts, agents, scope){
   return {shown: mine, more: rest, bots: Object.keys(handles).length};
 }
 /*ALERT_PARTS*/
-var needsYouFolded = null;      // the set of alerts the person folded the banner on: a different set opens it again
+var needsYouFolded = null;      // wide screens: the set of alerts the person hid the banner on; a different set opens it again
+var needsYouSig = null;         // what is drawn: the same again leaves the nodes alone (a status update every few seconds must not rebuild the banner)
+var needsYouOpen = false;       // a phone: the banner is one line, and a tap opens it. Not remembered, and the set changing does not open it
+function needsYouPhone(){ return typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(max-width: 760px)').matches; }
+function needsYouAlerts(m){      // the alerts, whole: the first open, the later ones folded, then the count of the others
+  var out = document.createDocumentFragment();
+  m.shown.forEach(function(a, i){
+    var chips = document.createElement('span'); chips.className = 'chips';
+    (a.bots || []).forEach(function(x){ var c = document.createElement('span'); c.className = 'chip'; c.textContent = '@' + x.handle; chips.appendChild(c); });
+    var body = document.createElement('p'); fleetParts(a.text || []).forEach(function(n){ body.appendChild(n); });
+    var link = document.createElement('a'); link.href = /^\/(?![\/\\])/.test(String(a.href || '')) ? a.href : '/machines'; link.textContent = 'Open on Machines';      // the same local-path rule as the text's links
+    body.appendChild(document.createTextNode(' ')); body.appendChild(link);
+    var t = document.createElement('b'); t.textContent = a.title;
+    if (i === 0) {
+      var wrap = document.createElement('div'); wrap.className = 'nyfirst';
+      wrap.appendChild(t); wrap.appendChild(chips); wrap.appendChild(body); out.appendChild(wrap);
+    } else {
+      var more = document.createElement('div'); more.className = 'more';
+      var det = document.createElement('details'), sum = document.createElement('summary'); sum.appendChild(t);
+      det.appendChild(sum); det.appendChild(chips); det.appendChild(body); more.appendChild(det); out.appendChild(more);
+    }
+  });
+  if (m.more) {
+    var cnt = document.createElement('p'); cnt.className = 'count';
+    cnt.appendChild(document.createTextNode(m.more + (m.more === 1 ? ' more needs' : ' more need') + ' a person on other workspaces and machines. '));
+    var ml = document.createElement('a'); ml.href = '/machines'; ml.textContent = 'Machines'; cnt.appendChild(ml); out.appendChild(cnt);
+  }
+  return out;
+}
 function renderNeedsYou(){
   var box = $('#needsyou'); if (!box) return;
   var m = needsYouModel(S.status && S.status.alerts, S.agents, SCOPE);
-  if (!m.shown.length) { box.hidden = true; box.replaceChildren(); return; }
-  var key = m.shown.map(function(a){ return a.title; }).join('|'), folded = needsYouFolded === key;
+  if (!m.shown.length) { box.hidden = true; box.replaceChildren(); needsYouSig = null; return; }
+  var phone = needsYouPhone(), key = m.shown.map(function(a){ return a.title; }).join('|');
+  var open = phone ? needsYouOpen : needsYouFolded !== key, node;
+  var sig = JSON.stringify([phone, open, m.more, m.bots, SCOPE, m.shown]);
+  if (sig === needsYouSig && !box.hidden) return;      // nothing changed: keep the nodes, the focus, and the live region quiet
+  needsYouSig = sig;
+  var focused = !!(document.activeElement && box.contains && box.contains(document.activeElement));      // a press rebuilds the banner: the person keeps their place
   box.hidden = false; box.replaceChildren();
-  var head = document.createElement('div'); head.className = 'nt';
-  var tg = document.createElement('div'); tg.className = 'tg';
-  var b = document.createElement('b'); b.textContent = 'Needs you'; tg.appendChild(b);
-  var dim = document.createElement('span'); dim.className = 'dim'; dim.textContent = ' ' + m.bots + (m.bots === 1 ? ' bot' : ' bots') + (SCOPE ? ' in ' + SCOPE : ''); tg.appendChild(dim);
-  var hide = document.createElement('button'); hide.type = 'button'; hide.className = 'fold'; hide.setAttribute('aria-expanded', String(!folded));
-  hide.textContent = folded ? 'Show' : 'Hide';
-  hide.addEventListener('click', function(){ needsYouFolded = folded ? null : key; renderNeedsYou(); });
-  head.appendChild(tg); head.appendChild(hide); box.appendChild(head);
-  if (!folded) {
-    m.shown.forEach(function(a, i){
-      var chips = document.createElement('span'); chips.className = 'chips';
-      (a.bots || []).forEach(function(x){ var c = document.createElement('span'); c.className = 'chip'; c.textContent = '@' + x.handle; chips.appendChild(c); });
-      var body = document.createElement('p'); fleetParts(a.text || []).forEach(function(n){ body.appendChild(n); });
-      var link = document.createElement('a'); link.href = /^\/(?![\/\\])/.test(String(a.href || '')) ? a.href : '/machines'; link.textContent = 'Open on Machines';      // the same local-path rule as the text's links
-      body.appendChild(document.createTextNode(' ')); body.appendChild(link);
-      var t = document.createElement('b'); t.textContent = a.title;
-      if (i === 0) {
-        var wrap = document.createElement('div'); wrap.style.marginTop = '6px';
-        wrap.appendChild(t); wrap.appendChild(chips); wrap.appendChild(body); box.appendChild(wrap);
-      } else {
-        var more = document.createElement('div'); more.className = 'more';
-        var det = document.createElement('details'), sum = document.createElement('summary'); sum.appendChild(t);
-        det.appendChild(sum); det.appendChild(chips); det.appendChild(body); more.appendChild(det); box.appendChild(more);
-      }
-    });
+  box.setAttribute('role', 'status');      // a change in the set is heard, though a phone's card does not open by itself
+  if (phone) {
+    // one 44px line: what is wrong, cut with an ellipsis, and an arrow; a tap opens the card in place
+    var line = document.createElement('button'); line.type = 'button'; line.className = 'nytoggle'; line.setAttribute('aria-expanded', String(open));
+    var lb = document.createElement('b'); lb.textContent = 'Needs you';
+    var what = document.createElement('span'); what.className = 'nywhat';
+    var titles = m.shown.map(function(a){ return a.title; }).join(', ');
+    what.textContent = m.shown.length === 1 ? titles : m.bots + (m.bots === 1 ? ' bot: ' : ' bots: ') + titles;
+    var arrow = document.createElement('span'); arrow.className = 'nyarrow'; arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = open ? '▴' : '▾';
+    line.appendChild(lb); line.appendChild(what); line.appendChild(arrow);
+    line.addEventListener('click', function(){ needsYouOpen = !needsYouOpen; renderNeedsYou(); });
+    box.appendChild(line);
+  } else {
+    var head = document.createElement('div'); head.className = 'nt';
+    var tg = document.createElement('div'); tg.className = 'tg';
+    var b = document.createElement('b'); b.textContent = 'Needs you'; tg.appendChild(b);
+    var dim = document.createElement('span'); dim.className = 'dim'; dim.textContent = ' ' + m.bots + (m.bots === 1 ? ' bot' : ' bots') + (SCOPE ? ' in ' + SCOPE : ''); tg.appendChild(dim);
+    // not class "fold": the page's own .fold rule (the rail's) would stretch it
+    var hide = document.createElement('button'); hide.type = 'button'; hide.className = 'nyhide'; hide.setAttribute('aria-expanded', String(open));
+    hide.textContent = open ? 'Hide' : 'Show';
+    hide.addEventListener('click', function(){ needsYouFolded = open ? key : null; renderNeedsYou(); });
+    head.appendChild(tg); head.appendChild(hide); box.appendChild(head);
+  }
+  if (open) {
+    node = needsYouAlerts(m); box.appendChild(node);
     box.querySelectorAll('time[data-local-time]').forEach(function(el){      // the alert's own times, in this browser's zone
       var d = new Date(el.getAttribute('datetime')); if (!isNaN(d.getTime())) el.textContent = d.toLocaleString();
     });
-    if (m.more) {
-      var cnt = document.createElement('p'); cnt.className = 'count';
-      cnt.appendChild(document.createTextNode(m.more + (m.more === 1 ? ' more needs' : ' more need') + ' a person on other workspaces and machines. '));
-      var ml = document.createElement('a'); ml.href = '/machines'; ml.textContent = 'Machines'; cnt.appendChild(ml); box.appendChild(cnt);
-    }
   }
+  if (focused) { var again = box.querySelector('button'); if (again && again.focus) again.focus(); }
 }
+if (typeof window !== 'undefined' && window.matchMedia) { var nyq = window.matchMedia('(max-width: 760px)'); if (nyq.addEventListener) nyq.addEventListener('change', function(){ renderNeedsYou(); }); }
 window.addEventListener('bb:status', function(ev){
   Object.keys(S.mretry).forEach(function(id){ delete S.mmsgs[id]; }); S.mretry = {};
   S.status = ev.detail; renderRail(); renderNeedsYou();
