@@ -18,9 +18,10 @@ class N { constructor(t){this.tag=t;this.attrs={};this.kids=[];this.handlers={};
   set textContent(v){this._t=String(v);this.kids=[];} get textContent(){return this._t+this.kids.map(k=>k.textContent).join('');}
   set href(v){this.attrs.href=v;} get href(){return this.attrs.href;} addEventListener(e,f){this.handlers[e]=f;} click(){this.handlers.click&&this.handlers.click();}
   querySelectorAll(sel){return sel === 'time[data-local-time]' ? this.all('time') : [];} getAttribute(k){return this.attrs[k];}
+  contains(el){let hit=false;const walk=n=>{n.kids.forEach(k=>{if(k===el)hit=true;walk(k);});};walk(this);return hit;} querySelector(sel){return this.all(sel)[0]||null;} focus(){document.activeElement=this;}
   all(tag){const out=[];const walk=n=>{n.kids.forEach(k=>{if(k.tag===tag)out.push(k);walk(k);});};walk(this);return out;} }
 const BOX = new N('section');
-global.document = {createElement:t=>new N(t), createDocumentFragment:()=>new N('#frag'), createTextNode:s=>{const n=new N('');n._t=s;return n;}};
+global.document = {activeElement: null, createElement:t=>new N(t), createDocumentFragment:()=>new N('#frag'), createTextNode:s=>{const n=new N('');n._t=s;return n;}};
 var $ = sel => sel === '#needsyou' ? BOX : null;
 """
 
@@ -112,6 +113,22 @@ BOX.all('button')[0].click();
 assert.ok(!BOX.textContent.includes('open a terminal'), 'a second tap closes it');
 S.status = {{alerts: {ALERTS}}}; renderNeedsYou();
 assert.ok(!BOX.textContent.includes('open a terminal'), 'the set changing does not open a closed card');
+""")
+
+    def test_the_same_alerts_again_leave_the_nodes_alone_and_a_press_keeps_the_focus(self):      # gina: a status update must not rebuild the banner
+        self.run_js(f"""
+global.window = {{matchMedia: () => ({{matches: true, addEventListener() {{}}}})}};
+S.status = {{alerts: {ALERTS}}}; renderNeedsYou();
+const first = BOX.all('button')[0];
+S.status = {{alerts: JSON.parse(JSON.stringify({ALERTS}))}}; renderNeedsYou();
+assert.equal(BOX.all('button')[0], first, 'the same model twice keeps the same node');
+first.focus(); first.click();
+const after = BOX.all('button')[0];
+assert.notEqual(after, first); assert.equal(document.activeElement, after, 'after a press the toggle has the focus');
+assert.equal(after.attrs['aria-expanded'], 'true');
+document.activeElement = null;
+S.status = {{alerts: {ALERTS}.slice(0, 1)}}; renderNeedsYou();
+assert.equal(document.activeElement, null, 'a change that nobody pressed does not take the focus');
 """)
 
     def test_the_open_on_machines_link_is_a_local_path_or_machines(self):

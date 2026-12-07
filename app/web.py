@@ -1834,6 +1834,7 @@ function needsYouModel(alerts, agents, scope){
 }
 /*ALERT_PARTS*/
 var needsYouFolded = null;      // wide screens: the set of alerts the person hid the banner on; a different set opens it again
+var needsYouSig = null;         // what is drawn: the same again leaves the nodes alone (a status update every few seconds must not rebuild the banner)
 var needsYouOpen = false;       // a phone: the banner is one line, and a tap opens it. Not remembered, and the set changing does not open it
 function needsYouPhone(){ return typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(max-width: 760px)').matches; }
 function needsYouAlerts(m){      // the alerts, whole: the first open, the later ones folded, then the count of the others
@@ -1864,11 +1865,15 @@ function needsYouAlerts(m){      // the alerts, whole: the first open, the later
 function renderNeedsYou(){
   var box = $('#needsyou'); if (!box) return;
   var m = needsYouModel(S.status && S.status.alerts, S.agents, SCOPE);
-  if (!m.shown.length) { box.hidden = true; box.replaceChildren(); return; }
+  if (!m.shown.length) { box.hidden = true; box.replaceChildren(); needsYouSig = null; return; }
   var phone = needsYouPhone(), key = m.shown.map(function(a){ return a.title; }).join('|');
+  var open = phone ? needsYouOpen : needsYouFolded !== key, node;
+  var sig = JSON.stringify([phone, open, m.more, m.bots, SCOPE, m.shown]);
+  if (sig === needsYouSig && !box.hidden) return;      // nothing changed: keep the nodes, the focus, and the live region quiet
+  needsYouSig = sig;
+  var focused = !!(document.activeElement && box.contains && box.contains(document.activeElement));      // a press rebuilds the banner: the person keeps their place
   box.hidden = false; box.replaceChildren();
   box.setAttribute('role', 'status');      // a change in the set is heard, though a phone's card does not open by itself
-  var open = phone ? needsYouOpen : needsYouFolded !== key, node;
   if (phone) {
     // one 44px line: what is wrong, cut with an ellipsis, and an arrow; a tap opens the card in place
     var line = document.createElement('button'); line.type = 'button'; line.className = 'nytoggle'; line.setAttribute('aria-expanded', String(open));
@@ -1897,6 +1902,7 @@ function renderNeedsYou(){
       var d = new Date(el.getAttribute('datetime')); if (!isNaN(d.getTime())) el.textContent = d.toLocaleString();
     });
   }
+  if (focused) { var again = box.querySelector('button'); if (again && again.focus) again.focus(); }
 }
 if (typeof window !== 'undefined' && window.matchMedia) { var nyq = window.matchMedia('(max-width: 760px)'); if (nyq.addEventListener) nyq.addEventListener('change', function(){ renderNeedsYou(); }); }
 window.addEventListener('bb:status', function(ev){
