@@ -17,6 +17,7 @@ class N { constructor(t){this.tag=t;this.attrs={};this.kids=[];this.handlers={};
   setAttribute(k,v){this.attrs[k]=v;} appendChild(c){this.kids.push(c);return c;} replaceChildren(){this.kids=[];this._t='';}
   set textContent(v){this._t=String(v);this.kids=[];} get textContent(){return this._t+this.kids.map(k=>k.textContent).join('');}
   set href(v){this.attrs.href=v;} get href(){return this.attrs.href;} addEventListener(e,f){this.handlers[e]=f;} click(){this.handlers.click&&this.handlers.click();}
+  querySelectorAll(sel){return sel === 'time[data-local-time]' ? this.all('time') : [];} getAttribute(k){return this.attrs[k];}
   all(tag){const out=[];const walk=n=>{n.kids.forEach(k=>{if(k.tag===tag)out.push(k);walk(k);});};walk(this);return out;} }
 const BOX = new N('section');
 global.document = {createElement:t=>new N(t), createTextNode:s=>{const n=new N('');n._t=s;return n;}};
@@ -27,7 +28,7 @@ var $ = sel => sel === '#needsyou' ? BOX : null;
 def script(body):
     js = web.APP_JS
     start = js.index("function needsYouModel(")
-    code = js[start:js.index("window.addEventListener('bb:status'", start)]
+    code = web.ALERT_PARTS_JS + js[start:js.index("window.addEventListener('bb:status'", start)]
     return FAKE + "var S = {agents: {copilot: {workspace: 'bot_board'}, cody: {workspace: 'bot_board'}, oz: {workspace: 'curunir'}}, status: null}, SCOPE = 'bot_board';\n" \
         + code + "\nconst assert = require('node:assert/strict');\n" + body
 
@@ -96,6 +97,14 @@ assert.ok(BOX.all('a').every(a => a.attrs.href.charAt(0) === '/' && !['/', Strin
 assert.ok(BOX.textContent.includes('proto') && BOX.textContent.includes('slash') && !BOX.all('a').some(a => a.textContent === 'proto' || a.textContent === 'slash'));
 assert.ok(BOX.textContent.includes('click') && !BOX.all('a').some(a => a.textContent === 'click'), 'the unsafe link is plain text, not a link');
 """)
+
+
+class SharedGrammar(unittest.TestCase):
+    def test_the_machines_page_and_the_board_page_draw_an_alerts_text_with_one_function(self):
+        self.assertIn(web.ALERT_PARTS_JS, web.FLEET_ALERTS_JS)
+        self.assertIn(web.ALERT_PARTS_JS, web.APP_JS)
+        self.assertEqual(web.APP_JS.count("function fleetParts("), 1)
+        self.assertNotIn("needsYouText", web.APP_JS, "one grammar, not a copy")
 
 
 class StatusAlerts(Base):

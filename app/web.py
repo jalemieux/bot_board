@@ -1019,6 +1019,31 @@ function urlEnd(u){
   }
 }
 """
+ALERT_PARTS_JS = r"""
+// The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
+// and {href, text}. DOM is built with createElement and text nodes only; a link is made only when its target is a local path (`/` not followed by
+// `/` or a backslash), else it shows as its plain text.
+function fleetNode(tag, attrs) {
+  var el = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+  var add = function (c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) return c.forEach(add);
+    el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  };
+  for (var i = 2; i < arguments.length; i++) add(arguments[i]);
+  return el;
+}
+function fleetParts(parts) {
+  return parts.map(function (p) {
+    if (typeof p === 'string') return document.createTextNode(p);
+    if (p.code !== undefined) return fleetNode('code', {}, p.code);
+    if (p.href) return /^\/(?![\/\\])/.test(String(p.href)) ? fleetNode('a', {href: p.href}, p.text) : document.createTextNode(p.text || '');
+    return fleetNode('time', {'data-local-time': '', datetime: p.time}, p.time);
+  });
+}
+"""
+
 APP_JS = r"""
 (function(){
 'use strict';
@@ -1804,16 +1829,7 @@ function needsYouModel(alerts, agents, scope){
   mine.forEach(function(a){ (a.bots || []).forEach(function(b){ if (!scope || (agents[b.handle] || {}).workspace === scope) handles[b.handle] = 1; }); });
   return {shown: mine, more: rest, bots: Object.keys(handles).length};
 }
-function needsYouText(el, parts){
-  (parts || []).forEach(function(p){
-    if (typeof p === 'string') el.appendChild(document.createTextNode(p));
-    else if (p && p.code) { var c = document.createElement('code'); c.textContent = p.code; el.appendChild(c); }
-    else if (p && p.time) { var d = new Date(p.time); el.appendChild(document.createTextNode(isNaN(d.getTime()) ? p.time : d.toLocaleString())); }
-    else if (p && p.href && /^\/(?![\/\\])/.test(String(p.href))) {      // a local path only: not '//host', not '/\\host'
-       var a = document.createElement('a'); a.href = p.href; a.textContent = p.text || p.href; el.appendChild(a); }
-    else if (p && p.text) el.appendChild(document.createTextNode(p.text));
-  });
-}
+/*ALERT_PARTS*/
 var needsYouFolded = null;      // the set of alerts the person folded the banner on: a different set opens it again
 function renderNeedsYou(){
   var box = $('#needsyou'); if (!box) return;
@@ -1833,7 +1849,7 @@ function renderNeedsYou(){
     m.shown.forEach(function(a, i){
       var chips = document.createElement('span'); chips.className = 'chips';
       (a.bots || []).forEach(function(x){ var c = document.createElement('span'); c.className = 'chip'; c.textContent = '@' + x.handle; chips.appendChild(c); });
-      var body = document.createElement('p'); needsYouText(body, a.text);
+      var body = document.createElement('p'); fleetParts(a.text || []).forEach(function(n){ body.appendChild(n); });
       var link = document.createElement('a'); link.href = a.href || '/machines'; link.textContent = 'Open on Machines';
       body.appendChild(document.createTextNode(' ')); body.appendChild(link);
       var t = document.createElement('b'); t.textContent = a.title;
@@ -1845,6 +1861,9 @@ function renderNeedsYou(){
         var det = document.createElement('details'), sum = document.createElement('summary'); sum.appendChild(t);
         det.appendChild(sum); det.appendChild(chips); det.appendChild(body); more.appendChild(det); box.appendChild(more);
       }
+    });
+    box.querySelectorAll('time[data-local-time]').forEach(function(el){      // the alert's own times, in this browser's zone
+      var d = new Date(el.getAttribute('datetime')); if (!isNaN(d.getTime())) el.textContent = d.toLocaleString();
     });
     if (m.more) {
       var cnt = document.createElement('p'); cnt.className = 'count';
@@ -2518,7 +2537,7 @@ else fetch('/api/me', {headers: {'Authorization': 'Bearer ' + ME.token}}).then(f
 liveLoop();
 })();
 """
-APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1)
+APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 def hero_html(base: str) -> str:
@@ -2768,25 +2787,7 @@ function fleetAgo(ts) {
   if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
   return Math.floor(secs / 86400) + 'd ago';
 }
-function fleetNode(tag, attrs) {
-  var el = document.createElement(tag);
-  Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
-  var add = function (c) {
-    if (c === null || c === undefined || c === false) return;
-    if (Array.isArray(c)) return c.forEach(add);
-    el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-  };
-  for (var i = 2; i < arguments.length; i++) add(arguments[i]);
-  return el;
-}
-function fleetParts(parts) {
-  return parts.map(function (p) {
-    if (typeof p === 'string') return document.createTextNode(p);
-    if (p.code !== undefined) return fleetNode('code', {}, p.code);
-    if (p.href) return fleetNode('a', {href: p.href}, p.text);
-    return fleetNode('time', {'data-local-time': '', datetime: p.time}, p.time);
-  });
-}
+/*ALERT_PARTS*/
 function renderFleetAlerts(root, model) {
   root.textContent = '';
   if (model.banner) {
@@ -2813,6 +2814,7 @@ function renderFleetAlerts(root, model) {
   root.appendChild(det);
 }
 '''
+FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 FLEET_JS = FLEET_ALERTS_JS + """
