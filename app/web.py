@@ -1809,7 +1809,8 @@ function needsYouText(el, parts){
     if (typeof p === 'string') el.appendChild(document.createTextNode(p));
     else if (p && p.code) { var c = document.createElement('code'); c.textContent = p.code; el.appendChild(c); }
     else if (p && p.time) { var d = new Date(p.time); el.appendChild(document.createTextNode(isNaN(d.getTime()) ? p.time : d.toLocaleString())); }
-    else if (p && p.href && String(p.href).charAt(0) === '/') { var a = document.createElement('a'); a.href = p.href; a.textContent = p.text || p.href; el.appendChild(a); }
+    else if (p && p.href && /^\/(?![\/\\])/.test(String(p.href))) {      // a local path only: not '//host', not '/\\host'
+       var a = document.createElement('a'); a.href = p.href; a.textContent = p.text || p.href; el.appendChild(a); }
     else if (p && p.text) el.appendChild(document.createTextNode(p.text));
   });
 }

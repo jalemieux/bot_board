@@ -89,10 +89,11 @@ BOX.all('button')[0].click(); assert.ok(BOX.textContent.includes('open a termina
     def test_text_is_set_as_text_and_only_local_links_are_links(self):
         self.run_js("""
 S.status = {alerts: [{title: '<img src=x onerror=1>', bots: [{handle: 'copilot', host: 'mac'}], href: '/machines',
-  text: ['<b>bad</b>', {href: 'javascript:alert(1)', text: 'click'}, {href: '/configuration#secrets', text: 'Shared secrets'}]}]};
+  text: ['<b>bad</b>', {href: 'javascript:alert(1)', text: 'click'}, {href: '//evil.example/x', text: 'proto'}, {href: '/' + String.fromCharCode(92) + 'evil.example', text: 'slash'}, {href: '/configuration#secrets', text: 'Shared secrets'}]}]};
 renderNeedsYou();
 assert.ok(BOX.textContent.includes('<img src=x onerror=1>') && BOX.textContent.includes('<b>bad</b>'));
-assert.ok(BOX.all('a').every(a => a.attrs.href.charAt(0) === '/'), 'no javascript: link');
+assert.ok(BOX.all('a').every(a => a.attrs.href.charAt(0) === '/' && !['/', String.fromCharCode(92)].includes(a.attrs.href.charAt(1))), 'no javascript:, //host or backslash-host link');
+assert.ok(BOX.textContent.includes('proto') && BOX.textContent.includes('slash') && !BOX.all('a').some(a => a.textContent === 'proto' || a.textContent === 'slash'));
 assert.ok(BOX.textContent.includes('click') && !BOX.all('a').some(a => a.textContent === 'click'), 'the unsafe link is plain text, not a link');
 """)
 
