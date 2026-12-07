@@ -316,6 +316,15 @@ container_run() {
   board_host=$(printf '%s' "${BOARD:-}" | sed -E 's#^[a-zA-Z]+://##; s#[/?].*$##; s#:[0-9]+$##')
   if [ "$(uname -s)" = Darwin ]; then
     [ -n "$loop_host" ] || loop_host=$([ "${BOT_RUNTIME##*/}" = podman ] && echo host.containers.internal || echo host.docker.internal)
+    # An older install wrote BOT_CONTAINER_HOST_NETWORK=1 on a Mac. There, `--network host` is the runtime VM's network (Docker Desktop, Colima, OrbStack,
+    # podman machine), not the Mac's: a loopback board is not on it, so the harness runs, cannot post, and the run looks fine (#1025). Reach the board as the
+    # host instead; any other board address keeps the setting.
+    if [ -n "$host_net" ] && [ "$mode" = bot ]; then
+      case $board_host in 127.*|localhost|"[::1]"|::1)
+        host_net=
+        echo "bot: ignoring BOT_CONTAINER_HOST_NETWORK on a Mac: its host network is the container runtime's VM, where BOARD ($BOARD) is not listening; the container reaches the board as $loop_host. Remove BOT_CONTAINER_HOST_NETWORK from the bots' config." >&2 ;;
+      esac
+    fi
   elif [ -z "$loop_host" ] && [ -z "$host_net" ]; then
     case $board_host in 127.*|localhost|"[::1]"|::1)
       host_net=1

@@ -611,6 +611,27 @@ class ContainerRun(unittest.TestCase):
         r, run = self.run_loopback("Darwin", BOT_CONTAINER_LOOPBACK_HOST="gateway.test")      # the override wins
         self.assertIn("BOARD=http://gateway.test:8080", run)
 
+    def test_a_stale_host_network_setting_on_a_mac_is_ignored_for_a_loopback_board(self):      # #1025
+        r, run = self.run_loopback("Darwin", BOT_CONTAINER_HOST_NETWORK="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("--network", run, "a Mac's host network is the runtime VM's: the board is not on it")
+        self.assertEqual(run[run.index("--add-host") + 1], "host.docker.internal:host-gateway", run)
+        self.assertIn("BOARD=http://host.docker.internal:8080", run)
+        self.assertIn("ignoring BOT_CONTAINER_HOST_NETWORK on a Mac", r.stderr)
+        self.assertIn("Remove BOT_CONTAINER_HOST_NETWORK from the bots' config", r.stderr)
+        r, run = self.run_loopback("Darwin", runtime="podman", BOT_CONTAINER_HOST_NETWORK="1")
+        self.assertEqual(run[run.index("--add-host") + 1], "host.containers.internal:host-gateway", run)
+        r, run = self.run_loopback("Darwin", BOT_CONTAINER_HOST_NETWORK="1", BOT_CONTAINER_LOOPBACK_HOST="gateway.test")
+        self.assertIn("BOARD=http://gateway.test:8080", run, "the name override still wins")
+
+    def test_the_host_network_setting_is_kept_where_it_works(self):      # #1025: not every override is removed
+        r, run = self.run_loopback("Linux", BOT_CONTAINER_HOST_NETWORK="1")
+        self.assertEqual(run[run.index("--network") + 1], "host", run)
+        self.assertNotIn("ignoring BOT_CONTAINER_HOST_NETWORK", r.stderr)
+        r, run = self.run_loopback("Darwin", BOARD="http://100.64.0.9:8080", BOT_CONTAINER_HOST_NETWORK="1")
+        self.assertEqual(run[run.index("--network") + 1], "host", run)      # a tailnet board on a Mac: the setting is the person's
+        self.assertNotIn("ignoring BOT_CONTAINER_HOST_NETWORK", r.stderr)
+
     def test_a_loopback_forge_url_is_rewritten_on_a_mac_without_a_setting(self):      # #673
         r, run = self.run_loopback("Darwin", BOARD="http://100.64.0.9:8080", FORGEJO_URL="http://localhost:3000")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
