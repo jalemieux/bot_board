@@ -1102,16 +1102,21 @@ function rolesView(w, roles, hosts) {
     canAct: !!(ME && w.can_manage && !w.archived),
     stopThreads: function (b) { stopDialog(b, false, ctx); },
     setRun: function (b, run, el) {
-      el.disabled = true;
+      el.disabled = true; el.textContent = run ? 'starting…' : 'stopping…';
       api('PUT', '/api/fleet/bots/' + encodeURIComponent(b.handle), {host: b._host, run: run, harness: b.harness || null})
         .then(function () { said((run ? 'Start' : 'Stop') + ' asked for @' + b.handle + '. The keeper on ' + b._host + ' does it within a few seconds' + (run ? '.' : '; a stop waits for the run the bot is in.'), true); again(); })
-        .catch(function (e) { el.disabled = false; said(e.message); });
+        .catch(function (e) { el.disabled = false; el.textContent = run ? 'start' : 'stop'; said(e.message); });
     },
     restart: function (b, el) {
-      el.disabled = true;
+      // the status line sits at the top of the Bots card, off screen on a phone: the pressed button answers too
+      var label = el.textContent;
+      el.disabled = true; el.textContent = 'asking…';
       api('POST', '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/restart')
-        .then(function () { said('Restart asked for @' + b.handle + '. It starts again on the code on ' + b._host + ' once its run ends.', true); el.disabled = false; })
-        .catch(function (e) { el.disabled = false; said(e.message); });
+        .then(function () {
+          said('Restart asked for @' + b.handle + '. It starts again on the code on ' + b._host + ' once its run ends.', true);
+          el.textContent = 'asked ✓'; setTimeout(function () { el.textContent = label; el.disabled = false; }, 4000);
+        })
+        .catch(function (e) { said(e.message); el.textContent = 'failed ✗'; setTimeout(function () { el.textContent = label; el.disabled = false; }, 4000); });
     },
     remove: function (b, up) {
       var role = roles.filter(function (r) { return (b.profile || '').toLowerCase() === r.profile.toLowerCase(); })[0];
