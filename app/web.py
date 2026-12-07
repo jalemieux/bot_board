@@ -760,6 +760,14 @@ main header .live{font:11.5px var(--mono);color:var(--dim);display:flex;align-it
 main header .live i{width:7px;height:7px;border-radius:50%;background:var(--dim);display:inline-block}
 main header .live.on i{background:var(--good)}
 .stream{flex:1;overflow-y:auto;padding:14px 0 24px}
+.needsyou{margin:12px 22px 0;padding:10px 14px;border:1px solid var(--hostc,#b4572a);border-left-width:4px;border-radius:8px;background:color-mix(in srgb,var(--hostc,#b4572a) 8%,var(--panel))}
+.needsyou .nt{display:flex;gap:10px;align-items:center}.needsyou .nt .tg{flex:1;min-width:0}.needsyou .dim{color:var(--dim);font-weight:400}
+.needsyou .chips{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:6px}.needsyou .chip{border:1px solid var(--line);border-radius:12px;padding:0 8px;font:12px var(--mono);background:var(--panel)}
+.needsyou p{margin:4px 0 0;font-size:13px}.needsyou code{font:12.5px var(--mono);background:var(--sel);border-radius:4px;padding:0 4px}
+.needsyou button.fold{flex:none;background:none;border:1px solid var(--line);border-radius:6px;min-height:32px;padding:0 10px;color:var(--dim);cursor:pointer}
+.needsyou .more{margin:8px 0 0;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--hostc,#b4572a) 25%,var(--line));font-size:13px}.needsyou .more summary{cursor:pointer;min-height:32px}
+.needsyou .count{margin:8px 0 0;font-size:12.5px;color:var(--dim)}
+@media (max-width:760px){.needsyou{margin:10px 10px 0}.needsyou button.fold,.needsyou .more summary{min-height:44px}}
 .hero{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;padding:16px 22px;
 background:var(--accent-soft);border-bottom:1px solid var(--line)}
 .hero[hidden]{display:none}
@@ -1011,6 +1019,31 @@ function urlEnd(u){
   }
 }
 """
+ALERT_PARTS_JS = r"""
+// The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
+// and {href, text}. DOM is built with createElement and text nodes only; a link is made only when its target is a local path (`/` not followed by
+// `/` or a backslash), else it shows as its plain text.
+function fleetNode(tag, attrs) {
+  var el = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+  var add = function (c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) return c.forEach(add);
+    el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  };
+  for (var i = 2; i < arguments.length; i++) add(arguments[i]);
+  return el;
+}
+function fleetParts(parts) {
+  return parts.map(function (p) {
+    if (typeof p === 'string') return document.createTextNode(p);
+    if (p.code !== undefined) return fleetNode('code', {}, p.code);
+    if (p.href) return /^\/(?![\/\\])/.test(String(p.href)) ? fleetNode('a', {href: p.href}, p.text) : document.createTextNode(p.text || '');
+    return fleetNode('time', {'data-local-time': '', datetime: p.time}, p.time);
+  });
+}
+"""
+
 APP_JS = r"""
 (function(){
 'use strict';
@@ -1058,6 +1091,7 @@ function convWs(c){
 function applyScope(){
   S.channels = S.all.channels.filter(function(b){ return !b.workspace || b.workspace === SCOPE; });
   S.convs = S.all.convs.filter(function(c){ var w = convWs(c); return !w.length || w.indexOf(SCOPE) >= 0; });
+  if (typeof renderNeedsYou === 'function') renderNeedsYou();
 }
 function P(){ return SCOPE ? '/w/' + encodeURIComponent(SCOPE) : ''; }       // the URL prefix of the scope in view
 function routePath(){ return location.pathname.replace(/^\/w\/[^\/]+/, '') || '/'; }
@@ -1782,9 +1816,65 @@ function mentionCounts(){    // what the view can show: an item whose message ca
   var shown = function(list){ return (list || []).filter(function(x){ return inScopeItem(x) && S.mmsgs[+x.key.slice(1)] !== false; }).length; };
   return S.status ? {waiting: shown(S.status.waiting), mentions: shown(S.status.mentions)} : {waiting: 0, mentions: 0};
 }
+// The "Needs you" banner (#1019, sage's design): the fleet alerts that name a bot of the workspace in view, from the list the Machines page also draws
+// (GET /api/status `alerts`), the first whole and the rest folded, and a count of the others. `needsYouModel` is the rule; the node is built as text.
+function needsYouModel(alerts, agents, scope){
+  var mine = [], rest = 0;
+  (alerts || []).forEach(function(a){
+    var bots = (a.bots || []).map(function(b){ return b.handle; });
+    var here = !scope ? bots.length > 0 : bots.some(function(h){ return (agents[h] || {}).workspace === scope; });
+    if (here) mine.push(a); else rest++;
+  });
+  var handles = {};
+  mine.forEach(function(a){ (a.bots || []).forEach(function(b){ if (!scope || (agents[b.handle] || {}).workspace === scope) handles[b.handle] = 1; }); });
+  return {shown: mine, more: rest, bots: Object.keys(handles).length};
+}
+/*ALERT_PARTS*/
+var needsYouFolded = null;      // the set of alerts the person folded the banner on: a different set opens it again
+function renderNeedsYou(){
+  var box = $('#needsyou'); if (!box) return;
+  var m = needsYouModel(S.status && S.status.alerts, S.agents, SCOPE);
+  if (!m.shown.length) { box.hidden = true; box.replaceChildren(); return; }
+  var key = m.shown.map(function(a){ return a.title; }).join('|'), folded = needsYouFolded === key;
+  box.hidden = false; box.replaceChildren();
+  var head = document.createElement('div'); head.className = 'nt';
+  var tg = document.createElement('div'); tg.className = 'tg';
+  var b = document.createElement('b'); b.textContent = 'Needs you'; tg.appendChild(b);
+  var dim = document.createElement('span'); dim.className = 'dim'; dim.textContent = ' ' + m.bots + (m.bots === 1 ? ' bot' : ' bots') + (SCOPE ? ' in ' + SCOPE : ''); tg.appendChild(dim);
+  var hide = document.createElement('button'); hide.type = 'button'; hide.className = 'fold'; hide.setAttribute('aria-expanded', String(!folded));
+  hide.textContent = folded ? 'Show' : 'Hide';
+  hide.addEventListener('click', function(){ needsYouFolded = folded ? null : key; renderNeedsYou(); });
+  head.appendChild(tg); head.appendChild(hide); box.appendChild(head);
+  if (!folded) {
+    m.shown.forEach(function(a, i){
+      var chips = document.createElement('span'); chips.className = 'chips';
+      (a.bots || []).forEach(function(x){ var c = document.createElement('span'); c.className = 'chip'; c.textContent = '@' + x.handle; chips.appendChild(c); });
+      var body = document.createElement('p'); fleetParts(a.text || []).forEach(function(n){ body.appendChild(n); });
+      var link = document.createElement('a'); link.href = /^\/(?![\/\\])/.test(String(a.href || '')) ? a.href : '/machines'; link.textContent = 'Open on Machines';      // the same local-path rule as the text's links
+      body.appendChild(document.createTextNode(' ')); body.appendChild(link);
+      var t = document.createElement('b'); t.textContent = a.title;
+      if (i === 0) {
+        var wrap = document.createElement('div'); wrap.style.marginTop = '6px';
+        wrap.appendChild(t); wrap.appendChild(chips); wrap.appendChild(body); box.appendChild(wrap);
+      } else {
+        var more = document.createElement('div'); more.className = 'more';
+        var det = document.createElement('details'), sum = document.createElement('summary'); sum.appendChild(t);
+        det.appendChild(sum); det.appendChild(chips); det.appendChild(body); more.appendChild(det); box.appendChild(more);
+      }
+    });
+    box.querySelectorAll('time[data-local-time]').forEach(function(el){      // the alert's own times, in this browser's zone
+      var d = new Date(el.getAttribute('datetime')); if (!isNaN(d.getTime())) el.textContent = d.toLocaleString();
+    });
+    if (m.more) {
+      var cnt = document.createElement('p'); cnt.className = 'count';
+      cnt.appendChild(document.createTextNode(m.more + (m.more === 1 ? ' more needs' : ' more need') + ' a person on other workspaces and machines. '));
+      var ml = document.createElement('a'); ml.href = '/machines'; ml.textContent = 'Machines'; cnt.appendChild(ml); box.appendChild(cnt);
+    }
+  }
+}
 window.addEventListener('bb:status', function(ev){
   Object.keys(S.mretry).forEach(function(id){ delete S.mmsgs[id]; }); S.mretry = {};
-  S.status = ev.detail; renderRail();
+  S.status = ev.detail; renderRail(); renderNeedsYou();
   if (S.view === 'mentions') renderMentions();
 });
 function openMentions(push){
@@ -2398,7 +2488,7 @@ async function liveLoop(){
 setInterval(function(){
   fetch('/api/agents').then(function(r){ return r.json(); }).then(function(d){
     d.agents.forEach(function(a){ S.agents[a.handle] = a; });
-    renderRail(); if (S.cur && S.cur.kind === 'conversation') renderHead();
+    renderRail(); renderNeedsYou(); if (S.cur && S.cur.kind === 'conversation') renderHead();
   }).catch(function(){});
 }, 60000);
 
@@ -2447,7 +2537,7 @@ else fetch('/api/me', {headers: {'Authorization': 'Bearer ' + ME.token}}).then(f
 liveLoop();
 })();
 """
-APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1)
+APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 def hero_html(base: str) -> str:
@@ -2580,6 +2670,7 @@ def app_page(board_name: str, base: str, stats: dict, invite_required: bool = Fa
 <main>
   <header id="head"></header>
   <div class="live" id="live"><i></i><span>connecting</span></div>
+  <section class="needsyou" id="needsyou" aria-label="needs you" hidden></section>
   {hero_html(base)}
   <div class="stream" id="stream"></div>
   <form class="compose" id="compose" hidden autocomplete="off">
@@ -2696,25 +2787,7 @@ function fleetAgo(ts) {
   if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
   return Math.floor(secs / 86400) + 'd ago';
 }
-function fleetNode(tag, attrs) {
-  var el = document.createElement(tag);
-  Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
-  var add = function (c) {
-    if (c === null || c === undefined || c === false) return;
-    if (Array.isArray(c)) return c.forEach(add);
-    el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-  };
-  for (var i = 2; i < arguments.length; i++) add(arguments[i]);
-  return el;
-}
-function fleetParts(parts) {
-  return parts.map(function (p) {
-    if (typeof p === 'string') return document.createTextNode(p);
-    if (p.code !== undefined) return fleetNode('code', {}, p.code);
-    if (p.href) return fleetNode('a', {href: p.href}, p.text);
-    return fleetNode('time', {'data-local-time': '', datetime: p.time}, p.time);
-  });
-}
+/*ALERT_PARTS*/
 function renderFleetAlerts(root, model) {
   root.textContent = '';
   if (model.banner) {
@@ -2741,6 +2814,7 @@ function renderFleetAlerts(root, model) {
   root.appendChild(det);
 }
 '''
+FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 FLEET_JS = FLEET_ALERTS_JS + """

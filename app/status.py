@@ -153,11 +153,11 @@ def _split(attention: list) -> tuple[list, list]:
     return shown, hidden
 
 
-def _fleet(hosts: list, attention: list) -> list:
+def _fleet(hosts: list, attention: list, alerts: list | None = None) -> list:
     """The boxes with their bots, and the fleet's alerts in the bell: one line each, from the list the Machines page also draws (#918,
     app/fleet_alerts.py). A line carries only what any reader may see; the buttons and their keys are in `GET /api/fleet`, for a human."""
     from . import fleet_alerts
-    for alert in fleet_alerts.build(hosts, fleet.claude_token_due())["alerts"]:
+    for alert in fleet_alerts.build(hosts, fleet.claude_token_due())["alerts"] if alerts is None else alerts:
         attention.append(_item(fleet_alerts.line(alert), alert["href"], "fleet"))
     out = []
     for h in hosts:
@@ -366,7 +366,9 @@ def rollup(hosts: list | None = None, agent: dict | None = None) -> dict:
     `ok` and `attention` leave out what a human dismissed; `dismissed` lists those."""
     attention: list = []
     hosts = fleet.hosts() if hosts is None else hosts
-    out = {"fleet": _fleet(hosts, attention), "workspaces": _workspaces(hosts, attention),
+    from . import fleet_alerts
+    alerts = fleet_alerts.build(hosts, fleet.claude_token_due())["alerts"]
+    out = {"fleet": _fleet(hosts, attention, alerts), "workspaces": _workspaces(hosts, attention),
            "routines": _routines(attention), "versions": _versions(hosts, attention)}
     _github_notice(attention)
     shown, hidden = _split(attention)
@@ -375,4 +377,7 @@ def rollup(hosts: list | None = None, agent: dict | None = None) -> dict:
         mine["counts"] = {}
         for item in mine["waiting"] + mine["mentions"]:
             mine["counts"][item["workspace"]] = mine["counts"].get(item["workspace"], 0) + 1
-    return {"ok": not shown, "attention": shown, "dismissed": hidden, **mine, **out}
+    # the alerts whole, for the board page's "Needs you" banner (#1019): the title, the text, the bots it names and where it is fixed. The same list the
+    # Machines page draws and the bell has a line of, without the buttons; nothing the lines do not already say
+    banner = [{k: a[k] for k in ("title", "text", "bots", "href")} for a in alerts]
+    return {"ok": not shown, "attention": shown, "dismissed": hidden, "alerts": banner, **mine, **out}
