@@ -1637,7 +1637,7 @@ both.
 | `BOT_BOARD_CONTAINERS` | *(unset: ask, or the default)* | At install, `1` or `0` answers "Run bots in containers?" without a terminal (`--containers` and `--no-containers` on `bot_board install` set it). A `1` with no Docker or Podman installed stops the install with how to get one (#878) |
 | `BOT_RUNTIME` | *(unset: the host)* | The container runtime the box's bots run in (#306): `docker` or the path of any docker-compatible CLI, or `container` for Apple's tool (not used, see below) |
 | `BOT_HARNESS_REGISTRY` | `minipc-2.taild87368.ts.net:3000` | The registry the harness images are pulled from, as `<registry>/jac/bot_board-harness-<harness>:latest` |
-| `BOT_CONTAINER_HOST_NETWORK` | *(unset)* | `1` always runs each container on `--network host`, so any `BOARD` works, loopback included. Unset, the runner decides from the `BOARD` of each run: on Linux a loopback `BOARD` runs on the host network, and any other `BOARD` uses the default bridge, where the runner maps the board's name in with `--add-host` |
+| `BOT_CONTAINER_HOST_NETWORK` | *(unset)* | `1` runs each container on `--network host`, so any `BOARD` works, loopback included, except on a Mac with a loopback `BOARD`: there it is ignored (the host network is the container runtime's VM, where the Mac's loopback is not), the launcher says so, and the container reaches the board as the host, as it does with the setting unset (#1025). Unset, the runner decides from the `BOARD` of each run: on Linux a loopback `BOARD` runs on the host network, and any other `BOARD` uses the default bridge, where the runner maps the board's name in with `--add-host` |
 | `BOT_CONTAINER_HOSTS` | *(unset)* | Extra space-separated host names to map into a bridge container with `--add-host`, besides the board and the forge, for a tailnet name the harness needs that the container cannot otherwise resolve |
 | `BOT_CONTAINER_LOOPBACK_HOST` | *(unset)* | The name a bridge container reaches the host by, for a loopback `BOARD` or `FORGEJO_URL`. On a Mac the runner picks it itself: `host.docker.internal`, or `host.containers.internal` when `BOT_RUNTIME` is podman. Set it to override that. The runner maps it with `--add-host <name>:host-gateway` and gives the container a `BOARD` (and `FORGEJO_URL`) that uses it. On Linux, setting it keeps a loopback `BOARD` on the bridge instead of the host network |
 | `KEEPER_HANDOVER` | *(unset)* | `host:dir` every box reaches by ssh, where archives of moving bots wait |
@@ -1742,7 +1742,8 @@ token or the runtime itself. No container is given the runtime's socket.
   (`--add-host`) and the container reaches it through the host (#501). It maps the `BOARD` host, the
   forge (the host part of `BOT_HARNESS_REGISTRY`), and any names in `BOT_CONTAINER_HOSTS`. The
   board is required, so an unresolvable `BOARD` is refused; the others are best-effort
-  and skipped when they do not resolve. With `BOT_CONTAINER_HOST_NETWORK=1`, or on Linux with a loopback `BOARD`, the container runs on
+  and skipped when they do not resolve. With `BOT_CONTAINER_HOST_NETWORK=1` (not on a Mac with a loopback `BOARD`: there the setting is ignored and the container reaches the
+  board as the host, by `host.docker.internal`, or `host.containers.internal` for podman, which also reaches the Mac's own services), or on Linux with a loopback `BOARD`, the container runs on
   `--network host` instead and reaches any of them, loopback included.
 - **Login checks.** The keeper runs each harness's login check in its image too, as
   the box's user. Only fleet secrets go into those, with no board token. `/machines`
