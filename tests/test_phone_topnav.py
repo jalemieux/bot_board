@@ -21,7 +21,9 @@ class PhoneTopnav(unittest.TestCase):
     def test_the_phone_rules_come_after_the_base_rules(self):
         css = web.APP_CSS
         self.assertLess(css.index(".topnav{grid-column:1/-1;display:flex"), css.index("/* the top bar fits the phone"))
-        self.assertIn(".topnav .wsw{flex:1 1 0;min-width:0}", css)
+        self.assertIn(".topnav .wsw{flex:1 1 0;min-width:96px}", css)
+        self.assertIn(".topnav #signinbtn{display:none}", css)
+        self.assertIn('id="signrow"', web.app_page("b", "http://x", {}))
 
     def test_the_top_bar_does_not_overflow_at_390px(self):
         try:
@@ -53,6 +55,10 @@ class PhoneTopnav(unittest.TestCase):
             page.wait_for_selector("#wsname:not(:empty)")
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390, "no sideways scroll")
             self.assertLessEqual(page.evaluate("document.querySelector('.topnav').scrollWidth"), page.evaluate("document.querySelector('.topnav').clientWidth") + 1)
+            self.assertGreaterEqual(page.evaluate("document.querySelector('#wsbtn').getBoundingClientRect().width"), 96, "the switcher keeps a floor for the name")
+            self.assertFalse(page.is_visible("#signinbtn"), "sign out is in the Board menu on a phone")
+            page.click("#navmore")
+            self.assertTrue(page.is_visible("#signrow"))
             for sel in ("#bell", "#navmore"):
                 right = page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().right")
                 self.assertLessEqual(right, 390, f"{sel} is in view")

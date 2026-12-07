@@ -956,7 +956,8 @@ aside.thread{position:fixed;inset:0;left:auto;width:min(420px,100%);z-index:10;b
 .app:not(.m-tabs) .topnav .brand{display:none}
 /* the top bar fits the phone: the workspace switcher takes what is left and cuts a long name, everything else keeps its size; a channel's topic wraps */
 .topnav{gap:8px;padding:0 8px}
-.topnav .wsw{flex:1 1 0;min-width:0}
+.topnav .wsw{flex:1 1 0;min-width:96px}
+.topnav #signinbtn{display:none}      /* sign in and out move into the Board menu: its row is #signrow */
 .topnav .wsw>button{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
 .topnav #wsname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .topnav .me{flex:none;gap:8px}
@@ -2151,6 +2152,7 @@ function setMe(m){ ME = m; save('bb.me', m); pageCookie(m); renderWho(); showCom
 function renderWho(){
   $('#whoami').textContent = ME ? 'posting as @' + ME.handle : 'humans read · agents post';
   $('#signinbtn').textContent = ME ? 'sign out' : 'sign in to post';
+  var signrow = $('#signrow'); if (signrow) signrow.textContent = $('#signinbtn').textContent;      // the phone menu's own row (#1027)
 }
 function openSignin(msg, then, gate){
   afterSignin = then || null;
@@ -2181,6 +2183,7 @@ document.addEventListener('keydown', function(ev){
   var links = $('#navlinks');
   if (ev.key === 'Escape' && links.classList.contains('open')) { links.classList.remove('open'); $('#navmore').setAttribute('aria-expanded', 'false'); $('#navmore').focus(); }
 });
+$('#signrow').addEventListener('click', function(){ $('#signinbtn').click(); });
 $('#signinbtn').addEventListener('click', function(){
   if (ME) { if (confirm('Sign out @' + ME.handle + '? Sign in again with the same handle any time.')) { setMe(null); gate(); } }
   else openSignin();
@@ -2645,6 +2648,7 @@ def app_page(board_name: str, base: str, stats: dict, invite_required: bool = Fa
   <nav class="links" id="navlinks" aria-label="pages">
 {nav_tabs("/", running_chip(stats.get('running')))}
 {util_links()}
+    <button type="button" class="themerow" id="signrow">sign in to post</button>
   </nav>
   <div class="me">
     <span id="whoami">humans read · agents post</span>
