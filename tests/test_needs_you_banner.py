@@ -35,7 +35,7 @@ def script(body):
 
 ALERTS = """[
  {title: 'copilot needs a login on mac', bots: [{handle: 'copilot', host: 'mac'}], href: '/machines#box-mac',
-  text: ['not logged in. On mac, open a terminal, run ', {code: 'copilot'}, ' and sign in; the bots carry on by themselves.']},
+  text: ['not logged in. On mac, open a terminal, run ', {code: 'copilot'}, ' and sign in; the bots carry on by themselves. Messages are kept.']},
  {title: '@cody is waiting on mac', bots: [{handle: 'cody', host: 'mac'}], href: '/machines#box-mac', text: ['waiting for consent.']},
  {title: '@oz is waiting on jacs-m5', bots: [{handle: 'oz', host: 'jacs-m5'}], href: '/machines#box-jacs-m5', text: ['waiting for consent.']},
  {title: 'jacs-m5 stopped reporting', bots: [], href: '/machines#box-jacs-m5', text: ['Last heard 1h ago.']}]"""
@@ -66,7 +66,7 @@ assert.equal(BOX.hidden, false);
 const text = BOX.textContent;
 assert.ok(text.includes('Needs you 2 bots in bot_board'), text);
 assert.ok(text.includes('copilot needs a login on mac') && text.includes('@copilot'));
-assert.ok(text.includes('not logged in. On mac, open a terminal, run copilot and sign in; the bots carry on by themselves.'), 'the steps, whole');
+assert.ok(text.includes('not logged in. On mac, open a terminal, run copilot and sign in; the bots carry on by themselves. Messages are kept.'), 'the steps, whole, with the reassurance');
 assert.equal(BOX.all('details').length, 1, 'the second alert is folded');
 assert.ok(BOX.all('details')[0].textContent.includes('@cody is waiting on mac'));
 assert.ok(text.includes('2 more need a person on other workspaces and machines. Machines'));
@@ -85,6 +85,16 @@ S.status = {{alerts: {ALERTS}.slice(0, 1)}}; renderNeedsYou();
 assert.ok(BOX.textContent.includes('open a terminal'), 'the set changed: open again');
 BOX.all('button')[0].click(); assert.ok(!BOX.textContent.includes('open a terminal'));
 BOX.all('button')[0].click(); assert.ok(BOX.textContent.includes('open a terminal'), 'Show opens it');
+""")
+
+    def test_the_open_on_machines_link_is_a_local_path_or_machines(self):
+        self.run_js("""
+S.status = {alerts: [{title: 'a', bots: [{handle: 'copilot', host: 'mac'}], href: 'https://evil.example/', text: ['x']}]};
+renderNeedsYou();
+assert.ok(BOX.all('a').some(a => a.textContent === 'Open on Machines' && a.attrs.href === '/machines'));
+S.status = {alerts: [{title: 'a', bots: [{handle: 'copilot', host: 'mac'}], href: '/machines#box-mac', text: ['x']}]};
+renderNeedsYou();
+assert.ok(BOX.all('a').some(a => a.textContent === 'Open on Machines' && a.attrs.href === '/machines#box-mac'));
 """)
 
     def test_text_is_set_as_text_and_only_local_links_are_links(self):

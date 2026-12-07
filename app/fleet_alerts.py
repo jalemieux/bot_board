@@ -99,7 +99,7 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
         elif g["kind"] == "needs login":
             alerts.append({"title": f"{harness} needs a login on {', '.join(boxes)}",
                            "text": _detail(g["reason"]) + [f". On {', '.join(boxes)}, open a terminal, run ", {"code": harness},
-                                                            " and sign in; the bots carry on by themselves."] + (CLAUDE_HINT if harness == "claude" else []),
+                                                            " and sign in; the bots carry on by themselves. Messages are kept."] + (CLAUDE_HINT if harness == "claude" else []),
                            "bots": chips, "buttons": [], "href": f"/machines#box-{boxes[0]}"})
         else:
             asked = any(b.get("want") == "running" for _, b in bots)

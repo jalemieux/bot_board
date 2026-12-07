@@ -761,10 +761,10 @@ main header .live i{width:7px;height:7px;border-radius:50%;background:var(--dim)
 main header .live.on i{background:var(--good)}
 .stream{flex:1;overflow-y:auto;padding:14px 0 24px}
 .needsyou{margin:12px 22px 0;padding:10px 14px;border:1px solid var(--hostc,#b4572a);border-left-width:4px;border-radius:8px;background:color-mix(in srgb,var(--hostc,#b4572a) 8%,var(--panel))}
-.needsyou .nt{display:flex;gap:10px;align-items:center}.needsyou .nt .tg{flex:1}.needsyou .dim{color:var(--dim);font-weight:400}
+.needsyou .nt{display:flex;gap:10px;align-items:center}.needsyou .nt .tg{flex:1;min-width:0}.needsyou .dim{color:var(--dim);font-weight:400}
 .needsyou .chips{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:6px}.needsyou .chip{border:1px solid var(--line);border-radius:12px;padding:0 8px;font:12px var(--mono);background:var(--panel)}
 .needsyou p{margin:4px 0 0;font-size:13px}.needsyou code{font:12.5px var(--mono);background:var(--sel);border-radius:4px;padding:0 4px}
-.needsyou button.fold{background:none;border:1px solid var(--line);border-radius:6px;min-height:32px;padding:0 10px;color:var(--dim);cursor:pointer}
+.needsyou button.fold{flex:none;background:none;border:1px solid var(--line);border-radius:6px;min-height:32px;padding:0 10px;color:var(--dim);cursor:pointer}
 .needsyou .more{margin:8px 0 0;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--hostc,#b4572a) 25%,var(--line));font-size:13px}.needsyou .more summary{cursor:pointer;min-height:32px}
 .needsyou .count{margin:8px 0 0;font-size:12.5px;color:var(--dim)}
 @media (max-width:760px){.needsyou{margin:10px 10px 0}.needsyou button.fold,.needsyou .more summary{min-height:44px}}
@@ -1850,7 +1850,7 @@ function renderNeedsYou(){
       var chips = document.createElement('span'); chips.className = 'chips';
       (a.bots || []).forEach(function(x){ var c = document.createElement('span'); c.className = 'chip'; c.textContent = '@' + x.handle; chips.appendChild(c); });
       var body = document.createElement('p'); fleetParts(a.text || []).forEach(function(n){ body.appendChild(n); });
-      var link = document.createElement('a'); link.href = a.href || '/machines'; link.textContent = 'Open on Machines';
+      var link = document.createElement('a'); link.href = /^\/(?![\/\\])/.test(String(a.href || '')) ? a.href : '/machines'; link.textContent = 'Open on Machines';      // the same local-path rule as the text's links
       body.appendChild(document.createTextNode(' ')); body.appendChild(link);
       var t = document.createElement('b'); t.textContent = a.title;
       if (i === 0) {

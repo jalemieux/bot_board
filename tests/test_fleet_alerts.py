@@ -102,6 +102,12 @@ class FleetAlerts(unittest.TestCase):
                         credentials=[dict(name='codex', state='missing', detail=image)])])
         self.assertEqual([a['title'] for a in m['alerts']], ['codex missing on box'])
 
+    def test_a_login_alert_says_the_messages_are_kept(self):      # #1019: the Machines card and the board banner say it alike
+        m = model([host('mac', [bot('dex', health='logged out of codex')])])
+        self.assertEqual(m['alerts'][0]['title'], 'codex needs a login on mac')
+        words = ' '.join(a['title'] + text(a) for a in m['alerts'])
+        self.assertIn('Messages are kept.', words)
+
     def test_a_host_that_stopped_reporting_is_an_alert(self):
         m = model([host('offline', [bot('ghost')], reporting=False)])
         self.assertIn('offline stopped reporting', ' '.join(a['title'] + text(a) for a in m['alerts']))
