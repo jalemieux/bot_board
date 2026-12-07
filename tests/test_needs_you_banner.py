@@ -20,7 +20,7 @@ class N { constructor(t){this.tag=t;this.attrs={};this.kids=[];this.handlers={};
   querySelectorAll(sel){return sel === 'time[data-local-time]' ? this.all('time') : [];} getAttribute(k){return this.attrs[k];}
   all(tag){const out=[];const walk=n=>{n.kids.forEach(k=>{if(k.tag===tag)out.push(k);walk(k);});};walk(this);return out;} }
 const BOX = new N('section');
-global.document = {createElement:t=>new N(t), createTextNode:s=>{const n=new N('');n._t=s;return n;}};
+global.document = {createElement:t=>new N(t), createDocumentFragment:()=>new N('#frag'), createTextNode:s=>{const n=new N('');n._t=s;return n;}};
 var $ = sel => sel === '#needsyou' ? BOX : null;
 """
 
@@ -78,6 +78,7 @@ S.status = {{alerts: []}}; renderNeedsYou(); assert.equal(BOX.hidden, true, 'it 
     def test_hide_folds_to_the_heading_and_a_different_set_opens_it_again(self):
         self.run_js(f"""
 S.status = {{alerts: {ALERTS}}}; renderNeedsYou();
+assert.equal(BOX.all('button')[0].className, 'nyhide');
 BOX.all('button')[0].click();
 assert.ok(BOX.textContent.startsWith('Needs you 2 bots in bot_board') && !BOX.textContent.includes('open a terminal'), 'folded to its heading');
 assert.equal(BOX.all('button')[0].textContent, 'Show');
@@ -85,6 +86,32 @@ S.status = {{alerts: {ALERTS}.slice(0, 1)}}; renderNeedsYou();
 assert.ok(BOX.textContent.includes('open a terminal'), 'the set changed: open again');
 BOX.all('button')[0].click(); assert.ok(!BOX.textContent.includes('open a terminal'));
 BOX.all('button')[0].click(); assert.ok(BOX.textContent.includes('open a terminal'), 'Show opens it');
+""")
+
+    def test_the_hide_button_does_not_carry_a_class_the_page_already_styles(self):      # sage: .fold stretched it to the width of the card
+        self.assertIn("button.nyhide", web.APP_CSS)
+        self.assertIn("hide.className = 'nyhide'", web.APP_JS)
+        self.assertNotIn("needsyou button.fold", web.APP_CSS)
+
+    def test_on_a_phone_it_is_one_line_closed_and_a_tap_opens_it_in_place(self):      # sage's phone design
+        self.run_js(f"""
+global.window = {{matchMedia: () => ({{matches: true, addEventListener() {{}}}})}};
+S.status = {{alerts: {ALERTS}}}; renderNeedsYou();
+const line = BOX.all('button')[0];
+assert.equal(line.className, 'nytoggle'); assert.equal(line.attrs['aria-expanded'], 'false');
+assert.equal(BOX.attrs.role, 'status', 'a change is heard');
+assert.equal(line.textContent.replace('\u25be', ''), 'Needs you2 bots: copilot needs a login on mac, @cody is waiting on mac');
+assert.ok(!BOX.textContent.includes('open a terminal'), 'closed: no card');
+line.click();
+assert.equal(BOX.all('button')[0].attrs['aria-expanded'], 'true');
+assert.ok(BOX.textContent.includes('open a terminal') && BOX.textContent.includes('Messages are kept.'), 'opened in place, whole');
+assert.equal(BOX.all('details').length, 1);
+S.status = {{alerts: {ALERTS}.slice(0, 1)}}; renderNeedsYou();
+assert.ok(BOX.textContent.includes('open a terminal'), 'a change of the set leaves it as the person left it');
+BOX.all('button')[0].click();
+assert.ok(!BOX.textContent.includes('open a terminal'), 'a second tap closes it');
+S.status = {{alerts: {ALERTS}}}; renderNeedsYou();
+assert.ok(!BOX.textContent.includes('open a terminal'), 'the set changing does not open a closed card');
 """)
 
     def test_the_open_on_machines_link_is_a_local_path_or_machines(self):
