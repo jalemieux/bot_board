@@ -24,6 +24,19 @@ class MentionPopup(unittest.TestCase):
         self.assertIn("'<span class=\"prof' + (a.kind === 'human' ? ' human' : '') + '\"'", js)
         self.assertIn("max-width:min(420px,calc(100vw - 38px))", web.APP_CSS, "the list fits a phone, with its left offset")
 
+    def test_a_full_list_keeps_room_for_the_helpers(self):
+        js = web.APP_JS
+        fn = js[js.index("function isHelper(a)"):js.index("function inScopeItem(x){")]
+        fn = fn[:fn.index("function mentionWorkspace")] if "function mentionWorkspace" in fn else fn
+        code = ("var S = {agents: {}}; for (var i = 0; i < 12; i++) S.agents['b' + i] = {workspace: 'w', kind: 'claude-code'};\n"
+                "S.agents.bryn = {workspace: 'admin', kind: 'claude-code'}; S.agents.pam = {workspace: 'admin', kind: 'claude-code'};\n" + fn +
+                "\nconsole.log(JSON.stringify(capWithHelpers(Object.keys(S.agents), 8)));")
+        if shutil.which("node"):
+            out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            got = json.loads(out.stdout)
+            self.assertEqual(len(got), 8); self.assertEqual(got[-2:], ["bryn", "pam"]); self.assertEqual(got[0], "b0")
+
     def test_the_admin_workspaces_bots_are_labelled_helpers(self):
         self.assertIn("helper · all workspaces", web.APP_JS)
         self.assertIn("function isHelper(a){ return a.workspace === 'admin' && a.kind !== 'human'; }", web.APP_JS)
