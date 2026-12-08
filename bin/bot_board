@@ -19,6 +19,9 @@
 #              BOT_BOARD_CONTAINERS=1|0) to answer it without a terminal; with none, the default is taken: yes when Docker or
 #              Podman works (and not for a claude bot on a Mac), else no. A yes with no runtime installed prints how to get one and
 #              stops (#878)
+#   doctor [forge]  say whether the Forgejo is wired into the board, and what to run if it is not: which board answers here, which Forgejo is
+#              here, and the board's own view (the address, the token, whether Forgejo answers from where the board runs, whether it accepts
+#              the token, the webhook). Read only; never prints a secret. Exit 0 when all is ok (#1039)
 #   expose <address>  make the board on this machine reachable at that address (a Tailscale address is best; 0.0.0.0 needs
 #              --all-interfaces, a public IPv4 address needs --public), and point this machine's keeper at it, so other machines can be added to it (#796)
 #   update     pull the checkout (checked; rolled back if it fails), then restart the
@@ -80,6 +83,8 @@ keeper_up() {
 }
 
 CMD=${1:-}; shift || true
+# doctor takes its own arguments: it is read only and runs from the checkout, so it needs no component
+if [ "$CMD" = doctor ]; then [ -f "$SRC/deploy/doctor" ] || die "no checkout at $SRC: install first"; exec bash "$SRC/deploy/doctor" "$@"; fi
 WHAT=""; PURGE=""; FORGE=""; EXPOSE_ADDR=""; ALL_IFACES=""; PUBLIC_OK=""
 if [ "$CMD" = expose ]; then       # expose <address> [--all-interfaces]: an address, not a component
   for a in "$@"; do

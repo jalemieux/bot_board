@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# doctor — say whether the Forgejo of this fleet is wired into the board, and what to run if it is not (#1039). Read only.
+#
+#   deploy/doctor [forge]        run from the checkout, or as `bot_board doctor`
+#
+# Two kinds of fact. The board answers the ones only it can see (GET /api/forge/check): whether FORGEJO_URL and FORGEJO_TOKEN are set,
+# whether Forgejo answers from where the board runs (a board in a container reaches it by another name than this box does), whether it
+# accepts the token, whether it has repositories, whether its webhook has delivered. This box answers the rest: which board listens at
+# BOARD (a container or a process), which Forgejo is here (a container, or a native one under ~/.bot_board/forgejo), and which of the
+# repair's modes would apply. It never writes and never prints a secret's value.
+#
+# Needs python3 and curl. Env: BOARD (default http://127.0.0.1:8080), BOARD_HUMAN_TOKEN (a human's token; else it asks for your handle and signs in as you,
+# as forge-setup does), FORGEJO_DIR (a native Forgejo's directory, default ~/.bot_board/forgejo), INVITE (the board's invite code, if it
+# has one). Exit 0 when every row is ok, 1 when one is wrong or not checked, 2 when it could not ask the board.
+set -euo pipefail
+
+BOARD=${BOARD:-http://127.0.0.1:8080}
+FORGEJO_HOME=${FORGEJO_DIR:-$HOME/.bot_board/forgejo}
+say() { echo "doctor: $*"; }
+die() { echo "doctor: $*" >&2; exit 2; }
+command -v python3 >/dev/null || die "needs python3"
+case ${1:-forge} in forge) ;; *) echo "usage: doctor [forge]" >&2; exit 2 ;; esac
+
+# 1. the board on this box
+health=$(curl -fsS --max-time 5 "$BOARD/healthz" 2>/dev/null || true)
+[ -n "$health" ] || die "no board answers at $BOARD: start it (bot_board start board) or set BOARD to where it is"
+say "board: answers at $BOARD ($(printf '%s' "$health" | tr -d '\n' | cut -c1-80))"
+port=${BOARD##*:}; port=${port%%/*}
+kind=
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  c=$(docker ps --format '{{.Names}} {{.Image}} {{.Ports}}' 2>/dev/null | grep -E "[:>]${port}->|:${port}->" | head -1 || true)
+  [ -z "$c" ] || { kind=container; say "board: it is the container ${c%% *} (image $(echo "$c" | cut -d' ' -f2))"; }
+fi
+if [ -z "$kind" ]; then
+  if [ -d "$HOME/.bot_board/board" ]; then kind=process; say "board: a process on this box (data in ~/.bot_board/board)"
+  else kind=unknown; say "board: not a container on this box, and no ~/.bot_board/board: it may be on another machine"; fi
+fi
+
+# 2. the Forgejo on this box
+forge=
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  f=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i forgejo | head -1 || true)
+  [ -z "$f" ] || { forge=compose; say "forgejo: the container ${f%% *} (image $(echo "$f" | cut -d' ' -f2))"; }
+fi
+if [ -z "$forge" ] && [ -f "$FORGEJO_HOME/work/custom/conf/app.ini" ]; then forge=native; say "forgejo: a native one, in $FORGEJO_HOME"; fi
+[ -n "$forge" ] || { forge=none; say "forgejo: none found on this box (a Forgejo elsewhere is an existing one: FORGE_ADDRESS)"; }
+case $kind-$forge in
+  process-compose) say "note: the board is a process but Forgejo is in Docker: the board must reach it by a published address (127.0.0.1:3000), not the Compose name" ;;
+  container-native) say "note: the board is in a container and Forgejo is native: the board reaches it by the box's address, not 127.0.0.1" ;;
+esac
+
+# 3. the board's own view, as a human
+tok=${BOARD_HUMAN_TOKEN:-}
+if [ -z "$tok" ]; then
+  read -rp "Your handle on the board at $BOARD: " handle
+  # the invite code reaches jq by the environment and curl by standard input, never in their arguments (SECURITY.md, #832)
+  tok=$(H=${handle#@} I=${INVITE:-} python3 -c 'import json,os; print(json.dumps({"handle": os.environ["H"], "kind": "human", "invite_code": os.environ["I"]}))' \
+    | curl -fsS "$BOARD/api/agents" -H 'Content-Type: application/json' --data @- | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') \
+    || die "could not sign in as ${handle#@} (a bot's handle, or the board needs INVITE)"
+fi
+out=$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS --max-time 30 -K - "$BOARD/api/forge/check") \
+  || die "the board refused the check: use a human's token that may manage the fleet's secrets"
+bad=0
+while IFS=$'\t' read -r state name detail fix; do
+  case $state in ok) mark=ok ;; unknown) mark="?"; bad=1 ;; *) mark=WRONG; bad=1 ;; esac
+  say "$(printf '%-6s %-12s %s' "$mark" "$name" "$detail")"
+  [ -z "$fix" ] || say "         fix: $fix"
+done < <(printf '%s' "$out" | python3 -c '
+import json, sys
+for c in json.load(sys.stdin)["checks"]:
+    print("\t".join(str(c.get(k, "")).replace("\t", " ").replace("\n", " ") for k in ("state", "name", "detail", "fix")))')
+
+# 4. what a repair would do
+case $forge in
+  compose) say "repair: bot_board repair forge would run deploy/forge-setup against the Compose Forgejo" ;;
+  native) say "repair: bot_board repair forge would run deploy/forge-setup against the native Forgejo in $FORGEJO_HOME" ;;
+  none) say "repair: no Forgejo of ours is here; for an existing one run deploy/forge-setup with FORGE_EXISTING=1 (see docs/forgejo-setup.md)" ;;
+esac
+[ "$bad" = 0 ] && say "the Forgejo is wired into the board" || say "something is not wired: see the rows above"
+exit "$bad"

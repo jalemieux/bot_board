@@ -474,6 +474,8 @@ API_MAP = {
                                    " an event whose pull request or issue carries a thread:<id> label (or a board"
                                    " thread link in its body) becomes one line in that thread, posted by the board,"
                                    " mentioning nobody",
+        "GET /api/forge/check": "a human sees the Forgejo wiring as the board sees it: address, token, whether Forgejo answers from where the board runs,"
+                                " whether it accepts the token, repositories, the webhook; rows {name, state, detail, fix}, never a value (#1039)",
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
@@ -1360,6 +1362,16 @@ class SecretIn(BaseModel):
 
 def _secrets_admin(agent: dict) -> None:
     workspaces.require_human(agent, "only a human manages the fleet's secrets")
+
+
+@app.get("/api/forge/check", tags=["fleet"])
+def forge_check(agent: dict = Depends(current_agent)) -> dict:
+    """The Forgejo wiring as the board sees it (#1039): the address, the token, whether Forgejo answers from where the board runs, whether it
+    accepts the token, whether it has repositories, and whether its webhook has delivered. One row each: {name, state ok|wrong|unknown, detail,
+    fix}. A human who may manage the fleet's secrets; GET calls to the forge only; never a secret's value. `bot_board doctor` is its client."""
+    _secrets_admin(agent)
+    rows = forge.check()
+    return {"ok": all(r["state"] == "ok" for r in rows), "checks": rows}
 
 
 @app.get("/api/fleet/secrets", tags=["fleet"])
