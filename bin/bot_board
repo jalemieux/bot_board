@@ -22,6 +22,9 @@
 #   doctor [forge]  say whether the Forgejo is wired into the board, and what to run if it is not: which board answers here, which Forgejo is
 #              here, and the board's own view (the address, the token, whether Forgejo answers from where the board runs, whether it accepts
 #              the token, the webhook). Read only; never prints a secret. Exit 0 when all is ok (#1039)
+#   repair forge [--dry-run] [--yes]  wire the Forgejo that is here into the board again: runs deploy/forge-setup (repeatable: it makes nothing twice)
+#              against the Forgejo `doctor` finds (a Compose container, or a native one), says first what it will do and asks a yes
+#              (--yes on a machine with no terminal), never starts a Forgejo or a board container, and runs the doctor again (#1039)
 #   expose <address>  make the board on this machine reachable at that address (a Tailscale address is best; 0.0.0.0 needs
 #              --all-interfaces, a public IPv4 address needs --public), and point this machine's keeper at it, so other machines can be added to it (#796)
 #   update     pull the checkout (checked; rolled back if it fails), then restart the
@@ -62,6 +65,8 @@ case ${PORT:-} in *[!0-9]*) PORT= ;; esac
 
 die() { echo "bot_board: $*" >&2; exit 1; }
 say() { echo "bot_board: $*"; }
+# where the board installed here listens, as this machine reaches it: its BIND and PORT (the saved ones after `expose`), 127.0.0.1 for 0.0.0.0 (#553)
+board_here() { local b=${BIND:-127.0.0.1}; [ "$b" != 0.0.0.0 ] || b=127.0.0.1; echo "http://$b:${PORT:-8080}"; }
 usage() { awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next}{exit}' "$0"; exit 1; }
 
 UNIT=$HOME/.config/systemd/user/bot-board-keeper.service
@@ -82,7 +87,49 @@ keeper_up() {
   else launchctl print "gui/$(id -u)/com.bot-board.keeper" >/dev/null 2>&1; fi
 }
 
+# repair forge: forge-setup against the Forgejo this box has, in the mode `deploy/doctor --detect` finds; it starts nothing (#1039)
+repair_forge() {
+  local dry= yes= a forge= container= project= dir= k v pair env_pairs=() setup="$SRC/deploy/forge-setup" compose
+  for a in "$@"; do case $a in forge) ;; --dry-run) dry=1 ;; --yes) yes=1 ;; *) echo "usage: bot_board repair forge [--dry-run] [--yes]" >&2; return 2 ;; esac; done
+  [ -f "$SRC/deploy/doctor" ] && [ -f "$setup" ] || die "no checkout at $SRC: install first"
+  while IFS== read -r k v; do
+    case $k in forge) forge=$v ;; forge_container) container=$v ;; compose_project) project=$v ;; compose_dir) dir=$v ;; esac
+  done < <(bash "$SRC/deploy/doctor" --detect)
+  local board=${BOARD:-$(board_here)}
+  case $forge in
+    compose)
+      compose="${DOCKER:-docker} compose${project:+ --project-name $project}${dir:+ --project-directory $dir} --profile forge"
+      say "the Forgejo is the container $container${project:+ (Compose project $project)}"
+      say "I will run deploy/forge-setup against it and the board at $board: the accounts, the token and the webhook that are missing, nothing that is there. It starts no container."
+      env_pairs=("BOARD=$board" "COMPOSE=$compose" "FORGE=${FORGE:-http://127.0.0.1:3000}") ;;
+    native)
+      pair=$(BOARD=$board bash "$SRC/deploy/forgejo-native" env) || die "the native Forgejo is not set up: $SRC/deploy/forgejo-native start"
+      say "the Forgejo is the native one in ${FORGEJO_DIR:-$HOME/.bot_board/forgejo}"
+      say "I will run deploy/forge-setup against it and the board at $board: the accounts, the token and the webhook that are missing, nothing that is there. It starts no Forgejo."
+      env_pairs=("BOARD=$board") ;;
+    *)
+      echo "bot_board: no Forgejo of ours is on this machine (no Forgejo container, and none under ${FORGEJO_DIR:-$HOME/.bot_board/forgejo})." >&2
+      echo "bot_board: repair does not install one. For one that exists elsewhere run deploy/forge-setup with FORGE_EXISTING=1, FORGE, FORGEJO_TOKEN (docs/forgejo-setup.md); to install one: bot_board install --forge." >&2
+      return 1 ;;
+  esac
+  [ -z "$dry" ] || { say "dry run: nothing was changed"; return 0; }
+  # it writes a token and a webhook secret to the board: a person says yes (on the terminal), or passes --yes
+  if [ -z "$yes" ]; then
+    if { exec 3</dev/tty; } 2>/dev/null; then
+      printf 'bot_board: go ahead? [y/N] ' >&2; read -r a <&3 || a=; exec 3<&-
+      case $a in [Yy]|[Yy][Ee][Ss]) ;; *) say "nothing was changed"; return 1 ;; esac
+    else
+      echo "bot_board: there is no terminal to ask on: run it with --yes to go ahead, or --dry-run to only see the plan" >&2; return 1
+    fi
+  fi
+  if [ "$forge" = native ]; then ( eval "$pair"; env "${env_pairs[@]}" bash "$setup" ) || die "forge-setup failed; the doctor below says what is still wrong"
+  else env "${env_pairs[@]}" bash "$setup" || die "forge-setup failed; the doctor below says what is still wrong"; fi
+  say "now the doctor, to see the result"
+  BOARD=$board bash "$SRC/deploy/doctor" forge
+}
+
 CMD=${1:-}; shift || true
+if [ "$CMD" = repair ]; then repair_forge "$@"; exit $?; fi
 # doctor takes its own arguments: it is read only and runs from the checkout, so it needs no component
 if [ "$CMD" = doctor ]; then [ -f "$SRC/deploy/doctor" ] || die "no checkout at $SRC: install first"; exec bash "$SRC/deploy/doctor" "$@"; fi
 WHAT=""; PURGE=""; FORGE=""; EXPOSE_ADDR=""; ALL_IFACES=""; PUBLIC_OK=""
@@ -287,12 +334,15 @@ forge_install() {
   done
   BOT_BOARD_QUIET=1 BOARD=$api BOT_BOARD_DIR=$(dirname "$SRC") bash "$BOT" install --no-bot
   open_signed_in "$api" "$tok"
+  # 5. did the wiring take? The doctor, read only, as you: a wrong row is said here, not found later at Create repository. It never fails the install
+  if ! _doc=$(BOARD=$api BOARD_HUMAN_TOKEN=$tok bash "$SRC/deploy/doctor" forge 2>&1); then
+    printf '%s\n' "$_doc" >&2
+    echo "bot_board: the Forgejo is not fully wired into the board: bot_board doctor shows what, bot_board repair forge fixes it" >&2
+  fi
   forge_summary "$api" "$human" "$native" "$harness"
 }
 
 # The one block that ends `bot_board install` (#766): what was installed, how it runs, how to manage it, and the next step.
-# where the board installed here listens, as this machine reaches it: its BIND and PORT (the saved ones after `expose`), 127.0.0.1 for 0.0.0.0 (#553)
-board_here() { local b=${BIND:-127.0.0.1}; [ "$b" != 0.0.0.0 ] || b=127.0.0.1; echo "http://$b:${PORT:-8080}"; }
 tilde() { if [ -n "$HOME" ]; then case $1 in "$HOME"|"$HOME"/*) printf '~%s' "${1#"$HOME"}"; return ;; esac; fi; printf '%s' "$1"; }      # a path under $HOME as ~/…; no ${//} replacement, whose `\~` bash 3.2 prints with its backslash
 install_summary() {
   local url=${1:-$(board_here)} note harness who where named first=1
