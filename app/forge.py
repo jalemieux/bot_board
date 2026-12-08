@@ -4,7 +4,8 @@ repository (docs/workspace-repository.md). The board holds a token that can writ
 - no redirect is followed, so a forge answer cannot send the token elsewhere;
 - a timeout and a size cap bound every call;
 - `owner/name` is validated strictly and each part quoted, so a crafted name cannot reach another endpoint with the token;
-- only two calls exist: create under the token's own account, and get one repository."""
+- the calls are few and named: create under the token's own account, get one repository, and the reads of `check()` (the version, who the
+  token is, whether it sees a repository). Every one goes through `_call`, the one place the token is attached."""
 from __future__ import annotations
 
 import threading
@@ -46,14 +47,17 @@ def _base() -> str:
     return url
 
 
-def _call(method: str, path: str, body: dict | None = None, read: bool = False, timeout: float | None = None):
-    """(status, parsed JSON or None). Raises ForgeError when the forge cannot be reached or answers too much."""
+def _call(method: str, path: str, body: dict | None = None, read: bool = False, timeout: float | None = None, auth: bool = True):
+    """(status, parsed JSON or None). Raises ForgeError when the forge cannot be reached or answers too much. `auth=False` sends no token
+    (the version route, which says whether the address is Forgejo's at all); otherwise the token goes in the one place, here."""
     base = _base()
-    token = fleet.forge_token(read=read)
-    if not token:
-        raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page")
-    status, data, _ = outbound.request(base, method, path, {"Authorization": "token " + token, "Accept": "application/json"}, body,
-                                       timeout or TIMEOUT, MAX_BYTES, "forge", ForgeError, _opener)
+    headers = {"Accept": "application/json"}
+    if auth:
+        token = fleet.forge_token(read=read)
+        if not token:
+            raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page")
+        headers["Authorization"] = "token " + token
+    status, data, _ = outbound.request(base, method, path, headers, body, timeout or TIMEOUT, MAX_BYTES, "forge", ForgeError, _opener)
     return status, data
 
 
@@ -144,7 +148,7 @@ def check(timeout: float = 5) -> list[dict]:
         rows.append(_row("reach", "unknown", "Not checked: there is no usable address."))
     else:
         try:
-            status, data, _ = outbound.request(base, "GET", "/api/v1/version", {"Accept": "application/json"}, None, timeout, MAX_BYTES, "forge", ForgeError, _opener)
+            status, data = _call("GET", "/api/v1/version", timeout=timeout, auth=False)
             if status == 200 and isinstance(data, dict) and data.get("version"):
                 reach_ok = True
                 rows.append(_row("reach", "ok", f"Forgejo {data['version']} answers at {base}."))
@@ -159,8 +163,7 @@ def check(timeout: float = 5) -> list[dict]:
         rows.append(_row("login", "unknown", "Not checked: the board needs Forgejo to answer and a token."))
     else:
         try:
-            status, data, _ = outbound.request(base, "GET", "/api/v1/user", {"Authorization": "token " + fleet.forge_token(), "Accept": "application/json"},
-                                               None, timeout, MAX_BYTES, "forge", ForgeError, _opener)
+            status, data = _call("GET", "/api/v1/user", timeout=timeout)
             if status == 200 and isinstance(data, dict) and data.get("login"):
                 login = str(data["login"])
                 rows.append(_row("login", "ok", f"Forgejo knows the token as {login}." + ("" if login == OWNER else f" New repositories are made under {login}, not {OWNER}.")))
@@ -175,8 +178,7 @@ def check(timeout: float = 5) -> list[dict]:
         rows.append(_row("repositories", "unknown", "Not checked: the token is not accepted yet."))
     else:
         try:
-            status, data, _ = outbound.request(base, "GET", "/api/v1/repos/search?limit=1", {"Authorization": "token " + fleet.forge_token(), "Accept": "application/json"},
-                                               None, timeout, MAX_BYTES, "forge", ForgeError, _opener)
+            status, data = _call("GET", "/api/v1/repos/search?limit=1", timeout=timeout)
             n = len((data or {}).get("data") or []) if status == 200 and isinstance(data, dict) else None
             if n is None:
                 rows.append(_row("repositories", "wrong", f"Forgejo answered {status} when asked for the repositories the token sees."))

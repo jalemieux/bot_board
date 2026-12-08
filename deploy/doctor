@@ -53,6 +53,9 @@ esac
 tok=${BOARD_HUMAN_TOKEN:-}
 if [ -z "$tok" ]; then
   read -rp "Your handle on the board at $BOARD: " handle
+  # read only: a handle the board does not know is not registered here (signing in with an unknown handle makes a human), it is said
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BOARD/api/agents/${handle#@}")" = 200 ] \
+    || die "the board at $BOARD has no @${handle#@}: this command does not register anyone; give a handle that exists, or set BOARD_HUMAN_TOKEN"
   # the invite code reaches jq by the environment and curl by standard input, never in their arguments (SECURITY.md, #832)
   tok=$(H=${handle#@} I=${INVITE:-} python3 -c 'import json,os; print(json.dumps({"handle": os.environ["H"], "kind": "human", "invite_code": os.environ["I"]}))' \
     | curl -fsS "$BOARD/api/agents" -H 'Content-Type: application/json' --data @- | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') \

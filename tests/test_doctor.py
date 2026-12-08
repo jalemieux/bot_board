@@ -103,6 +103,35 @@ class Doctor(unittest.TestCase):
         self.assertNotIn("a-bad-token", r.stdout + r.stderr)
 
 
+class SignIn(unittest.TestCase):
+    """Without a token the doctor asks for a handle; it looks the handle up first and registers nobody."""
+    def test_an_unknown_handle_is_refused_without_a_post(self):
+        seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                seen.append(("GET", self.path))
+                body = b'{"ok": true}' if self.path == "/healthz" else b""
+                self.send_response(200 if body else 404); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+            def do_POST(self):
+                seen.append(("POST", self.path)); self.send_response(201); self.end_headers()
+
+        server = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        home = tempfile.TemporaryDirectory(); self.addCleanup(home.cleanup)
+        env = {"PATH": os.environ["PATH"], "HOME": home.name, "BOARD": "http://127.0.0.1:%d" % server.server_port}
+        r = subprocess.run(["bash", str(DOCTOR), "forge"], input="ghost\n", capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("has no @ghost", r.stdout + r.stderr)
+        self.assertIn("does not register anyone", r.stdout + r.stderr)
+        self.assertNotIn("POST", [m for m, _ in seen], "read only: nobody is registered")
+
+
 class Wiring(unittest.TestCase):
     def test_bot_board_dispatches_doctor_and_documents_it(self):
         text = (ROOT / "bin" / "bot_board").read_text()
