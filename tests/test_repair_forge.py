@@ -48,7 +48,7 @@ class RepairForge(unittest.TestCase):
         self.home = t / "home"; self.home.mkdir()
         self.board = Board(); self.addCleanup(self.board.stop)
 
-    def docker(self, forgejo=True):
+    def docker(self, forgejo=True, workdir="/srv/stack"):
         ps = "forge-forgejo-1 codeberg.org/forgejo/forgejo:17" if forgejo else ""
         f = self.bin / "docker"
         f.write_text(f"""#!/bin/sh
@@ -56,7 +56,7 @@ echo "$@" >> {self.docker_log}
 case "$1" in
   info) exit 0 ;;
   ps) [ -n "{ps}" ] && echo "{ps}"; exit 0 ;;
-  inspect) case "$*" in *project.working_dir*) echo /srv/stack ;; *) echo mystack ;; esac; exit 0 ;;
+  inspect) case "$*" in *project.working_dir*) echo '{workdir}' ;; *) echo mystack ;; esac; exit 0 ;;
 esac
 exit 0
 """)
@@ -101,6 +101,23 @@ exit 0
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("repair does not install one", r.stderr); self.assertIn("FORGE_EXISTING=1", r.stderr)
         self.assertFalse(self.setup_log.exists())
+
+    def test_a_label_value_the_filter_would_change_is_dropped_and_the_project_name_goes_alone(self):      # gina: My Projects must not become MyProjects
+        self.docker(workdir="/srv/My Projects")
+        e = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home)}
+        r = subprocess.run(["bash", str(self.src / "deploy" / "doctor"), "--detect"], capture_output=True, text=True, env=e, timeout=30)
+        self.assertEqual(r.stdout.splitlines(), ["forge=compose", "forge_container=forge-forgejo-1", "compose_project=mystack", "compose_dir="])
+        r = self.run_bb("forge")
+        self.assertIn("COMPOSE=docker compose --project-name mystack --profile forge", self.setup_log.read_text())
+        self.assertNotIn("--project-directory", self.setup_log.read_text())
+
+    def test_the_repair_and_the_doctor_name_the_same_forgejo(self):      # one detection for both
+        self.docker()
+        e = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home), "BOARD": self.board.url, "BOARD_HUMAN_TOKEN": "tok"}
+        shown = subprocess.run(["bash", str(self.src / "deploy" / "doctor"), "forge"], capture_output=True, text=True, env=e, timeout=30).stdout
+        detected = subprocess.run(["bash", str(self.src / "deploy" / "doctor"), "--detect"], capture_output=True, text=True, env=e, timeout=30).stdout
+        self.assertIn("forge_container=forge-forgejo-1", detected)
+        self.assertIn("forgejo: the container forge-forgejo-1", shown)
 
     def test_anything_but_forge_is_refused(self):
         self.docker()

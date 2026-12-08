@@ -19,22 +19,32 @@ FORGEJO_HOME=${FORGEJO_DIR:-$HOME/.bot_board/forgejo}
 say() { echo "doctor: $*"; }
 die() { echo "doctor: $*" >&2; exit 2; }
 command -v python3 >/dev/null || die "needs python3"
-# `doctor --detect` is for `bot_board repair forge`: what this box has, as key=value lines and nothing else, with no board and no sign-in.
+# One detection of the Forgejo on this box, for the doctor and for `bot_board repair forge` (`doctor --detect` prints it as key=value lines and
+# nothing else), so the two cannot disagree about which Forgejo is here. Sets forge (compose, native or none), fname (the container), project and
+# dir (from the container's own Compose labels). A label value is kept only when it has just the characters of a path or a name; one that
+# would change under that filter (a space in a path) is dropped, and the repair then goes by the project name alone.
+FORGE= FNAME= FPROJECT= FDIR=
+clean() { local v; v=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9._/:-'); [ "$v" = "$1" ] && printf '%s' "$v" || true; }
+detect_forge() {
+  FORGE=none; FNAME= FPROJECT= FDIR=
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    local f
+    f=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i forgejo | head -1 || true)
+    if [ -n "$f" ]; then
+      FORGE=compose; FNAME=${f%% *}
+      FPROJECT=$(clean "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$FNAME" 2>/dev/null || true)")
+      FDIR=$(clean "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$FNAME" 2>/dev/null || true)")
+      FNAME=$(clean "$FNAME")
+      FIMAGE=${f#* }
+    fi
+  fi
+  if [ "$FORGE" = none ] && [ -f "$FORGEJO_HOME/work/custom/conf/app.ini" ]; then FORGE=native; fi
+}
 DETECT=
 case ${1:-forge} in forge) ;; --detect) DETECT=1 ;; *) echo "usage: doctor [forge | --detect]" >&2; exit 2 ;; esac
 if [ -n "$DETECT" ]; then
-  safe() { printf '%s' "$1" | tr -cd 'A-Za-z0-9._/:-'; }       # a value from a label or a name: only the characters a path or name has
-  boardkind=unknown forge=none project= dir= name=
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    f=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i forgejo | head -1 || true)
-    if [ -n "$f" ]; then
-      forge=compose; name=$(safe "${f%% *}")
-      project=$(safe "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "${f%% *}" 2>/dev/null || true)")
-      dir=$(safe "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${f%% *}" 2>/dev/null || true)")
-    fi
-  fi
-  if [ "$forge" = none ] && [ -f "$FORGEJO_HOME/work/custom/conf/app.ini" ]; then forge=native; fi
-  printf 'forge=%s\nforge_container=%s\ncompose_project=%s\ncompose_dir=%s\n' "$forge" "$name" "$project" "$dir"
+  detect_forge
+  printf 'forge=%s\nforge_container=%s\ncompose_project=%s\ncompose_dir=%s\n' "$FORGE" "$FNAME" "$FPROJECT" "$FDIR"
   exit 0
 fi
 
@@ -54,13 +64,12 @@ if [ -z "$kind" ]; then
 fi
 
 # 2. the Forgejo on this box
-forge=
-if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  f=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i forgejo | head -1 || true)
-  [ -z "$f" ] || { forge=compose; say "forgejo: the container ${f%% *} (image $(echo "$f" | cut -d' ' -f2))"; }
-fi
-if [ -z "$forge" ] && [ -f "$FORGEJO_HOME/work/custom/conf/app.ini" ]; then forge=native; say "forgejo: a native one, in $FORGEJO_HOME"; fi
-[ -n "$forge" ] || { forge=none; say "forgejo: none found on this box (a Forgejo elsewhere is an existing one: FORGE_ADDRESS)"; }
+detect_forge; forge=$FORGE
+case $forge in
+  compose) say "forgejo: the container $FNAME (image ${FIMAGE:-?})" ;;
+  native) say "forgejo: a native one, in $FORGEJO_HOME" ;;
+  *) say "forgejo: none found on this box (a Forgejo elsewhere is an existing one: FORGE_ADDRESS)" ;;
+esac
 case $kind-$forge in
   process-compose) say "note: the board is a process but Forgejo is in Docker: the board must reach it by a published address (127.0.0.1:3000), not the Compose name" ;;
   container-native) say "note: the board is in a container and Forgejo is native: the board reaches it by the box's address, not 127.0.0.1" ;;

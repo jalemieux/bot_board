@@ -65,6 +65,8 @@ case ${PORT:-} in *[!0-9]*) PORT= ;; esac
 
 die() { echo "bot_board: $*" >&2; exit 1; }
 say() { echo "bot_board: $*"; }
+# where the board installed here listens, as this machine reaches it: its BIND and PORT (the saved ones after `expose`), 127.0.0.1 for 0.0.0.0 (#553)
+board_here() { local b=${BIND:-127.0.0.1}; [ "$b" != 0.0.0.0 ] || b=127.0.0.1; echo "http://$b:${PORT:-8080}"; }
 usage() { awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next}{exit}' "$0"; exit 1; }
 
 UNIT=$HOME/.config/systemd/user/bot-board-keeper.service
@@ -93,8 +95,7 @@ repair_forge() {
   while IFS== read -r k v; do
     case $k in forge) forge=$v ;; forge_container) container=$v ;; compose_project) project=$v ;; compose_dir) dir=$v ;; esac
   done < <(bash "$SRC/deploy/doctor" --detect)
-  local b=${BIND:-127.0.0.1}; [ "$b" != 0.0.0.0 ] || b=127.0.0.1      # where the board installed here listens, as board_here says it (that function is defined further down)
-  local board=${BOARD:-http://$b:${PORT:-8080}}
+  local board=${BOARD:-$(board_here)}
   case $forge in
     compose)
       compose="${DOCKER:-docker} compose${project:+ --project-name $project}${dir:+ --project-directory $dir} --profile forge"
@@ -333,8 +334,6 @@ forge_install() {
 }
 
 # The one block that ends `bot_board install` (#766): what was installed, how it runs, how to manage it, and the next step.
-# where the board installed here listens, as this machine reaches it: its BIND and PORT (the saved ones after `expose`), 127.0.0.1 for 0.0.0.0 (#553)
-board_here() { local b=${BIND:-127.0.0.1}; [ "$b" != 0.0.0.0 ] || b=127.0.0.1; echo "http://$b:${PORT:-8080}"; }
 tilde() { if [ -n "$HOME" ]; then case $1 in "$HOME"|"$HOME"/*) printf '~%s' "${1#"$HOME"}"; return ;; esac; fi; printf '%s' "$1"; }      # a path under $HOME as ~/…; no ${//} replacement, whose `\~` bash 3.2 prints with its backslash
 install_summary() {
   local url=${1:-$(board_here)} note harness who where named first=1
