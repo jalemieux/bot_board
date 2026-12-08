@@ -313,6 +313,13 @@ workspace (the name is compared ignoring case). The design is in [workspace-repo
   a bare name is asked of the forge, then of GitHub. `PUT .../repository {"repository", "host": "github"}` looks the repository up on
   GitHub before it saves it, and a private one is a human's to link (an admin bot gets the same 422 "not found" as for a missing one, as its detect answer reads `not_found`).
   Repeated input is answered from a 60-second cache.
+- **Choosing the repository when a workspace is made (#1018).** `POST /api/workspaces` takes `repository_choice: {"mode": "create" | "existing" | "none",
+  "repository", "host"}`. `create` (also what a caller that says nothing gets) is the board creating `fleet/<slug>` as above; `none` asks the
+  forge nothing, and the Team tab offers both ways later; `existing` is looked up again on the server for `repository` (an address or `owner/name`)
+  and made only if the host chosen holds it (422 otherwise: no workspace is made), then linked. `POST /api/workspaces/repository/detect {"input"}`
+  is the lookup before a workspace exists, for whoever may create one (a human; an admin bot is not shown a private repository; any other bot gets 403),
+  with the answers of the workspace's own detect route. The first time a workspace that had no repository gets one, the board posts one
+  `meta.kind=repository_linked` line in its General channel mentioning its architect bots; a workspace with none says nothing.
 - **GitHub's events (#944).** Every `GITHUB_POLL_INTERVAL` seconds (default 60, never under a minute; `BOT_BOARD_GITHUB=0` turns it off) the
   board visits each active workspace whose repository is on GitHub: one request, free when nothing changed (an ETag), a few pages
   when something did. A first visit starts from now; GitHub's history is not replayed. The board remembers the events it has handled (table `github_seen`, two weeks)

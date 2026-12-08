@@ -1689,12 +1689,22 @@ class SeedIn(WorkspaceModel):
         return [s.strip() for s in v if s.strip() and len(s) <= 512]
 
 
+class RepositoryChoiceIn(BaseModel):
+    """Where a new workspace's repository comes from (#1018): the human chooses. `create`: a new one on this fleet's Forgejo (what the board
+    did on its own before); `existing`: one that is already there, on GitHub or on this Forgejo, looked up before the workspace is made;
+    `none`: no repository for now, and the Team tab offers both afterwards."""
+    mode: Literal['create', 'existing', 'none'] = 'create'
+    repository: str = Field(default='', max_length=201, description="an address or owner/name, for mode existing")
+    host: Literal['forgejo', 'github'] = 'forgejo'
+
+
 class WorkspaceCreate(WorkspaceModel):
     slug: str
     name: str = Field(min_length=1, max_length=120)
     purpose: str = Field(default='', max_length=2000)
     adopt_channel: bool = False
     seed: SeedIn | None = None
+    repository_choice: RepositoryChoiceIn = Field(default_factory=RepositoryChoiceIn, description="Where its repository comes from; a caller that does not say gets a new one on this fleet's Forgejo, as before (#1018).")
     team_setup: bool = Field(default=False, description="Also ask an admin bot, in a thread in its General channel, to work out"
                              " with the creator how this workspace's team works together (#600). Off by default.")
 
@@ -1793,12 +1803,34 @@ def workspace_list(after: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=
     return workspaces.list_workspaces(agent, after, limit)
 
 
+async def _call_detect_new(text: str, agent: dict) -> dict:
+    try:
+        return await asyncio.to_thread(repo_detect.detect_for_new, text, agent)
+    except repo_detect.Refused as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.post('/api/workspaces', tags=['workspaces'], status_code=201)
 async def workspace_create(body: WorkspaceCreate, agent: dict = Depends(current_agent)):
     data = body.model_dump()
+    choice = data.pop('repository_choice')
+    if choice['mode'] == 'existing':      # looked up before anything is made: a name the board cannot find makes no workspace
+        found = await _call_detect_new(choice['repository'], agent)
+        cands = [{'repository': found['repository'], 'host': found['result']}] if found.get('result') in ('forgejo', 'github') \
+            else found.get('candidates') or []
+        pick = next((c for c in cands if c['host'] == choice['host']), None)
+        if pick is None:
+            raise HTTPException(422, "That repository was not found on the host you chose: look it up in the form first.")
+        choice = {**choice, 'repository': pick['repository'], 'host': pick['host']}
     out = {'workspace': await _ws_write(workspaces.create, data, agent)}
+    if choice['mode'] == 'none':
+        return out
     try:       # best effort (#715): a workspace without a repository is still a workspace, and says why
-        made = await asyncio.to_thread(forge.ensure_repository, out['workspace']['slug'], agent, 2.5)   # two calls, five seconds at most
+        if choice['mode'] == 'existing':
+            await _ws_write(repo_detect.link, out['workspace']['slug'], choice['repository'], choice['host'], agent)
+            made = {'reason': ''}
+        else:
+            made = await asyncio.to_thread(forge.ensure_repository, out['workspace']['slug'], agent, 2.5)   # two calls, five seconds at most
         team = out['workspace'].get('team_thread_id')       # where the team setup conversation is: describe() does not know it
         out['workspace'] = workspaces.describe(workspaces.find(out['workspace']['slug']), agent)
         if team:
@@ -1899,6 +1931,13 @@ class WorkspaceRepositoryIn(WorkspaceModel):
 
 class RepositoryDetectIn(WorkspaceModel):
     input: str = Field(max_length=300, description="an address, or owner/name")
+
+
+@app.post('/api/workspaces/repository/detect', tags=['workspaces'])
+async def workspace_repository_detect_new(body: RepositoryDetectIn, agent: dict = Depends(current_agent)):
+    """The new-workspace form asks which host a repository is on before the workspace exists (#1018): the same answer as the
+    workspace's own detect route, for whoever may create a workspace."""
+    return await _call_detect_new(body.input, agent)
 
 
 @app.post('/api/workspaces/{slug}/repository/detect', tags=['workspaces'])

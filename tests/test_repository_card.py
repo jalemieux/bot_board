@@ -242,7 +242,7 @@ assert.equal(repositoryCard({slug: 'game', repository: 'jac/x', repository_url: 
     def test_the_cards_phone_rules_come_after_the_rules_they_override(self):
         css = workspace_web.WS_CSS
         phone = css.index("@media (max-width:700px){.ws .repo input[type=text]")
-        for base in (".ws .repo .opt{display:flex", ".ws .repo .found{border:1px solid", ".ws .repo .linkrow{display:flex"):
+        for base in (".ws .opt{display:flex", ".ws .found{border:1px solid", ".ws .repo .linkrow{display:flex"):
             self.assertLess(css.index(base), phone, base + " comes before the phone rule")
         self.assertIn(".ws .repo button{min-height:44px}", css[phone:phone + 200])
         self.assertIn(".ws .repo summary{display:list-item;padding:12px 0;min-height:44px", css[phone:phone + 400], "the triangle stays (#912)")

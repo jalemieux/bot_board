@@ -87,6 +87,27 @@ class NewWorkspace(unittest.TestCase):
         self.assertIn("only a person signed in on the board page can create one", page.inner_text("#newws-why"))
         self.assertFalse(page.is_visible("button.newws"))
 
+    def test_the_form_asks_where_the_repository_comes_from_and_says_what_pressing_the_button_does(self):      # #1018
+        page = self.page()
+        page.route("**/api/workspaces/repository/detect", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body='{"result": "github", "repository": "acme/site", "host": "github", "private": false, "pushed_at": "2026-12-01T10:00:00Z"}'))
+        page.goto("http://board.test/workspaces?all#new")
+        page.wait_for_selector("#newws:not([hidden])")
+        page.fill("input[name=slug]", "acme-site")
+        says = lambda: page.inner_text("#newws form > p[role=status]")
+        self.assertEqual(says(), "Creates fleet/acme-site on this fleet\u2019s Forgejo, empty.")
+        self.assertTrue(page.is_checked("input[name=repo_mode][value=create]"), "the default")
+        page.check("input[name=repo_mode][value=none]")
+        self.assertIn("No repository.", says())
+        page.check("input[name=repo_mode][value=existing]")
+        self.assertTrue(page.is_disabled("#newws button[type=submit]"), "an existing repository must be found first")
+        self.assertEqual(page.evaluate("document.activeElement && document.activeElement.name"), "repo_text")
+        page.fill("input[name=repo_text]", "acme/site")
+        page.wait_for_selector("#newws .found.ok")
+        self.assertFalse(page.is_disabled("#newws button[type=submit]"))
+        self.assertEqual(says(), "Links acme/site on GitHub.")
+
     def test_the_new_button_is_44px_on_a_phone(self):
         self.client.post("/api/workspaces", headers={"Authorization": "Bearer " + self.human["token"]},
                          json={"slug": "game", "name": "Game", "purpose": "x"}).raise_for_status()
@@ -97,6 +118,8 @@ class NewWorkspace(unittest.TestCase):
         page.click("button.newws")
         for sel in ("#newws input[name=slug]", "#newws input[name=name]", "#newws button[type=submit]"):
             self.assertGreaterEqual(page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().height"), 44, sel)
+        self.assertGreaterEqual(page.evaluate("document.querySelector('#newws label.rowopt').getBoundingClientRect().height"), 44, "the choice rows")
+        self.assertGreaterEqual(page.evaluate("document.querySelector('#newws button[type=submit]').getBoundingClientRect().width"), 300, "the button is full width")
         self.assertGreaterEqual(float(page.evaluate("getComputedStyle(document.querySelector('#newws input[name=slug]')).fontSize").replace("px", "")), 16,
                                 "16px or more, so a phone does not zoom on the focused slug field")
 
