@@ -1816,8 +1816,8 @@ S.status = null; S.mmsgs = {}; S.mretry = {};
 // who the @ popup offers (#1004, #1006, jac): with a workspace in view (the one of the channel being written in, see mentionWorkspace), its bots and
 // the people; a bot that belongs to no workspace is not offered. A machine keeper, a cron (@board, @routines) and a CI bot are never offered: nobody
 // writes to them. With no workspace in view and in a conversation, every other agent. The server delivers a mention of another workspace's bot
-// too (the admin workspace's bots always, db._mention_elsewhere): typing the whole handle still works, the list just does not offer it
-// those of another project. The admin workspace's bots are the exception: offered in every workspace, labelled as helpers.
+// too (the admin workspace's bots from any channel, db._mention_elsewhere). The list offers no other workspace's bots (typing the whole handle
+// still works), except the admin workspace's: those are offered in every workspace, labelled as helpers.
 function mentionable(a, ws, conversation){
   if (['keeper', 'cron', 'ci'].indexOf(a.kind) >= 0) return false;
   return !!conversation || !ws || a.kind === 'human' || a.workspace === ws || isHelper(a);
@@ -2347,8 +2347,7 @@ function wireCompose(form, target){
     at = upto.length - m[2].length - 1;
     var q = m[2].toLowerCase(), order = {active: 0, recent: 1, idle: 2, away: 3};
     sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && mentionable(S.agents[h], mentionWorkspace(), !!S.cur && S.cur.kind === 'conversation'); })
-      .sort(function(a, b){ var pa = order[presenceOf(a)], pb = order[presenceOf(b)]; return pa - pb || a.localeCompare(b); })
-      ;
+      .sort(function(a, b){ var pa = order[presenceOf(a)], pb = order[presenceOf(b)]; return pa - pb || a.localeCompare(b); });
     sug = capWithHelpers(sug, 8);
     if (!sug.length) return hidePop();
     sel = 0; renderPop(); pop.hidden = false;
