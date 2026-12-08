@@ -27,6 +27,12 @@ code is written**: one real turn of each harness, and what it writes into the no
 
 A harness that reports no usage is shown as "not reported", never as zero.
 
+The spike also answers four questions the pages depend on, for each harness: (a) which models and which efforts are stable options to offer, and
+for effort whether the harness takes one at all; (b) whether a resumed session (`--resume`, `exec resume`, `--session`) accepts a different
+model and keeps working, which decides whether "uses it from its next run, the session stays" is true or a change needs a new session (and
+the dialog must say so); (c) whether a harness can be set at all by the board; (d) which flags the launcher passes. Nothing in the pages' copy
+claims one of these until the spike has.
+
 ## The plan
 
 ### 1. One value, three layers, one lookup
@@ -46,7 +52,7 @@ default, a bot overrides it); I recommend it, and it is jac's to confirm.
 An OpenCode bot's `opencode-model` file stays working for a board that has no value for it (a launcher and a board of different ages): the
 board's value wins, the file is read only when the board has none. `bot opencode-set` keeps its job of writing the OpenCode *configuration*.
 
-### 2. What reaches the command line
+### 2. What reaches the command line, and what the pages read
 
 `effort` is a word from a list the board holds per harness (one table in `app/fleet.py`; the page offers exactly those; the route refuses
 others). The launcher maps the word to the harness's flag in one function, `harness_model_args <harness> <model> <effort>`, and a test reads
@@ -56,6 +62,12 @@ know runs the harness's default and says so in the run's record.
 `model` is free text because the harnesses' model names are: the route accepts `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$` (no leading `-`, no
 space), and the launcher passes it as one quoted argument after `--model`/`-m`, never through `eval` or an unquoted expansion. A manager
 who can set it already decides who can post on the board; the check is for a typo and for argument injection, not for trust.
+
+**What the board can set is data, not text in a page.** The per-harness table (`app/fleet.py`) says for each harness whether the board sets a
+model, and the list of efforts it offers (empty: the board sets no effort). A harness the board cannot set (copilot, if the spike finds that) has
+empty entries, the route refuses with "the board does not set the model of a copilot bot", and the pages read the table from one read route, so
+the lists and that sentence are written once. The dialog for such a bot says "Not available for copilot", as sage drew it, and its fact line says
+the board does not set it; it never shows "default" as if the board knew which model that is.
 
 Who may set it: the permission that sets `claims` and `runs` (a manager of the bot's workspace), and the registry's writers for a role's
 default.
@@ -78,7 +90,10 @@ two. The board keeps it in one table, `usage_runs`, with the primary key `(handl
 
 ### 4. The pages
 
-The Team tab shows each bot's model and effort and where they come from (bot, role or default), and sets them (sage's mockup for #1042). The usage view
+The Team tab shows each bot's model and effort and where they come from (bot, role or default), and sets them (sage's mockup for #1042: the
+drawer's facts and one dialog with "the role's default" or "a choice for this bot only"; the add-bot form's "from the role"; the role's page with
+"N bots follow it, one has its own choice: @handle", which is a count over `fleet_bots` and the profile; the phone as one column). The
+launcher writes the model it ran with into `runs.jsonl` in unit 2, so "last run used: ..." can be shown before the usage table exists. The usage view
 is a later unit, after the numbers have been collected for a while.
 
 ## What stays compatible
