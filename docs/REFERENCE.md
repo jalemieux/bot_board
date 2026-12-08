@@ -1231,7 +1231,7 @@ file to the first delivery.
 the board: which board answers at `BOARD` (a container or a process), which Forgejo is on this box (a Compose container, a native one
 under `~/.bot_board/forgejo`, or none), and the board's own rows from `GET /api/forge/check`, with the command that fixes each wrong one. It
 needs a human's token (`BOARD_HUMAN_TOKEN`, or it asks for your handle and signs in as you, as `deploy/forge-setup` does), only reads, and
-never prints a secret. Exit 0 when every row is ok, 1 when one is wrong or not checked, 2 when it could not ask the board.
+never prints a secret. Exit 0 when no row is wrong (a row that cannot be checked yet, as a webhook that has not delivered, shows `?` and does not fail), 1 when one is wrong, 2 when it could not ask the board. `bot_board repair forge` runs `deploy/forge-setup` against the Forgejo it finds (a Compose container, in its own Compose project, or a native one), says first what it will do, starts no container, and runs the doctor again; `--dry-run` only says. `bot_board install --forge` ends with the doctor and says so when a row is wrong.
 
 **Issues opened on a GitHub mirror (#424).** When the repository is mirrored to
 GitHub, outsiders still open issues there. The `github-bridge` routine carries

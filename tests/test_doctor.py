@@ -84,6 +84,15 @@ class Doctor(unittest.TestCase):
         self.assertIn("something is not wired", r.stdout)
         self.assertIn("forgejo: none found on this box", r.stdout)
 
+    def test_a_row_that_cannot_be_checked_yet_does_not_fail_the_doctor(self):
+        rows = [dict(r) for r in ROWS_OK]
+        rows[5] = {"name": "webhook", "state": "unknown", "detail": "no delivery yet", "fix": ""}
+        b = Board(rows); self.addCleanup(b.stop)
+        self.docker([])
+        r = self.run_doctor(b.url)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("?      webhook", r.stdout); self.assertIn("nothing is wrong", r.stdout)
+
     def test_a_native_forgejo_is_found_and_a_board_that_does_not_answer_exits_two(self):
         b = Board(ROWS_OK); self.addCleanup(b.stop)
         ini = Path(self.home.name) / ".bot_board" / "forgejo" / "work" / "custom" / "conf"; ini.mkdir(parents=True); (ini / "app.ini").write_text("x")
