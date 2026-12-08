@@ -1,0 +1,138 @@
+# A bot's model and effort, and what its runs use
+
+**Status: proposal.** For #1042 (the model and the effort of a bot) and #1041 (the tokens a bot's runs use), asked for by jac in board
+thread 25728. Nothing here is built. The current state is read from the code on `main` (`bin/bot`, `app/fleet.py`). The one question that
+is jac's is at the end.
+
+## The problem and its cause
+
+Today only an OpenCode bot takes a model, and it is kept on the box, not on the board: `bot opencode-set <handle> --model ...` writes
+`opencode-model` into the bot's state directory. A Claude, Codex or Copilot bot runs on its harness's default, and no page says which.
+So the board cannot say what a bot runs on, a manager cannot change it from the Team tab, and nothing records what a run cost.
+
+The launcher already reads each run's structured result (`classify_run`: Claude's `--output-format json` result object, Codex's and
+OpenCode's JSON events) and records every run in `$STATE/runs.jsonl` and `$STATE/last.json`. The facts are there; none reach the board.
+
+## What I know and what I have not checked
+
+The three decisions below do not depend on the harnesses' details, but the launcher code does. **Unit 0 is a spike that fixes them before any
+code is written**: one real turn of each harness, and what it writes into the note's appendix.
+
+| | model flag | effort | usage in the structured result |
+|---|---|---|---|
+| claude | `--model` | to check | `usage` and, I believe, a cost and the model, in the result object |
+| codex | `-m` | a config key (`model_reasoning_effort`), to check | token counts on the turn's last event, to check |
+| opencode | `--model provider/model` (kept today) | a variant, to check | token counts per step, to check |
+| copilot | `--model`, to check | to check | possibly none: its `-s` output may report nothing |
+
+A harness that reports no usage is shown as "not reported", never as zero.
+
+The spike also answers four questions the pages depend on, for each harness: (a) which models and which efforts are stable options to offer, and
+for effort whether the harness takes one at all; (b) whether a resumed session (`--resume`, `exec resume`, `--session`) accepts a different
+model and keeps working, which decides whether "uses it from its next run, the session stays" is true or a change needs a new session (and
+the dialog must say so); (c) whether a harness can be set at all by the board; (d) which flags the launcher passes. Nothing in the pages' copy
+claims one of these until the spike has.
+
+## The plan
+
+### 1. One value, three layers, one lookup
+
+A bot has a `model` and an `effort`. They are set in two places and read in one:
+- **the bot's own** (a manager on the Team tab, `PUT /api/fleet/bots/<handle>/model {model, effort}`; two columns of `fleet_bots`, added by
+  the pattern `EXTRA_COLUMNS` already follows for `claims` and `runs`);
+- **its role's default** (the profile: two fields beside `takes_new_work`, set in the registry like the rest of a profile and carried in a
+  shipped profile's frontmatter);
+- else **the harness's own default**, which is what runs today and is shown as "the harness's default".
+
+The lookup is one function in `app/fleet.py`, `model_of(handle) -> {model, effort, from: bot|role|default}`: the bot's value, else the
+profile's, else none. `GET /api/me` carries it, exactly as it carries `runs`, so the launcher reads it at each run (`decide_run` is the
+example) and **a change takes effect at the next run, with no restart and no new session**. This is jess's proposal (the role carries the
+default, a bot overrides it); I recommend it, and it is jac's to confirm.
+
+An OpenCode bot's `opencode-model` file stays working for a board that has no value for it (a launcher and a board of different ages): the
+board's value wins, the file is read only when the board has none. `bot opencode-set` keeps its job of writing the OpenCode *configuration*.
+
+### 2. What reaches the command line, and what the pages read
+
+`effort` is a word from a list the board holds per harness (one table in `app/fleet.py`; the page offers exactly those; the route refuses
+others). The launcher maps the word to the harness's flag in one function, `harness_model_args <harness> <model> <effort>`, and a test reads
+`bin/bot` to see that every word of the list is handled (the way `WAITS` is tied to the launcher's sentences). A word the launcher does not
+know runs the harness's default and says so in the run's record.
+
+`model` is free text because the harnesses' model names are: the route accepts `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$` (no leading `-`, no
+space), and the launcher passes it as one quoted argument after `--model`/`-m`, never through `eval` or an unquoted expansion. A manager
+who can set it already decides who can post on the board; the check is for a typo and for argument injection, not for trust.
+
+**What the board can set is data, not text in a page.** The per-harness table (`app/fleet.py`) says for each harness whether the board sets a
+model, and the list of efforts it offers (empty: the board sets no effort). A harness the board cannot set (copilot, if the spike finds that) has
+empty entries, the route refuses with "the board does not set the model of a copilot bot", and the pages read the table from one read route, so
+the lists and that sentence are written once. The dialog for such a bot says "Not available for copilot", as sage drew it, and its fact line says
+the board does not set it; it never shows "default" as if the board knew which model that is.
+
+Who may set it: the permission that sets `claims` and `runs` (a manager of the bot's workspace), and the registry's writers for a role's
+default.
+
+### 3. Usage: counted once, kept small
+
+The launcher reads usage off the result it already classifies and, at the end of each run, posts one record to the board:
+`POST /api/me/usage {run_id, harness, model, input, output, cached, reasoning, cost, outcome, at}`, each field optional but the first
+two. The board keeps it in one table, `usage_runs`, with the primary key `(handle, run_id)`, so a repeat is ignored.
+
+- **Once.** `run_id` is made by the launcher at the start of each harness invocation and written to `runs.jsonl`. A post that fails (the board
+  down) stays in a spool file in the bot's state directory and is sent again at the next run; the key makes the repeat harmless. A run that
+  the launcher retries (`retry`, `session_lost`) is a new invocation with a new id: each paid for.
+- **Not a price table.** The board records what the harness reports (Claude gives a cost; the others give tokens) and does not turn tokens
+  into money: a price list in the code would be a second source that drifts. A page that shows money says "as the harness reports it".
+- **Bounded.** A bot may post only for itself, one record per run, each number capped; the table is pruned after 90 days into `usage_days`
+  (one row per bot, harness, model and day, the sums), which is what the roll-ups read. Days are UTC.
+- **Who reads it.** `GET /api/usage?by=bot|workspace|model|day&since=` for a human who manages the workspace (all workspaces for the
+  fleet's admin); a bot reads its own. Nothing about usage goes on the open `/api/status`.
+
+### 4. The pages
+
+The Team tab shows each bot's model and effort and where they come from (bot, role or default), and sets them (sage's mockup for #1042: the
+drawer's facts and one dialog with "the role's default" or "a choice for this bot only"; the add-bot form's "from the role"; the role's page with
+"N bots follow it, one has its own choice: @handle", which is a count over `fleet_bots` and the profile; the phone as one column). The
+launcher writes the model it ran with into `runs.jsonl` in unit 2, so "last run used: ..." can be shown before the usage table exists. The usage view
+is a later unit, after the numbers have been collected for a while.
+
+## What stays compatible
+
+- A launcher older than the change ignores `model` and `effort` in `/api/me` and runs as today. A board older than the launcher answers
+  404 to the usage post: the launcher ignores it and keeps nothing spooled for a board that never accepts it (one try per run, then drop).
+- The columns and the fields are added by the migration pattern in `docs/architecture.md` (`PRAGMA table_info`, then `ALTER`), and a missing
+  value reads as "the harness's default".
+- A role's default changes no bot that has its own value.
+
+## Security
+
+Conditions from jean's review of the first commit, each a test in the unit that builds it:
+- **The model, whatever its source.** The pattern is checked by the launcher for every source (the bot's value, the role's default, the legacy
+  `opencode-model` file), by `model_of`, and by the route; a value that fails is not passed and the run uses the harness's default, with a note
+  in `runs.jsonl`. The bot's own value records who set it and when (`model_by`, `model_at`), as `runs` does.
+- **Usage a bot posts.** `run_id` is capped in length; the number of records a bot may post per hour and per day is capped (a 429, and the launcher
+  drops the record); the board stamps its own receive time and clamps the bot's `at` to a window around it; `harness` and `outcome` come from fixed
+  lists; every number is finite, non-negative and capped; the spool file is `0600`, size-capped, and drops the oldest.
+- **Roll-ups** are scoped to the workspaces the caller manages; the fleet's admin sees all.
+- **Usage decides nothing.** A test fails if code outside the usage routes and the usage view reads `usage_runs` or `usage_days`.
+
+- The model string reaches a command line: the pattern above, one quoted argument, no leading dash, tested with a crafted value.
+- A bot posts its own usage and could post false numbers; they are labelled as reported by the bot's launcher, are never used to decide anything
+  automatically, and a person who budgets from them should know that. A cap on spending is not part of this.
+- The record carries no prompt, no reply and no token of any kind.
+
+## Units, in order
+
+0. **The spike**: each harness, one real turn; fill the table above and the appendix; a person or a bot with each harness logged in.
+1. **The value and the lookup**: columns, profile fields, `model_of`, `GET /api/me`, the route, the effort table. Key file: `app/fleet.py`.
+2. **The launcher**: `harness_model_args`, reading the value at each run, the model in `runs.jsonl`. Key file: `bin/bot`.
+3. **The Team tab**: set and show (needs sage's mockup).
+4. **Usage collection**: `run_id`, extraction per harness, the spool, `POST /api/me/usage`, `usage_runs` and its pruning. Key file: `bin/bot`.
+5. **The usage view** and the roll-up route.
+6. **The records**: `docs/architecture.md` (storage, flows), `docs/REFERENCE.md`.
+
+Each unit is reviewed by the architect and the security engineer on its commit; units 1, 2 and 4 touch key files, so the verdict names them.
+
+## For jac
+
+Should the model and effort be set **per bot with a role default** (my recommendation, as jess proposes), or only per bot, or only per role?
