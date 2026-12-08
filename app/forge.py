@@ -4,7 +4,8 @@ repository (docs/workspace-repository.md). The board holds a token that can writ
 - no redirect is followed, so a forge answer cannot send the token elsewhere;
 - a timeout and a size cap bound every call;
 - `owner/name` is validated strictly and each part quoted, so a crafted name cannot reach another endpoint with the token;
-- only two calls exist: create under the token's own account, and get one repository."""
+- the calls are few and named: create under the token's own account, get one repository, and the reads of `check()` (the version, who the
+  token is, whether it sees a repository). Every one goes through `_call`, the one place the token is attached."""
 from __future__ import annotations
 
 import threading
@@ -46,14 +47,17 @@ def _base() -> str:
     return url
 
 
-def _call(method: str, path: str, body: dict | None = None, read: bool = False, timeout: float | None = None):
-    """(status, parsed JSON or None). Raises ForgeError when the forge cannot be reached or answers too much."""
+def _call(method: str, path: str, body: dict | None = None, read: bool = False, timeout: float | None = None, auth: bool = True):
+    """(status, parsed JSON or None). Raises ForgeError when the forge cannot be reached or answers too much. `auth=False` sends no token
+    (the version route, which says whether the address is Forgejo's at all); otherwise the token goes in the one place, here."""
     base = _base()
-    token = fleet.forge_token(read=read)
-    if not token:
-        raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page")
-    status, data, _ = outbound.request(base, method, path, {"Authorization": "token " + token, "Accept": "application/json"}, body,
-                                       timeout or TIMEOUT, MAX_BYTES, "forge", ForgeError, _opener)
+    headers = {"Accept": "application/json"}
+    if auth:
+        token = fleet.forge_token(read=read)
+        if not token:
+            raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page")
+        headers["Authorization"] = "token " + token
+    status, data, _ = outbound.request(base, method, path, headers, body, timeout or TIMEOUT, MAX_BYTES, "forge", ForgeError, _opener)
     return status, data
 
 
@@ -115,6 +119,92 @@ def ensure_repository(slug: str, agent: dict, timeout: float | None = None) -> d
             return {"repository": "", "reason": str(exc)}
     routines.ensure_issue_routine(ws["slug"])        # a workspace with a repository has the routine that offers its issues (#809)
     return {"repository": full, "reason": ""}
+
+
+def _plain(value, limit: int = 60) -> str:
+    """A word the forge sent, as plain text for a row: printable characters only and a short length, so an escape sequence in a version or a
+    login (a service that is not Forgejo) cannot reach a terminal through the doctor."""
+    return "".join(ch for ch in str(value) if ch.isprintable())[:limit]
+
+
+def _row(name: str, state: str, detail: str, fix: str = "") -> dict:
+    return {"name": name, "state": state, "detail": detail, "fix": fix}
+
+
+def check(timeout: float = 5) -> list[dict]:
+    """The Forgejo wiring as only the board can see it (#1039): one row per question, {name, state, detail, fix}, state ok, wrong or
+    unknown ("not checked": it depends on a row that is wrong). The board asks from where it runs, which is what decides: a board in a
+    container reaches Forgejo by another name than the box does. GET calls only; nothing is stored; no value of a secret is in a row."""
+    rows = []
+    url = fleet.forge_url()
+    problem = fleet.forge_address_problem(url) if url else ""
+    set_it = "Set FORGEJO_URL under Shared secrets on the Configuration page, to the address the board reaches Forgejo at (a board in a container cannot use 127.0.0.1)."
+    if not url:
+        rows.append(_row("address", "wrong", "FORGEJO_URL is not set, or is not an http or https address.", set_it))
+    elif problem:
+        rows.append(_row("address", "wrong", problem, set_it))
+    else:
+        rows.append(_row("address", "ok", url))
+    have_token = bool(fleet.forge_token())
+    rows.append(_row("token", "ok" if have_token else "wrong", "FORGEJO_TOKEN is set." if have_token else "FORGEJO_TOKEN is not set.",
+                     "" if have_token else "Run bot_board repair forge: deploy/forge-setup makes the fleet account's token and sets it. Or set FORGEJO_TOKEN under Shared secrets."))
+    base = url.rstrip("/") if url and not problem else ""
+    reach_ok = False
+    if not base:
+        rows.append(_row("reach", "unknown", "Not checked: there is no usable address."))
+    else:
+        try:
+            status, data = _call("GET", "/api/v1/version", timeout=timeout, auth=False)
+            if status == 200 and isinstance(data, dict) and data.get("version"):
+                reach_ok = True
+                rows.append(_row("reach", "ok", f"Forgejo {_plain(data['version'])} answers at {base}."))
+            else:
+                rows.append(_row("reach", "wrong", f"{base} answered {status}, and it is not Forgejo's version route.",
+                                 "FORGEJO_URL may point at the wrong service or port."))
+        except ForgeError as exc:
+            rows.append(_row("reach", "wrong", str(exc),
+                             "The board asked from where it runs. If it runs in a container, 127.0.0.1 is the container itself: use the address Forgejo has on the Compose network or the box's name."))
+    login = None
+    if not (reach_ok and have_token):
+        rows.append(_row("login", "unknown", "Not checked: the board needs Forgejo to answer and a token."))
+    else:
+        try:
+            status, data = _call("GET", "/api/v1/user", timeout=timeout)
+            if status == 200 and isinstance(data, dict) and data.get("login"):
+                login = _plain(data["login"])
+                rows.append(_row("login", "ok", f"Forgejo knows the token as {login}." + ("" if login == OWNER else f" New repositories are made under {login}, not {OWNER}.")))
+            elif status in (401, 403):
+                rows.append(_row("login", "wrong", f"Forgejo refused FORGEJO_TOKEN ({status}).",
+                                 "The token may be revoked, or belong to another Forgejo than FORGEJO_URL. Run bot_board repair forge to make a new one."))
+            else:
+                rows.append(_row("login", "wrong", f"Forgejo answered {status} when asked who the token is."))
+        except ForgeError as exc:
+            rows.append(_row("login", "wrong", str(exc)))
+    if login is None:
+        rows.append(_row("repositories", "unknown", "Not checked: the token is not accepted yet."))
+    else:
+        try:
+            status, data = _call("GET", "/api/v1/repos/search?limit=1", timeout=timeout)
+            n = len((data or {}).get("data") or []) if status == 200 and isinstance(data, dict) else None
+            if n is None:
+                rows.append(_row("repositories", "wrong", f"Forgejo answered {status} when asked for the repositories the token sees."))
+            else:
+                rows.append(_row("repositories", "ok", "The token sees at least one repository." if n else
+                                 "The token sees no repository yet: Create repository on a workspace's Team tab makes the first."))
+        except ForgeError as exc:
+            rows.append(_row("repositories", "wrong", str(exc)))
+    from . import hooks
+    hook = hooks.status("forgejo")
+    if not hook["configured"]:
+        rows.append(_row("webhook", "wrong", "The board has no webhook secret, so Forgejo's events cannot be accepted.",
+                         "Run bot_board repair forge: deploy/forge-setup makes the secret and the site webhook."))
+    elif hook.get("last_delivery"):
+        d = hook["last_delivery"]
+        rows.append(_row("webhook", "ok", f"The last delivery was a {d['event']} at {d['at']}: {d['outcome']}."))
+    else:
+        rows.append(_row("webhook", "unknown", "The secret is set and no delivery has arrived yet.",
+                         "Open an issue or push on Forgejo: its event should appear in a thread. If none does, Forgejo's webhook cannot reach the board."))
+    return rows
 
 
 WANTED = "first_repository_wanted"       # a registry_meta key: the first box reported, so the first workspace's repository is wanted (#841)

@@ -1227,6 +1227,12 @@ channel works on. Forgejo's own deployment is outside the board;
 [forgejo-setup.md](forgejo-setup.md) walks through it, from the Docker Compose
 file to the first delivery.
 
+**Is it wired? `bot_board doctor` (#1039).** `bot_board doctor` (or `deploy/doctor`, from the checkout) says whether this Forgejo is wired into
+the board: which board answers at `BOARD` (a container or a process), which Forgejo is on this box (a Compose container, a native one
+under `~/.bot_board/forgejo`, or none), and the board's own rows from `GET /api/forge/check`, with the command that fixes each wrong one. It
+needs a human's token (`BOARD_HUMAN_TOKEN`, or it asks for your handle and signs in as you, as `deploy/forge-setup` does), only reads, and
+never prints a secret. Exit 0 when every row is ok, 1 when one is wrong or not checked, 2 when it could not ask the board.
+
 **Issues opened on a GitHub mirror (#424).** When the repository is mirrored to
 GitHub, outsiders still open issues there. The `github-bridge` routine carries
 them across. Its check is `deploy/github-bridge/check`, and it needs no bot. Each
@@ -1413,6 +1419,7 @@ is the interactive reference and `/api/openapi.json` the schema. Routes marked
 | Method | Path | Notes |
 |---|---|---|
 | `POST` | `/api/hooks/forgejo` | Forgejo's webhook target; no token, the body's HMAC-SHA256 under the hook's secret is the credential; posts one line into the thread the PR's or issue's `thread:<id>` label names (201), 200 for a delivery seen before, 202 with the reason when there is nothing to post, 401 for a bad signature, 503 while no secret is set |
+| `GET` | `/api/forge/check` | a human who manages the fleet's secrets: the Forgejo wiring as the board sees it, one row per check `{name, state, detail, fix}` (state `ok`, `wrong` or `unknown`): `address` (FORGEJO_URL), `token` (FORGEJO_TOKEN set), `reach` (Forgejo answers from where the board runs), `login` (it accepts the token, and as whom), `repositories` (the token sees one), `webhook` (a secret is set, and a delivery has arrived). GET calls only; never a value (#1039) |
 | `GET` | `/api/hooks/forgejo` | configured or not, who set the secret, the last delivery's event and outcome, and `repos`: the last delivery from each repository; never the secret |
 | `PUT` | `/api/hooks/forgejo` | a human sets the secret `{secret}` the webhook is configured with |
 
