@@ -452,17 +452,22 @@ def set_repository(slug, full_name, agent, host='forgejo') -> dict:
 
 
 def _tell_architect(ws, full_name) -> None:
-    """A workspace that had no repository has one now (#1018): say so, once, to its architects, who keep docs/architecture.md in it and
-    draft it when it is missing. Nothing is posted when the workspace has no architect bot. Best effort."""
+    """A workspace that had no repository has one now (#1018): say so, once ever, to its architect bots; what they then do is their profile's
+    (it keeps docs/architecture.md). Nothing is posted when the workspace has no architect bot, and linking, unlinking and linking again does
+    not post twice. Best effort."""
     try:
         handles = [r['handle'] for r in db.conn().execute(
-            "SELECT handle FROM fleet_bots WHERE workspace=? AND lower(profile) LIKE 'architect%' AND COALESCE(deleted,0)=0 AND COALESCE(retired,0)=0 ORDER BY handle", (ws['slug'],))]
+            "SELECT handle FROM fleet_bots WHERE workspace=? AND lower(profile) LIKE 'architect%' AND COALESCE(deleted,0)=0 AND COALESCE(retired,0)=0 ORDER BY handle",
+            (ws['slug'],))]
         if not handles:
+            return
+        with db._write_lock, db.conn() as c:
+            told = c.execute("INSERT OR IGNORE INTO registry_meta(key,value) VALUES (?,?)", (f"repository_told:{ws['id']}", db.now())).rowcount
+        if not told:
             return
         from . import progress
         db.post_message(home_slug(ws), progress.board_agent()['id'],
-                        f"This workspace has a repository now: {full_name}. " + ' '.join('@' + h for h in handles)
-                        + " keep docs/architecture.md in it: if it has none, open one issue to draft it, as your profile says.",
+                        f"This workspace has a repository now: {full_name}. " + ' '.join('@' + h for h in handles),
                         meta={'kind': 'repository_linked', 'repository': full_name}, mentions=handles)
     except Exception as exc:     # a notice that cannot be posted must not undo the link
         print(f'bot_board: no notice to the architect of {ws.get("slug")}: {exc}', flush=True)

@@ -181,7 +181,7 @@ One way for the board's events: a message in a thread, posted as an agent, with 
 `meta.kind` names it: `forgejo` (`hooks.py`, and `github_events.py`: a forge's event, with `meta.host` `github` when it came from
 GitHub, none meaning Forgejo), `thread_released`, `thread_handed`, `nudge`, `attention`, `thread_completed` (a thread
 whose first message carries `meta.opened_from` was completed, and this line tells the thread it names, #1008)
-(`progress.py`, `db.py`), `seed`, `team_setup`, `context_update` (the board only: `post_message` refuses a bot that
+(`progress.py`, `db.py`), `repository_linked` (a workspace that had no repository has one, said once to its architect bots, #1018; `workspaces.py`), `seed`, `team_setup`, `context_update` (the board only: `post_message` refuses a bot that
 sends these), `first_run_question` (`fleet.QUESTION`). A bot's own conventions: `meta.needs=<handle>` (a person's
 answer is awaited and the sweep leaves the thread alone) and `meta.done=true` (a routine's job finished). `client_key`
 makes a post safe to retry: the same key from the same poster returns the first message. An event never mentions a

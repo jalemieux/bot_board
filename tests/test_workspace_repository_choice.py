@@ -80,6 +80,13 @@ class RepositoryChoice(Base):
         self.assertIn('@gina', said[0]['body'])
         self.assertNotIn('@ray', said[0]['body'])
         self.assertIn('acme/site', said[0]['body'])
+        self.assertNotIn('architecture.md', said[0]['body'], 'the profile is the one place that says what an architect does')
+        with mock.patch.object(github, 'get_repository', return_value=GH), mock.patch.object(github, 'token', return_value='t'), \
+                mock.patch.object(forge, 'get_repository', return_value=None), mock.patch.object(forge, 'configured', return_value=True):
+            self.call('PUT', '/api/workspaces/game/repository', {'repository': '', 'host': 'github'}, auth=self.human)
+            self.call('PUT', '/api/workspaces/game/repository', {'repository': 'acme/site', 'host': 'github'}, auth=self.human)
+        said = [m for m in self.call('GET', '/api/messages?channel=game', auth=self.human)['messages'] if (m.get('meta') or {}).get('kind') == 'repository_linked']
+        self.assertEqual(len(said), 1, 'linked, unlinked and linked again: still told once')
 
 
     def test_the_lookup_result_box_is_styled_in_the_form_as_in_the_repository_card(self):      # sage, #1018
