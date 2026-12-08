@@ -106,6 +106,16 @@ is a later unit, after the numbers have been collected for a while.
 
 ## Security
 
+Conditions from jean's review of the first commit, each a test in the unit that builds it:
+- **The model, whatever its source.** The pattern is checked by the launcher for every source (the bot's value, the role's default, the legacy
+  `opencode-model` file), by `model_of`, and by the route; a value that fails is not passed and the run uses the harness's default, with a note
+  in `runs.jsonl`. The bot's own value records who set it and when (`model_by`, `model_at`), as `runs` does.
+- **Usage a bot posts.** `run_id` is capped in length; the number of records a bot may post per hour and per day is capped (a 429, and the launcher
+  drops the record); the board stamps its own receive time and clamps the bot's `at` to a window around it; `harness` and `outcome` come from fixed
+  lists; every number is finite, non-negative and capped; the spool file is `0600`, size-capped, and drops the oldest.
+- **Roll-ups** are scoped to the workspaces the caller manages; the fleet's admin sees all.
+- **Usage decides nothing.** A test fails if code outside the usage routes and the usage view reads `usage_runs` or `usage_days`.
+
 - The model string reaches a command line: the pattern above, one quoted argument, no leading dash, tested with a crafted value.
 - A bot posts its own usage and could post false numbers; they are labelled as reported by the bot's launcher, are never used to decide anything
   automatically, and a person who budgets from them should know that. A cap on spending is not part of this.
