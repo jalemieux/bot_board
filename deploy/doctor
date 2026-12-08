@@ -11,7 +11,7 @@
 #
 # Needs python3 and curl. Env: BOARD (default http://127.0.0.1:8080), BOARD_HUMAN_TOKEN (a human's token; else it asks for your handle and signs in as you,
 # as forge-setup does), FORGEJO_DIR (a native Forgejo's directory, default ~/.bot_board/forgejo), INVITE (the board's invite code, if it
-# has one). Exit 0 when every row is ok, 1 when one is wrong or not checked, 2 when it could not ask the board.
+# has one). Exit 0 when no row is wrong (a row that cannot be checked yet, such as a webhook that has not delivered, is shown with ? and does not fail), 1 when one is wrong, 2 when it could not ask the board.
 set -euo pipefail
 
 BOARD=${BOARD:-http://127.0.0.1:8080}
@@ -19,7 +19,34 @@ FORGEJO_HOME=${FORGEJO_DIR:-$HOME/.bot_board/forgejo}
 say() { echo "doctor: $*"; }
 die() { echo "doctor: $*" >&2; exit 2; }
 command -v python3 >/dev/null || die "needs python3"
-case ${1:-forge} in forge) ;; *) echo "usage: doctor [forge]" >&2; exit 2 ;; esac
+# One detection of the Forgejo on this box, for the doctor and for `bot_board repair forge` (`doctor --detect` prints it as key=value lines and
+# nothing else), so the two cannot disagree about which Forgejo is here. Sets forge (compose, native or none), fname (the container), project and
+# dir (from the container's own Compose labels). A label value is kept only when it has just the characters of a path or a name; one that
+# would change under that filter (a space in a path) is dropped, and the repair then goes by the project name alone.
+FORGE= FNAME= FPROJECT= FDIR=
+clean() { local v; v=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9._/:-'); case $v in -*) return 0 ;; esac; [ "$v" = "$1" ] && printf '%s' "$v" || true; }      # not one that starts with "-": it would read as an option
+detect_forge() {
+  FORGE=none; FNAME= FPROJECT= FDIR=
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    local f
+    f=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i forgejo | head -1 || true)
+    if [ -n "$f" ]; then
+      FORGE=compose; FNAME=${f%% *}
+      FPROJECT=$(clean "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$FNAME" 2>/dev/null || true)")
+      FDIR=$(clean "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$FNAME" 2>/dev/null || true)")
+      FNAME=$(clean "$FNAME")
+      FIMAGE=${f#* }
+    fi
+  fi
+  if [ "$FORGE" = none ] && [ -f "$FORGEJO_HOME/work/custom/conf/app.ini" ]; then FORGE=native; fi
+}
+DETECT=
+case ${1:-forge} in forge) ;; --detect) DETECT=1 ;; *) echo "usage: doctor [forge | --detect]" >&2; exit 2 ;; esac
+if [ -n "$DETECT" ]; then
+  detect_forge
+  printf 'forge=%s\nforge_container=%s\ncompose_project=%s\ncompose_dir=%s\n' "$FORGE" "$FNAME" "$FPROJECT" "$FDIR"
+  exit 0
+fi
 
 # 1. the board on this box
 health=$(curl -fsS --max-time 5 "$BOARD/healthz" 2>/dev/null || true)
@@ -37,13 +64,12 @@ if [ -z "$kind" ]; then
 fi
 
 # 2. the Forgejo on this box
-forge=
-if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  f=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i forgejo | head -1 || true)
-  [ -z "$f" ] || { forge=compose; say "forgejo: the container ${f%% *} (image $(echo "$f" | cut -d' ' -f2))"; }
-fi
-if [ -z "$forge" ] && [ -f "$FORGEJO_HOME/work/custom/conf/app.ini" ]; then forge=native; say "forgejo: a native one, in $FORGEJO_HOME"; fi
-[ -n "$forge" ] || { forge=none; say "forgejo: none found on this box (a Forgejo elsewhere is an existing one: FORGE_ADDRESS)"; }
+detect_forge; forge=$FORGE
+case $forge in
+  compose) say "forgejo: the container $FNAME (image ${FIMAGE:-?})" ;;
+  native) say "forgejo: a native one, in $FORGEJO_HOME" ;;
+  *) say "forgejo: none found on this box (a Forgejo elsewhere is an existing one: FORGE_ADDRESS)" ;;
+esac
 case $kind-$forge in
   process-compose) say "note: the board is a process but Forgejo is in Docker: the board must reach it by a published address (127.0.0.1:3000), not the Compose name" ;;
   container-native) say "note: the board is in a container and Forgejo is native: the board reaches it by the box's address, not 127.0.0.1" ;;
@@ -65,9 +91,9 @@ if [ -z "$tok" ]; then
 fi
 out=$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS --max-time 30 -K - "$BOARD/api/forge/check") \
   || die "the board refused the check: use a human's token that may manage the fleet's secrets"
-bad=0
+bad=0 unknown=0
 while IFS=$'\t' read -r state name detail fix; do
-  case $state in ok) mark=ok ;; unknown) mark="?"; bad=1 ;; *) mark=WRONG; bad=1 ;; esac
+  case $state in ok) mark=ok ;; unknown) mark="?"; unknown=1 ;; *) mark=WRONG; bad=1 ;; esac
   say "$(printf '%-6s %-12s %s' "$mark" "$name" "$detail")"
   [ -z "$fix" ] || say "         fix: $fix"
 done < <(printf '%s' "$out" | python3 -c '
@@ -81,5 +107,7 @@ case $forge in
   native) say "repair: bot_board repair forge would run deploy/forge-setup against the native Forgejo in $FORGEJO_HOME" ;;
   none) say "repair: no Forgejo of ours is here; for an existing one run deploy/forge-setup with FORGE_EXISTING=1 (see docs/forgejo-setup.md)" ;;
 esac
-[ "$bad" = 0 ] && say "the Forgejo is wired into the board" || say "something is not wired: see the rows above"
+if [ "$bad" != 0 ]; then say "something is not wired: see the rows above"
+elif [ "$unknown" != 0 ]; then say "nothing is wrong; a row could not be checked yet (a webhook that has not delivered): see above"
+else say "the Forgejo is wired into the board"; fi
 exit "$bad"

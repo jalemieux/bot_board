@@ -184,6 +184,23 @@ class ForgeInstall(unittest.TestCase):
         self.assertIn("header-file Authorization: Bearer tok-human", calls, "the human's token")
         self.assertIn("http://127.0.0.1:8080/signin/abc", r.stdout + r.stderr, "and opens it, or prints it with no browser")
 
+    def test_the_install_ends_with_the_doctor_and_a_wrong_row_is_said_but_never_fails_it(self):      # #1039
+        script(self.src / "deploy" / "doctor", '#!/bin/sh\necho "doctor BOARD=$BOARD TOKEN=$BOARD_HUMAN_TOKEN $*" >> "$FAKE_LOG"\necho "doctor: WRONG  login  Forgejo refused FORGEJO_TOKEN"\nexit 1\n')
+        r = self.run_install(CLAUDE_CODE_OAUTH_TOKEN="sk-test")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        calls = self.calls()
+        self.assertIn("doctor BOARD=http://127.0.0.1:8080 TOKEN=tok-human forge", calls)
+        self.assertLess(calls.index("forge-setup BOARD=http://127.0.0.1:8080 TOKEN=tok-human FORGE=http://127.0.0.1:3000"), calls.index("doctor BOARD=http://127.0.0.1:8080 TOKEN=tok-human forge"))
+        self.assertIn("doctor: WRONG  login", r.stderr)
+        self.assertIn("bot_board doctor shows what, bot_board repair forge fixes it", r.stderr)
+
+    def test_a_wiring_that_is_fine_says_nothing_extra_at_the_end_of_the_install(self):      # #1039
+        script(self.src / "deploy" / "doctor", '#!/bin/sh\necho "doctor: all ok"\nexit 0\n')
+        r = self.run_install(CLAUDE_CODE_OAUTH_TOKEN="sk-test")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("doctor: all ok", r.stdout + r.stderr)
+        self.assertNotIn("not fully wired", r.stderr)
+
     def test_a_docker_command_with_a_prefix_stays_on_docker(self):
         r = self.run_install(DOCKER="env docker")      # as "sudo docker" would be
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
