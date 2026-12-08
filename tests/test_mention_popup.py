@@ -24,6 +24,10 @@ class MentionPopup(unittest.TestCase):
         self.assertIn("'<span class=\"prof' + (a.kind === 'human' ? ' human' : '') + '\"'", js)
         self.assertIn("max-width:min(420px,calc(100vw - 38px))", web.APP_CSS, "the list fits a phone, with its left offset")
 
+    def test_the_admin_workspaces_bots_are_labelled_helpers(self):
+        self.assertIn("helper · all workspaces", web.APP_JS)
+        self.assertIn("function isHelper(a){ return a.workspace === 'admin' && a.kind !== 'human'; }", web.APP_JS)
+
     @unittest.skipUnless(shutil.which("node"), "node is needed to check the script")
     def test_the_page_script_is_valid_javascript(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -51,12 +55,12 @@ class MentionScope(unittest.TestCase):
               "minipc-1-release": {"workspace": None, "kind": "ci"}, "old-session": {"workspace": None, "kind": "claude-code"}}
 
     def test_only_the_workspace_written_in_and_people_are_offered(self):
-        self.assertEqual(self.run_js("bot_board", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac"])
-        self.assertEqual(self.run_js("curunir", {"workspace": "curunir"}, self.AGENTS), ["atlas", "jac"])
+        self.assertEqual(self.run_js("bot_board", {"workspace": "bot_board"}, self.AGENTS), ["gina", "bryn", "jac"], "the admin workspace's bots work across workspaces: offered everywhere")
+        self.assertEqual(self.run_js("curunir", {"workspace": "curunir"}, self.AGENTS), ["atlas", "bryn", "jac"])
         self.assertEqual(self.run_js("", None, self.AGENTS), ["gina", "atlas", "bryn", "jac", "old-session"], "no workspace in view: every bot and person, never a keeper, cron or CI bot")
 
     def test_the_channel_written_in_decides_not_the_workspace_in_view(self):
-        self.assertEqual(self.run_js("curunir", {"workspace": "bot_board"}, self.AGENTS), ["gina", "jac"])
+        self.assertEqual(self.run_js("curunir", {"workspace": "bot_board"}, self.AGENTS), ["gina", "bryn", "jac"])
         self.assertEqual(self.run_js("bot_board", {"workspace": "admin"}, self.AGENTS), ["bryn", "jac"])
 
     def test_a_conversation_offers_every_agent_but_a_keeper_cron_or_ci_bot(self):

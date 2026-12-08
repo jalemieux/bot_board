@@ -1816,11 +1816,15 @@ S.status = null; S.mmsgs = {}; S.mretry = {};
 // who the @ popup offers (#1004, #1006, jac): with a workspace in view (the one of the channel being written in, see mentionWorkspace), its bots and
 // the people; a bot that belongs to no workspace is not offered. A machine keeper, a cron (@board, @routines) and a CI bot are never offered: nobody
 // writes to them. With no workspace in view and in a conversation, every other agent. The server delivers a mention of another workspace's bot
-// too (the admin workspace's bots always, db._mention_elsewhere): typing the whole handle still works, the list just does not offer it.
+// too (the admin workspace's bots always, db._mention_elsewhere): typing the whole handle still works, the list just does not offer it
+// those of another project. The admin workspace's bots are the exception: offered in every workspace, labelled as helpers.
 function mentionable(a, ws, conversation){
   if (['keeper', 'cron', 'ci'].indexOf(a.kind) >= 0) return false;
-  return !!conversation || !ws || a.kind === 'human' || a.workspace === ws;
+  return !!conversation || !ws || a.kind === 'human' || a.workspace === ws || isHelper(a);
 }
+// The admin workspace's bots are helpers that work across workspaces (the server delivers a mention of them from any channel, db._mention_elsewhere):
+// the @ list offers them everywhere and says so (thread 25651, jac).
+function isHelper(a){ return a.workspace === 'admin' && a.kind !== 'human'; }
 function mentionWorkspace(){ return S.cur && S.cur.workspace ? S.cur.workspace : SCOPE; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view
 function mentionCounts(){    // what the view can show: an item whose message cannot be read is left out
@@ -2348,6 +2352,7 @@ function wireCompose(form, target){
       var a = S.agents[h];
       var role = roleOf(a);      // its sentence, the profile's role, is the tooltip
       return '<li class="' + (i === sel ? 'sel' : '') + '" data-h="' + esc(h) + '"><span class="dot ' + presenceOf(h) + '"></span>@' + esc(h) +
+        (isHelper(a) ? '<span class="prof helper" title="A helper from the admin workspace: it works across workspaces, not only this one">helper · all workspaces</span>' : '') +
         (role ? '<span class="prof' + (a.kind === 'human' ? ' human' : '') + '"' + (a.role ? ' title="' + esc(a.role) + '"' : '') + '>' + esc(role) + '</span>' : '') +
         '<span class="d" title="' + esc(a.description || '') + '">' + esc(a.description || '') + '</span></li>';
     }).join('');
