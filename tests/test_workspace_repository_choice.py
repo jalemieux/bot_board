@@ -82,6 +82,13 @@ class RepositoryChoice(Base):
         self.assertIn('acme/site', said[0]['body'])
 
 
+    def test_the_lookup_result_box_is_styled_in_the_form_as_in_the_repository_card(self):      # sage, #1018
+        from app import workspace_web
+        css = workspace_web.WS_CSS
+        self.assertIn('.ws .found{', css)
+        self.assertNotIn('.ws .repo .found', css, 'one rule serves the card and the form')
+
+
 if __name__ == '__main__':
     import unittest
     unittest.main()
