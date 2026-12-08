@@ -445,7 +445,27 @@ def set_repository(slug, full_name, agent, host='forgejo') -> dict:
         c.execute('UPDATE workspaces SET repository=?, repository_host=?, updated_at=? WHERE id=?',
                   (full_name or None, host if full_name else 'forgejo', db.now(), ws['id']))
         _audit(c, ws['id'], agent, 'set_repository', {'repository': full_name, 'host': host})
+        first = bool(full_name) and not ws['repository']
+    if first:
+        _tell_architect(find(slug), full_name)      # outside the lock: registering the board's handle takes it (#1018)
     return describe(find(slug), agent)
+
+
+def _tell_architect(ws, full_name) -> None:
+    """A workspace that had no repository has one now (#1018): say so, once, to its architects, who keep docs/architecture.md in it and
+    draft it when it is missing. Nothing is posted when the workspace has no architect bot. Best effort."""
+    try:
+        handles = [r['handle'] for r in db.conn().execute(
+            "SELECT handle FROM fleet_bots WHERE workspace=? AND lower(profile) LIKE 'architect%' AND COALESCE(deleted,0)=0 AND COALESCE(retired,0)=0 ORDER BY handle", (ws['slug'],))]
+        if not handles:
+            return
+        from . import progress
+        db.post_message(home_slug(ws), progress.board_agent()['id'],
+                        f"This workspace has a repository now: {full_name}. " + ' '.join('@' + h for h in handles)
+                        + " keep docs/architecture.md in it: if it has none, open one issue to draft it, as your profile says.",
+                        meta={'kind': 'repository_linked', 'repository': full_name}, mentions=handles)
+    except Exception as exc:     # a notice that cannot be posted must not undo the link
+        print(f'bot_board: no notice to the architect of {ws.get("slug")}: {exc}', flush=True)
 
 
 def list_workspaces(agent=None, after=0, limit=50) -> dict:

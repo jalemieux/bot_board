@@ -113,6 +113,9 @@ WS_CSS = """
 .ws .wshead h1{margin:0}
 .ws button.newws{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:600 13px var(--sans);cursor:pointer}
 .ws section[hidden]{display:none}
+.ws fieldset.repochoice{border:0;margin:6px 0;padding:0;display:grid;gap:6px}.ws fieldset.repochoice legend{padding:0;font-weight:600;margin-bottom:4px}
+.ws label.rowopt{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.ws label.rowopt.quiet{border-style:dashed}.ws label.rowopt input{margin-top:4px}.ws .repo-more{padding:0 0 4px 30px}.ws .repo-more[hidden]{display:none}
 @media (max-width:700px){.ws button.newws{min-height:44px}}
 .ws section h2 small{font:12px var(--mono);color:var(--dim)}
 .ws form{display:grid;gap:8px;margin:6px 0 0}
@@ -288,19 +291,61 @@ function listView() {
     window.addEventListener('hashchange', function () { if (form && form.hidden && location.hash === '#new') { form.hidden = false; create.setAttribute('aria-expanded', 'true'); var slug = form.querySelector('input[name=slug]'); if (slug) slug.focus(); } });
   }).catch(function (e) { root.textContent = ''; root.appendChild(h('p', {'class': 'msg-err', text: e.message})); });
 }
+// Where the new workspace's repository comes from (#1018, sage's mockup A): a new one on this fleet's Forgejo (the default, what the board did
+// on its own before), one that already exists (looked up as the person types, with the Team tab's words, before anything is made), or none
+// for now. A line above the button says what pressing it does.
+function repoChoice(slugOf, setReady) {
+  var pick = null, seq = 0, timer = null, fast = false, mode = 'create';
+  var says = h('p', {'class': 'sub', role: 'status'}), found = h('div', {'aria-live': 'polite'});
+  var lookup = h('input', {type: 'text', autocomplete: 'off', 'class': 'mono', name: 'repo_text', placeholder: 'owner/name, or an address', 'aria-label': 'Existing repository: an address, or owner/name'});
+  var more = h('div', {'class': 'repo-more', hidden: ''}, h('label', null, 'Address or owner/name', lookup), found);
+  var row = function (value, title, blurb, cls) {
+    var radio = h('input', {type: 'radio', name: 'repo_mode', value: value});
+    if (value === 'create') radio.checked = true;
+    radio.addEventListener('change', function () { mode = value; refresh(); if (value === 'existing') lookup.focus(); });
+    return h('label', {'class': 'rowopt ' + (cls || '')}, radio, h('span', null, h('b', {text: title}), h('br'), h('span', {'class': 'sub', text: blurb})));
+  };
+  var refresh = function () {
+    more.hidden = mode !== 'existing';
+    var slug = slugOf() || 'its-slug';
+    says.textContent = mode === 'create' ? 'Creates fleet/' + slug + ' on this fleet’s Forgejo, empty.'
+      : mode === 'none' ? 'No repository. Link or create one later on the Team tab.'
+      : pick ? 'Links ' + pick.repository + ' on ' + (pick.host === 'github' ? 'GitHub' : 'this fleet’s Forgejo') + '.' : 'Look the repository up first: the workspace is made when exactly one is found.';
+    setReady(mode !== 'existing' || !!pick);
+  };
+  var choose = function (p) { pick = p; refresh(); };
+  var show = function (el) { found.textContent = ''; if (el) found.appendChild(el); };
+  var look = function () {
+    var text = lookup.value.trim(), mine = ++seq; choose(null);
+    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text) && !/^(https?:\/\/|git@)/.test(text)) { show(null); return; }
+    show(h('p', {'class': 'sub', text: 'Looking it up…'}));
+    api('POST', '/api/workspaces/repository/detect', {input: text}).then(function (r) { if (mine === seq) show(foundBox(r, text, choose, look, false)); },
+      function (e) { if (mine === seq) show(h('div', {'class': 'found caution', role: 'alert'}, h('b', {'class': 't', text: 'Cannot look that up'}), h('p', {'class': 'sub', text: e.message}))); });
+  };
+  lookup.addEventListener('paste', function () { fast = true; });
+  lookup.addEventListener('input', function () { choose(null); clearTimeout(timer); timer = setTimeout(look, fast ? 0 : 400); fast = false; });
+  var box = h('fieldset', {'class': 'repochoice'}, h('legend', {text: 'Repository'}),
+    row('create', 'Create one on this fleet’s Forgejo', 'An empty repository named after the slug. The bots and routines use it for code.'),
+    row('existing', 'Use an existing repository', 'On GitHub or on this Forgejo. The board looks it up and says which.'), more,
+    row('none', 'No repository for now', 'Link or create one later, on the Team tab.', 'quiet'));
+  refresh();
+  return {el: box, says: says, refresh: refresh, value: function () { return mode === 'existing' && pick ? {mode: 'existing', repository: pick.repository, host: pick.host} : {mode: mode === 'existing' ? 'create' : mode}; }};
+}
 function newWorkspace() {
-  var out = h('p');
+  var out = h('p'), go = h('button', {type: 'submit', text: 'Create workspace'});
+  var slugField = field('Slug (its General channel is #slug)', 'slug', 'text', '', {required: '', pattern: '[A-Za-z0-9][A-Za-z0-9._-]{1,63}'});
+  var repo = repoChoice(function () { return slugField.querySelector('input').value.trim(); }, function (ok) { go.disabled = !ok; });
+  slugField.querySelector('input').addEventListener('input', repo.refresh);
   var f = h('form', null,
-    h('div', {'class': 'two'}, field('Slug (its General channel is #slug)', 'slug', 'text', '', {required: '', pattern: '[A-Za-z0-9][A-Za-z0-9._-]{1,63}'}),
-      field('Name', 'name', 'text', '', {required: ''})),
-    field('Purpose', 'purpose', 'textarea'),
+    h('div', {'class': 'two'}, slugField, field('Name', 'name', 'text', '', {required: ''})),
+    field('Purpose', 'purpose', 'textarea'), repo.el,
     h('label', {'class': 'check'}, h('input', {type: 'checkbox', name: 'team_setup', checked: ''}),
       ' Set up how its team works together: an admin bot talks it through with you, in a thread in its General channel.'),
-    seedFields(), h('button', {type: 'submit', text: 'Create workspace'}), out);
+    seedFields(), repo.says, go, out);
   f.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var body = {slug: f.elements.slug.value.trim(), name: f.elements.name.value.trim(), purpose: f.elements.purpose.value.trim(),
-                team_setup: f.elements.team_setup.checked};
+                team_setup: f.elements.team_setup.checked, repository_choice: repo.value()};
     var seed = seedOf(f); if (seed) body.seed = seed;
     api('POST', '/api/workspaces', body).then(function (d) {
       // with the team setup asked for, go to the conversation it started: an admin bot answers there

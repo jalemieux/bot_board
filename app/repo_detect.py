@@ -158,6 +158,14 @@ def _may_link(slug: str, agent: dict) -> dict:
     return ws
 
 
+def detect_for_new(text: str, agent: dict) -> dict:
+    """The same question before the workspace exists (#1018): whoever may create a workspace may ask, and an admin bot is not shown a
+    private repository, as everywhere."""
+    if not workspaces.is_admin(agent):
+        raise PermissionError("Only a human creates a workspace.")
+    return detect(text, agent["kind"] == "human")
+
+
 def detect_for(slug: str, text: str, agent: dict) -> dict:
     """The detect route's work: who may ask, then `detect`. A manager's or admin bot's question may cost GitHub a request."""
     _may_link(slug, agent)
