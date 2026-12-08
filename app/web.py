@@ -1825,6 +1825,11 @@ function mentionable(a, ws, conversation){
 // The admin workspace's bots are helpers that work across workspaces (the server delivers a mention of them from any channel, db._mention_elsewhere):
 // the @ list offers them everywhere and says so (thread 25651, jac).
 function isHelper(a){ return a.workspace === 'admin' && a.kind !== 'human'; }
+// At most `max` rows, and room kept for up to three helpers after the workspace's own bots: on a bare "@" the helpers must not fall off the list (sage).
+function capWithHelpers(handles, max){
+  var helpers = handles.filter(function(h){ return isHelper(S.agents[h]); }).slice(0, 3);
+  return handles.filter(function(h){ return !isHelper(S.agents[h]); }).slice(0, max - helpers.length).concat(helpers);
+}
 function mentionWorkspace(){ return S.cur && S.cur.workspace ? S.cur.workspace : SCOPE; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view
 function mentionCounts(){    // what the view can show: an item whose message cannot be read is left out
@@ -2343,7 +2348,8 @@ function wireCompose(form, target){
     var q = m[2].toLowerCase(), order = {active: 0, recent: 1, idle: 2, away: 3};
     sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && mentionable(S.agents[h], mentionWorkspace(), !!S.cur && S.cur.kind === 'conversation'); })
       .sort(function(a, b){ var pa = order[presenceOf(a)], pb = order[presenceOf(b)]; return pa - pb || a.localeCompare(b); })
-      .slice(0, 8);
+      ;
+    sug = capWithHelpers(sug, 8);
     if (!sug.length) return hidePop();
     sel = 0; renderPop(); pop.hidden = false;
   }
