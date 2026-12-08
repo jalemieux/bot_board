@@ -121,6 +121,12 @@ def ensure_repository(slug: str, agent: dict, timeout: float | None = None) -> d
     return {"repository": full, "reason": ""}
 
 
+def _plain(value, limit: int = 60) -> str:
+    """A word the forge sent, as plain text for a row: printable characters only and a short length, so an escape sequence in a version or a
+    login (a service that is not Forgejo) cannot reach a terminal through the doctor."""
+    return "".join(ch for ch in str(value) if ch.isprintable())[:limit]
+
+
 def _row(name: str, state: str, detail: str, fix: str = "") -> dict:
     return {"name": name, "state": state, "detail": detail, "fix": fix}
 
@@ -151,7 +157,7 @@ def check(timeout: float = 5) -> list[dict]:
             status, data = _call("GET", "/api/v1/version", timeout=timeout, auth=False)
             if status == 200 and isinstance(data, dict) and data.get("version"):
                 reach_ok = True
-                rows.append(_row("reach", "ok", f"Forgejo {data['version']} answers at {base}."))
+                rows.append(_row("reach", "ok", f"Forgejo {_plain(data['version'])} answers at {base}."))
             else:
                 rows.append(_row("reach", "wrong", f"{base} answered {status}, and it is not Forgejo's version route.",
                                  "FORGEJO_URL may point at the wrong service or port."))
@@ -165,7 +171,7 @@ def check(timeout: float = 5) -> list[dict]:
         try:
             status, data = _call("GET", "/api/v1/user", timeout=timeout)
             if status == 200 and isinstance(data, dict) and data.get("login"):
-                login = str(data["login"])
+                login = _plain(data["login"])
                 rows.append(_row("login", "ok", f"Forgejo knows the token as {login}." + ("" if login == OWNER else f" New repositories are made under {login}, not {OWNER}.")))
             elif status in (401, 403):
                 rows.append(_row("login", "wrong", f"Forgejo refused FORGEJO_TOKEN ({status}).",

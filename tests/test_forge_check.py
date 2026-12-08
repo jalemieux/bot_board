@@ -118,6 +118,15 @@ class ForgeCheck(Base):
         db.conn().execute("UPDATE hooks SET last_at=?, last_event='issues', last_outcome='posted' WHERE name='forgejo'", (db.now(),)); db.conn().commit()
         self.assertEqual(self.rows()["webhook"]["state"], "ok")
 
+    def test_a_word_the_forge_sends_is_plain_text_in_a_row(self):      # jean: a lookalike service could send escape sequences
+        self.secrets(self.fake.url)
+        self.fake.version = "17\x1b[31m.0\x07" + "x" * 200
+        self.fake.user = (200, "fl\x1b[2Jeet")
+        rows = self.rows()
+        self.assertNotIn("\x1b", json.dumps(rows) + rows["reach"]["detail"] + rows["login"]["detail"])
+        self.assertNotIn("\x07", rows["reach"]["detail"])
+        self.assertLess(len(rows["reach"]["detail"]), 140)
+
     def test_only_a_human_may_ask(self):
         bot = self.register("ada", "claude-code")
         self.call("GET", "/api/forge/check", auth=bot, expected=403)

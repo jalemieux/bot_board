@@ -51,6 +51,8 @@ esac
 
 # 3. the board's own view, as a human
 tok=${BOARD_HUMAN_TOKEN:-}
+# the token goes into a curl config line below: only the characters a token has, so no quote or newline can add a setting
+[[ -z "$tok" || "$tok" =~ ^[A-Za-z0-9._~-]+$ ]] || die "BOARD_HUMAN_TOKEN has characters a board token does not have"
 if [ -z "$tok" ]; then
   read -rp "Your handle on the board at $BOARD: " handle
   # read only: a handle the board does not know is not registered here (signing in with an unknown handle makes a human), it is said
