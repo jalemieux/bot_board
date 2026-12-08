@@ -100,7 +100,7 @@ WS_CSS = """
 .ws .dlg select{min-height:44px;font-size:16px}
 .ws .wsw>button{min-height:44px;font-size:16px}.ws .tabs a{padding:12px 2px}
 .ws #newws input:not([type=checkbox]):not([type=radio]),.ws #newws textarea,.ws #newws select{min-height:44px;font-size:16px}
-.ws #newws button[type=submit]{min-height:44px}.ws #newws label.check{min-height:44px;align-items:center}
+.ws #newws button[type=submit]{min-height:44px;width:100%}.ws label.rowopt,.ws label.rowopt .sub{font-size:16px}.ws #newws label.check{min-height:44px;align-items:center}
 """ + sheet_css(".ws #wsmenu:not([hidden])") + """.ws #wsmenu button,.ws #wsmenu a{min-height:48px;font-size:16px}.ws #wsmenu a{display:flex;align-items:center}.ws #wsmenu li.bw{display:block}
 .ws pre.diff{max-height:50vh}
 .ws .kb-side{max-width:none;flex-basis:100%}.ws .kb-reader{flex-basis:100%}

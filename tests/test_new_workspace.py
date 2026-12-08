@@ -118,6 +118,8 @@ class NewWorkspace(unittest.TestCase):
         page.click("button.newws")
         for sel in ("#newws input[name=slug]", "#newws input[name=name]", "#newws button[type=submit]"):
             self.assertGreaterEqual(page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().height"), 44, sel)
+        self.assertGreaterEqual(page.evaluate("document.querySelector('#newws label.rowopt').getBoundingClientRect().height"), 44, "the choice rows")
+        self.assertGreaterEqual(page.evaluate("document.querySelector('#newws button[type=submit]').getBoundingClientRect().width"), 300, "the button is full width")
         self.assertGreaterEqual(float(page.evaluate("getComputedStyle(document.querySelector('#newws input[name=slug]')).fontSize").replace("px", "")), 16,
                                 "16px or more, so a phone does not zoom on the focused slug field")
 
