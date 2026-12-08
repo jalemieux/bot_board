@@ -69,7 +69,7 @@ exit 0
 
     def test_a_compose_forgejo_is_wired_with_its_own_project_and_nothing_is_started(self):
         self.docker()
-        r = self.run_bb("forge")
+        r = self.run_bb("forge", "--yes")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("the Forgejo is the container forge-forgejo-1 (Compose project mystack)", r.stdout)
         self.assertIn("It starts no container.", r.stdout)
@@ -90,14 +90,14 @@ exit 0
     def test_a_native_forgejo_runs_forge_setup_with_the_binary_it_names(self):
         self.docker(forgejo=False)
         ini = self.home / ".bot_board" / "forgejo" / "work" / "custom" / "conf"; ini.mkdir(parents=True); (ini / "app.ini").write_text("x")
-        r = self.run_bb("forge")
+        r = self.run_bb("forge", "--yes")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("the Forgejo is the native one", r.stdout)
         self.assertIn("FORGEJO_BIN=/x/forgejo", self.setup_log.read_text())
 
     def test_no_forgejo_here_is_said_and_one_is_not_installed(self):
         self.docker(forgejo=False)
-        r = self.run_bb("forge")
+        r = self.run_bb("forge", "--yes")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("repair does not install one", r.stderr); self.assertIn("FORGE_EXISTING=1", r.stderr)
         self.assertFalse(self.setup_log.exists())
@@ -107,7 +107,7 @@ exit 0
         e = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home)}
         r = subprocess.run(["bash", str(self.src / "deploy" / "doctor"), "--detect"], capture_output=True, text=True, env=e, timeout=30)
         self.assertEqual(r.stdout.splitlines(), ["forge=compose", "forge_container=forge-forgejo-1", "compose_project=mystack", "compose_dir="])
-        r = self.run_bb("forge")
+        r = self.run_bb("forge", "--yes")
         self.assertIn("COMPOSE=docker compose --project-name mystack --profile forge", self.setup_log.read_text())
         self.assertNotIn("--project-directory", self.setup_log.read_text())
 
@@ -119,9 +119,23 @@ exit 0
         self.assertIn("forge_container=forge-forgejo-1", detected)
         self.assertIn("forgejo: the container forge-forgejo-1", shown)
 
+    def test_without_a_yes_and_without_a_terminal_it_changes_nothing(self):      # jean: it writes a token and a webhook secret to the board
+        self.docker()
+        r = self.run_bb("forge")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("run it with --yes", r.stderr)
+        self.assertFalse(self.setup_log.exists())
+
+    def test_a_label_that_starts_with_a_dash_is_dropped(self):
+        self.docker(workdir="-rf")
+        e = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home)}
+        r = subprocess.run(["bash", str(self.src / "deploy" / "doctor"), "--detect"], capture_output=True, text=True, env=e, timeout=30)
+        self.assertIn("compose_dir=", r.stdout.splitlines())
+
     def test_anything_but_forge_is_refused(self):
         self.docker()
         self.assertEqual(self.run_bb("everything").returncode, 2)
+        self.assertEqual(self.run_bb("forge", "--please").returncode, 2)
 
     def test_detect_prints_only_key_values_from_safe_characters(self):
         self.docker()

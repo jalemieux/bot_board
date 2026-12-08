@@ -24,7 +24,7 @@ command -v python3 >/dev/null || die "needs python3"
 # dir (from the container's own Compose labels). A label value is kept only when it has just the characters of a path or a name; one that
 # would change under that filter (a space in a path) is dropped, and the repair then goes by the project name alone.
 FORGE= FNAME= FPROJECT= FDIR=
-clean() { local v; v=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9._/:-'); [ "$v" = "$1" ] && printf '%s' "$v" || true; }
+clean() { local v; v=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9._/:-'); case $v in -*) return 0 ;; esac; [ "$v" = "$1" ] && printf '%s' "$v" || true; }      # not one that starts with "-": it would read as an option
 detect_forge() {
   FORGE=none; FNAME= FPROJECT= FDIR=
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
