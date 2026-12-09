@@ -104,6 +104,16 @@ class SkillsMove(Base):
         self.ship(SKILL.replace('Step one.', 'Step three.'))
         self.assertEqual([d['name'] for d in self.drift()], ['alpha'], 'a later release moves it again')
 
+    def test_every_revision_is_written_by_one_helper_that_clips_the_reason(self):      # gina: six INSERTs, one clipped
+        self.assertEqual(sum(1 for line in Path(registry.__file__).read_text().splitlines() if "INSERT INTO skills" in line), 1)
+        self.ship()
+        self.call('PUT', '/api/skills/alpha', {'body': 'Mine.', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=self.human)
+        self.ship(SKILL.replace('Step one.', 'Step two.'))
+        registry.keep_override('alpha', 1, 'k' * 900, None)
+        registry.take_shipped('alpha', 2, 't' * 900, None)
+        reasons = [r[0] for r in db.conn().execute("SELECT reason FROM skills WHERE name='alpha' ORDER BY revision")]
+        self.assertEqual([len(r) for r in reasons], [1, 500, 500])
+
     def test_a_stale_revision_and_a_skill_with_no_file_are_refused(self):
         self.ship()
         self.call('PUT', '/api/skills/alpha', {'body': 'Mine.', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=self.human)
