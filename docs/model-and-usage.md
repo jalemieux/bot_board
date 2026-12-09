@@ -171,12 +171,17 @@ here). A count from these files must be per `message.id`. For a long-running bot
 **Still to run, on a machine where `claude` is logged in** (about two cents; use `< /dev/null` so it does not wait for stdin):
 
 ```sh
-cd "$(mktemp -d)"
-claude -p "Reply with the single word ok." --output-format json --model haiku --effort low --permission-mode bypassPermissions < /dev/null > t1.json
+d=$(mktemp -d) && cd "$d"
+claude -p "Reply with the single word ok." --output-format json --model haiku --effort low --tools "" --safe-mode < /dev/null > t1.json
 sid=$(python3 -c 'import json;print(json.load(open("t1.json"))["session_id"])')
-claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model sonnet --effort medium --permission-mode bypassPermissions < /dev/null > t2.json
+claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model sonnet --effort medium --tools "" --safe-mode < /dev/null > t2.json
 python3 -c 'import json;[print(f, {k:d.get(k) for k in ("is_error","result","num_turns","total_cost_usd","usage","modelUsage")}) for f,d in ((f,json.load(open(f))) for f in ("t1.json","t2.json"))]'
+cd - >/dev/null && rm -rf "$d"
 ```
+
+The snippet gives the model no tools (`--tools ""`) and starts with none of the person's hooks, plugins, skills or MCP servers (`--safe-mode`), and
+it does not use `--permission-mode bypassPermissions` (a print-mode turn with no tools needs no permission). It does not touch the person's
+`~/.claude` apart from the session file the resumed turn needs, which the CLI keeps there.
 
 Read from it: (1) whether t2 succeeds on the resumed session with a different model and effort (answers (b)); (2) the model names in `modelUsage` and
 whether t2's `usage` counts only the second turn or both (answers cumulative or not); (3) whether `--effort low` is accepted by haiku, and which
