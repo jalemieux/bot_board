@@ -10,7 +10,7 @@ the board page, #660) are built as HTML with every value escaped.
 """
 from __future__ import annotations
 
-from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS
+from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, DIFF_JS, DIFF_CSS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
 
 WS_CSS = """
@@ -47,8 +47,6 @@ WS_CSS = """
 .ws .agr-text{white-space:pre-wrap;font-size:13.5px}
 .ws .proposal{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 .ws .proposal h3{margin:0 0 6px;font-size:14px}
-.ws pre.diff{max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0;font:12px/1.5 var(--mono);white-space:pre-wrap}
-.ws pre.diff .add{background:color-mix(in srgb,var(--good) 20%,transparent)}.ws pre.diff .del{background:color-mix(in srgb,var(--accent) 20%,transparent)}.ws pre.diff .gap{color:var(--dim)}
 .ws .changebox textarea{width:100%;box-sizing:border-box;min-height:64px;font:13px var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
 @media (max-width:700px){.ws .changebox textarea{font-size:16px}}
 .ws .repo .linkrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ws .repo .linkrow input{flex:1 1 220px;width:auto;min-width:0}
@@ -102,7 +100,6 @@ WS_CSS = """
 .ws #newws input:not([type=checkbox]):not([type=radio]),.ws #newws textarea,.ws #newws select{min-height:44px;font-size:16px}
 .ws #newws button[type=submit]{min-height:44px;width:100%}.ws label.rowopt,.ws label.rowopt .sub{font-size:16px}.ws #newws label.check{min-height:44px;align-items:center}
 """ + sheet_css(".ws #wsmenu:not([hidden])") + """.ws #wsmenu button,.ws #wsmenu a{min-height:48px;font-size:16px}.ws #wsmenu a{display:flex;align-items:center}.ws #wsmenu li.bw{display:block}
-.ws pre.diff{max-height:50vh}
 .ws .kb-side{max-width:none;flex-basis:100%}.ws .kb-reader{flex-basis:100%}
 .ws .kb.reading .kb-side{display:none}.ws .kb:not(.reading) .kb-reader{display:none}.ws .kb-back{display:inline-flex;align-items:center;min-height:44px}}
 .ws .kb:not(.reading) .kb-back{display:none}
@@ -710,37 +707,12 @@ function proposalDocs(w) {
     })).then(function (list) { return list.sort(function (a, b) { return b.tid - a.tid; }); });      // newest first
   }, function () { return []; });
 }
-// Characters a reader cannot see, that could hide an instruction in a line that looks clean. A list never finishes, so the rule is the
-// class (#707): every character of Unicode category Cc, Cf, Cn, Co, Cs, Zl or Zp except a newline and a tab, plus the few in none of them that show nothing
-// (the combining grapheme joiner, the Hangul fillers, the blank braille pattern, the variation selectors, the tag characters). The
-// server refuses the same set (workspaces.py, hidden_char). The agreement reaches every bot, so a proposal with one is shown with the
-// character spelled out and cannot be applied.
-var HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]|[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180D\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0]|[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
-function showHidden(line) { return line.replace(HIDDEN, function (c) { return '<U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '>'; }); }
-function lineDiff(a, b) {
-  var x = a.split('\n'), y = b.split('\n');
-  if (x.length * y.length > 4000000) return x.map(function (l) { return {t: 'del', s: l}; }).concat(y.map(function (l) { return {t: 'add', s: l}; }));
-  var n = x.length, m = y.length, t = [], i, j;
-  for (i = 0; i <= n; i++) t.push(new Array(m + 1).fill(0));
-  for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) t[i][j] = x[i] === y[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
-  var out = []; i = 0; j = 0;
-  while (i < n && j < m) {
-    if (x[i] === y[j]) { out.push({t: 'ctx', s: x[i]}); i++; j++; }
-    else if (t[i + 1][j] >= t[i][j + 1]) { out.push({t: 'del', s: x[i]}); i++; }
-    else { out.push({t: 'add', s: y[j]}); j++; }
-  }
-  while (i < n) out.push({t: 'del', s: x[i++]});
-  while (j < m) out.push({t: 'add', s: y[j++]});
-  return out;
-}
+/*DIFF*/
 function diffView(oldText, newText) {
-  var lines = lineDiff(oldText, newText), keep = lines.map(function () { return false; });
-  lines.forEach(function (l, i) { if (l.t !== 'ctx') for (var k = Math.max(0, i - 2); k <= Math.min(lines.length - 1, i + 2); k++) keep[k] = true; });
-  var pre = h('pre', {'class': 'diff', tabindex: '0', 'aria-label': 'what the proposal changes'}), gap = false;
-  lines.forEach(function (l, i) {
-    if (!keep[i]) { gap = true; return; }
-    if (gap) { pre.appendChild(h('span', {'class': 'gap', text: '…\n'})); gap = false; }
-    pre.appendChild(h('span', {'class': l.t, text: (l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  ') + showHidden(l.s) + '\n'}));
+  var pre = h('pre', {'class': 'diff', tabindex: '0', 'aria-label': 'what the proposal changes'});
+  diffParts(oldText, newText).forEach(function (l) {
+    if (l.t === 'gap') pre.appendChild(h('span', {'class': 'gap', text: '…\n'}));
+    else pre.appendChild(h('span', {'class': l.t, text: (l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  ') + showHidden(l.s) + '\n'}));
   });
   return pre;
 }
@@ -1551,11 +1523,11 @@ if (SLUG) wsView(); else listView();
 """
 
 # the Routines tab (#820) lives in its own module and is joined in here
-WS_CSS += ROUTINES_CSS
+WS_CSS += ROUTINES_CSS + DIFF_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
 WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + _ANCHOR, 1)
-WS_JS = WS_JS.replace("/*URL_END*/", URL_END_JS, 1)
+WS_JS = WS_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
 
 
 def workspaces_page(name: str) -> str:

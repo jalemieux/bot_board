@@ -34,8 +34,10 @@ def _get(client, path, headers=None):
 def skill_html(client, name, headers=None):
     from app import registry_web
     url = "/api/skills/" + quote(name)
-    parts = [_get(client, url + "?json", headers).json(), _get(client, url + "/history", headers).json(),
-             _get(client, "/api/profiles", headers).json(), _get(client, url, headers).text]
+    first = _get(client, url + "?json", headers).json()
+    shipped = _get(client, url + "/shipped", headers).json() if first["skill"].get("shipped_state") in ("shipped_changed", "differs") else None
+    parts = [first, _get(client, url + "/history", headers).json(),
+             _get(client, "/api/profiles", headers).json(), _get(client, url, headers).text, shipped]
     return _run(registry_web.SKILL_PAGE_JS, "skillHtml(composeSkill(JSON.parse(require('fs').readFileSync(0, 'utf8'))))", parts)
 
 
