@@ -548,7 +548,7 @@ reads the file's text, and `POST /api/skills/<name>/shipped {action: take|keep, 
 `PUT /api/skills/<name>`; the caller is the author) takes the shipped one (a `use = shipped` revision) or keeps the board's own against
 the file as it is now; the history keeps every text. Once, at the first start after #978, a copy equal to its file gets that `use = shipped`
 revision, and one that differs stays an override for a person to decide; no row is deleted. The daily care routine puts a drifted skill
-on the moderator's agenda. A skill that lives in
+on the moderator's agenda. The skill's page (`/fleet/skills/<name>`) shows its `shipped_state` in one block under the heading, with the difference as text (the shipped one against the board's own) for the two states that need a decision, and the two buttons; the Skills list marks those two and counts them (#978). A skill that lives in
 a repository is added by pasting its SKILL.md on the Skills page; a skill whose
 instructions need that repository's files tells the bot to clone it.
 

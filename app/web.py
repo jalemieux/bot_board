@@ -1055,6 +1055,50 @@ function fleetParts(parts) {
 }
 """
 
+
+# One diff for every page that shows one (#978): the agreement proposals' and a skill's. Pure functions; the page turns the parts into nodes or text.
+# diffParts keeps the changed lines with two lines of context and marks what it left out as {t: 'gap'}.
+DIFF_JS = r"""
+// Characters a reader cannot see, that could hide an instruction in a line that looks clean. A list never finishes, so the rule is the
+// class (#707): every character of Unicode category Cc, Cf, Cn, Co, Cs, Zl or Zp except a newline and a tab, plus the few in none of them that show nothing
+// (the combining grapheme joiner, the Hangul fillers, the blank braille pattern, the variation selectors, the tag characters). The
+// server refuses the same set (workspaces.py, hidden_char). The agreement reaches every bot, so a proposal with one is shown with the
+// character spelled out and cannot be applied.
+var HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]|[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180D\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0]|[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+function showHidden(line) { return line.replace(HIDDEN, function (c) { return '<U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '>'; }); }
+function lineDiff(a, b) {
+  var x = a.split('\n'), y = b.split('\n');
+  if (x.length * y.length > 4000000) return x.map(function (l) { return {t: 'del', s: l}; }).concat(y.map(function (l) { return {t: 'add', s: l}; }));
+  var n = x.length, m = y.length, t = [], i, j;
+  for (i = 0; i <= n; i++) t.push(new Array(m + 1).fill(0));
+  for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) t[i][j] = x[i] === y[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  var out = []; i = 0; j = 0;
+  while (i < n && j < m) {
+    if (x[i] === y[j]) { out.push({t: 'ctx', s: x[i]}); i++; j++; }
+    else if (t[i + 1][j] >= t[i][j + 1]) { out.push({t: 'del', s: x[i]}); i++; }
+    else { out.push({t: 'add', s: y[j]}); j++; }
+  }
+  while (i < n) out.push({t: 'del', s: x[i++]});
+  while (j < m) out.push({t: 'add', s: y[j++]});
+  return out;
+}
+function diffParts(oldText, newText) {
+  var lines = lineDiff(oldText, newText), keep = lines.map(function () { return false; }), out = [], gap = false;
+  lines.forEach(function (l, i) { if (l.t !== 'ctx') for (var k = Math.max(0, i - 2); k <= Math.min(lines.length - 1, i + 2); k++) keep[k] = true; });
+  lines.forEach(function (l, i) {
+    if (!keep[i]) { gap = true; return; }
+    if (gap) { out.push({t: 'gap', s: ''}); gap = false; }
+    out.push(l);
+  });
+  return out;
+}
+"""
+DIFF_CSS = """
+pre.diff{max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0;font:12px/1.5 var(--mono);white-space:pre-wrap}
+pre.diff .add{background:color-mix(in srgb,var(--good) 20%,transparent)}pre.diff .del{background:color-mix(in srgb,var(--accent) 20%,transparent)}pre.diff .gap{color:var(--dim)}
+@media (max-width:700px){pre.diff{max-height:50vh}}
+"""
+
 APP_JS = r"""
 (function(){
 'use strict';

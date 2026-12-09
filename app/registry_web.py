@@ -15,7 +15,7 @@ Writes go through the API with the identity the board page keeps in this browser
 from __future__ import annotations
 
 from . import registry
-from .web import FLEET_CSS, e, shell
+from .web import DIFF_CSS, DIFF_JS, FLEET_CSS, e, shell
 
 STARS = "★"
 
@@ -74,12 +74,18 @@ SKILLS_SHELL_JS = r"""
     names.forEach(function (p, i) { if (i) chips.appendChild(document.createTextNode(' ')); chips.appendChild(el('a', {'class': 'chip', href: '/fleet/profiles/' + encodeURIComponent(p), text: p})); });
     return el('div', null, chips, el('div', {'class': 'by', text: n + ' bot' + (n === 1 ? '' : 's')}));
   }
+  // where a skill stands against its shipped file (#978): a word only for the two that need a decision, and a quiet one for a skill made here
+  function stateChip(s) {
+    var words = {shipped_changed: 'shipped one changed', differs: 'differs from the shipped one'};
+    if (words[s.shipped_state]) return el('span', {'class': 'chip skillchip', text: words[s.shipped_state]});
+    return s.shipped_state === 'mine' ? el('span', {'class': 'chip skillchip dim', text: 'this board\u2019s own'}) : null;
+  }
   function table(group, withUsed, botsOf) {
     var head = el('tr', null, el('th', {text: 'Skill'}), el('th', {text: 'Revision'}), withUsed ? el('th', {text: 'Used by'}) : null,
                   el('th', null, el('span', {'class': 'sr-only', text: 'Actions'}))), body = el('tbody');
     group.forEach(function (s) {
       var page = '/fleet/skills/' + encodeURIComponent(s.name);
-      var cells = [el('td', {'class': 'who'}, el('a', {href: page, text: s.name}), el('div', {'class': 'by desc', text: s.description || ''})),
+      var cells = [el('td', {'class': 'who'}, el('a', {href: page, text: s.name}), stateChip(s), el('div', {'class': 'by desc', text: s.description || ''})),
                    el('td', {'data-label': 'revision', 'class': 'nw', text: 'rev ' + s.revision + ' \u00b7 ' + ago(s.updated_at) + ' \u00b7 ' + s.author})];
       if (withUsed) { var u = el('td', {'data-label': 'used by'}); u.appendChild(usedBy(s, botsOf)); cells.push(u); }
       cells.push(el('td', {'class': 'acts'}, el('a', {'class': 'act', href: page, text: 'edit'}), el('a', {'class': 'act', href: page + '#history', text: 'history'})));
@@ -94,6 +100,8 @@ SKILLS_SHELL_JS = r"""
     document.getElementById('skills-h').textContent = 'Skills \u00b7 ' + skills.length;
     box.textContent = ''; box.className = '';
     if (!skills.length) { box.appendChild(el('div', {'class': 'empty', text: 'No skill yet. Add one above.'})); return; }
+    var decide = skills.filter(function (s) { return s.shipped_state === 'shipped_changed' || s.shipped_state === 'differs'; }).length;
+    if (decide) box.appendChild(el('p', {'class': 'sub', id: 'skills-decide', role: 'status', text: decide + (decide === 1 ? ' skill needs' : ' skills need') + ' a decision.'}));
     if (!base.length) { box.appendChild(table(skills, true, botsOf)); return; }
     box.appendChild(el('h3', {'class': 'skill-group', id: 'base-skills', text: 'Base skills \u00b7 every bot \u00b7 ' + base.length}));
     box.appendChild(table(base, false, botsOf));
@@ -213,6 +221,21 @@ body.out .fleet-page .needs-me,body.out .fleet-page details#addskill{display:non
 # /api with the identity this browser keeps (#860). The renderers are plain functions of the data, which return an HTML
 # string with every value through esc(), so a test can run them under node without a browser.
 
+REG_CSS += DIFF_CSS + """
+.fleet-page .shipbox{margin:0 0 14px;padding:10px 14px;border:1px solid var(--line);border-left-width:4px;border-radius:8px;background:var(--panel)}
+.fleet-page .shipbox.st-accent{border-color:var(--accent)}.fleet-page .shipbox.st-amber{border-color:var(--warn,#c8901a)}
+.fleet-page .shipbox .st{font-size:14px}.fleet-page .shipbox .chip{margin-left:8px}.fleet-page .shipbox p{margin:4px 0 0;font-size:13px}
+.fleet-page .shipbox details{margin:8px 0 0}.fleet-page .shipbox summary{cursor:pointer;min-height:32px}.fleet-page .shipbox .legend{color:var(--dim);font-size:12px}
+.fleet-page .shipbox .shipacts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+.fleet-page .shipnote,.fleet-page .shipmsg{font-size:13px;margin:6px 0 0}
+dialog#shipdlg{max-width:min(460px,calc(100vw - 32px));border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+dialog#shipdlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+dialog#shipdlg::backdrop{background:rgba(0,0,0,.4)}
+.fleet-page .skillchip{margin-left:6px;font-size:11px}
+@media (max-width:760px){.fleet-page .shipbox{margin:0 0 12px}.fleet-page .shipbox summary,.fleet-page .shipbox .shipacts button,dialog#shipdlg button{min-height:44px}
+.fleet-page .shipbox .shipacts button{flex:1 1 100%}dialog#shipdlg .row{flex-direction:column-reverse}}
+"""
+
 REG_COMMON_JS = r"""
 var ME = null; try { ME = JSON.parse(localStorage.getItem('bb.me')); } catch (err) {}
 if (!ME) document.body.classList.add('out');
@@ -243,7 +266,7 @@ function showMissing(root, what, err) {
 
 # ------------------------------------------------------------ the skill page
 
-SKILL_PAGE_JS = REG_COMMON_JS + r"""
+SKILL_PAGE_JS = REG_COMMON_JS + "/*DIFF*/" + r"""
 var NAME = null; try { NAME = decodeURIComponent(location.pathname.split('/').pop()); } catch (e) {}      // a malformed path (/%E0%A4%A) is no name (#920)
 // the same Markdown subset the board renders: headings, fenced code, lists, paragraphs
 function inline(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
@@ -264,7 +287,58 @@ function md(text) {
   flush(); close(); if (code !== null) out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
   return out.join('\n');
 }
-// D: {skill, bots, history, profiles, text}: what GET /api/skills/<name>?json, its history, /api/profiles and the SKILL.md give
+// Where this skill's text comes from (#978, docs/where-files-live.md, sage's design): one block under the heading, from skill.shipped_state.
+// 1 the product's file, 2 made on this board, 3 the board's own version of a shipped skill, 4 the file moved since it was made, 5 it differs and
+// the file it was made against is not known, 6 the file is there and cannot be read. Each state is a word and a sentence; 4 and 5 show the
+// difference as text, folded, and offer the two decisions: the server checks who may.
+function shipState(skill) {
+  var st = skill.shipped_state;
+  if (skill.source === 'shipped') return 1;
+  if (st === 'unreadable') return 6;
+  if (skill.source === 'mine' || st === 'mine') return 2;
+  if (st === 'shipped_changed') return 4;
+  if (st === 'differs') return 5;
+  return 3;
+}
+function diffHtml(parts) {
+  return parts.map(function (l) {
+    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc((l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  ') + showHidden(l.s)) + '\n</span>';
+  }).join('');
+}
+function changedLines(shipped, own) { return lineDiff(shipped, own).filter(function (l) { return l.t !== 'ctx'; }).length; }
+function shipHtml(D) {
+  var skill = D.skill, n = (D.bots || []).length, bots = n === 1 ? '1 bot on it reads' : n + ' bots on it read', state = shipState(skill), note = '';
+  try { note = sessionStorage.getItem('bb.shipnote:' + skill.name) || ''; sessionStorage.removeItem('bb.shipnote:' + skill.name); } catch (err) {}
+  var word, text, tone = '', chip = '', diff = '', acts = '';
+  var lines = D.shipped && state >= 3 && state <= 5 ? changedLines(D.shipped.body, skill.body) : 0;
+  if (state === 1) { word = 'From the product'; text = 'This is the file that ships with bot_board. A release changes it for every bot on this board. Changing it here makes this board\'s own version.'; }
+  else if (state === 2) { word = 'This board\'s own'; text = 'Made on this board. It has no shipped version.'; }
+  else if (state === 6) { word = 'Cannot read the shipped file'; tone = ' st-amber';
+    text = 'The board cannot read the file that ships with this skill, so it does not know whether it changed. The bots read this board\'s version, rev ' + skill.revision + '. Nothing to decide here.'; }
+  else if (state === 3) { word = 'Changed on this board'; tone = ' st-accent';
+    text = 'This board uses its own version of a skill that ships with bot_board. The shipped one has not changed since the edit was made.'
+      + (skill.shipped_state === 'same' ? ' Today it is the same as the shipped one.' : '');
+    acts = '<button type="button" class="act quiet needs-me" data-ship="take">Go back to the shipped one</button>'; }
+  else if (state === 4) { word = 'The shipped one changed since your edit'; tone = ' st-amber';
+    chip = D.shipped ? '<span class="chip">' + plural(lines, 'line') + ' differ</span>' : '';
+    text = 'This board uses your version, so a release does not reach the bots here. The product\'s version changed after you made yours. ' + bots + ' your version.';
+    acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
+  else { word = 'Differs from the shipped one'; tone = ' st-amber';
+    chip = D.shipped ? '<span class="chip">' + plural(lines, 'line') + ' differ</span>' : '';
+    text = 'This copy was here before skills could ship as files, and it is not the same as the shipped one. The board cannot tell whether someone edited it or it is out of date. Decide once.';
+    acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
+  if (D.shipped && (state === 4 || state === 5)) {
+    var parts = diffParts(D.shipped.body, skill.body);
+    diff = '<details id="shipdiff"><summary>Show the difference</summary><p class="legend">- the shipped one · + this board\'s version</p><pre class="diff" tabindex="0" aria-label="the shipped one against this board\'s version">' + diffHtml(parts) + '</pre>'
+      + '<p><a href="#" id="shipall">Show all ' + lineDiff(D.shipped.body, skill.body).length + ' lines</a></p></details>';
+  }
+  return '<section class="shipbox' + tone + '" id="shipbox" aria-label="where this skill comes from"><b class="st">' + esc(word) + '</b>' + chip + '<p>' + esc(text) + '</p>'
+    + diff + (acts ? '<div class="shipacts">' + acts + '</div><p class="shipnote needs-me dim">Only a person who manages skills can decide this.</p>' : '')
+    + '<p class="shipmsg status-line' + (note ? ' ok' : '') + '" role="status" aria-live="polite">' + esc(note) + '</p></section>'
+    + '<dialog id="shipdlg"><form method="dialog"><h2 id="shipdlg-h"></h2><p id="shipdlg-p"></p><div class="row"><button type="submit" value="cancel" autofocus>Cancel</button>'
+    + '<button type="button" id="shipgo" class="quiet danger"></button></div><p class="status-line" id="shipdlg-msg" role="status"></p></form></dialog>';
+}
+// D: {skill, bots, history, profiles, text, shipped}: what GET /api/skills/<name>?json, its history, /api/profiles, the SKILL.md and the shipped file give
 function skillHtml(D) {
   var skill = D.skill, name = esc(skill.name), base = !!skill.base, used = skill.used_by || [], bots = D.bots || [], history = D.history || [];
   var botsOf = {}; (D.profiles || []).forEach(function (p) { botsOf[p.name] = p.bots || []; });
@@ -287,10 +361,11 @@ function skillHtml(D) {
        : '<p>No profile lists it. History is kept; the name can be used again.</p>');
   return '<p class="crumbs"><a href="/skills">Skills</a> › ' + name + '</p>'
     + '<div class="reg-head"><h1>' + name + '</h1><div class="right">rev ' + skill.revision + ' · ' + esc(ago(skill.updated_at)) + ' · ' + esc(skill.author) + '</div></div>'
-    + '<p class="sub">' + esc(skill.description) + '</p>'
+    + '<p class="sub">' + esc(skill.description) + '</p>' + shipHtml(D)
     + '<div class="two"><div><div class="card" id="editor">'
     + '<div class="tabs" role="tablist" style="padding:0;margin:0 0 10px"><button type="button" class="tab" role="tab" aria-selected="true" data-tab="edit">Edit</button>'
     + '<button type="button" class="tab" role="tab" aria-selected="false" data-tab="preview">Preview</button><button type="button" class="tab" role="tab" aria-selected="false" data-tab="gets">What a bot gets</button></div>'
+    + (shipState(skill) === 1 ? '<p class="note">You are changing a shipped skill. Saving makes this board\'s own version: a release no longer changes it here, and this page says when the shipped one changes.</p>' : '')
     + '<form class="reg-form" id="skill-edit" style="padding:0"><label class="fld"><span>Name</span><input name="name" value="' + name + '" readonly></label>'
     + '<div class="fld"><span id="who-label">Who gets it</span><div class="seg" role="radiogroup" aria-labelledby="who-label">'
     + '<label><input type="radio" name="who" value="profiles"' + (base ? '' : ' checked') + '> Profiles that list it</label>'
@@ -298,7 +373,7 @@ function skillHtml(D) {
     + '<label class="fld"><span>Description <small>· one line; this is what a bot sees in its profile</small></span><input name="description" value="' + esc(skill.description) + '" maxlength="500" required></label>'
     + '<label class="fld"><span>Instructions <small>· Markdown; the body of SKILL.md</small></span><textarea name="body" rows="22" required>' + esc(skill.body) + '</textarea></label>'
     + '<label class="fld"><span>Reason for this change <small>· required, as in a knowledge write; it shows in History</small></span><input name="reason" required maxlength="500" placeholder="what changed, and why" autocomplete="off"></label>'
-    + '<div class="row needs-me"><button type="submit" class="addbot-go">Save as rev ' + (skill.revision + 1) + '</button><span class="note">Bots on it are told at their next prompt.</span></div>'
+    + '<div class="row needs-me"><button type="submit" class="addbot-go">' + (shipState(skill) === 1 ? 'Save as this board\'s own version' : 'Save as rev ' + (skill.revision + 1)) + '</button><span class="note">Bots on it are told at their next prompt.</span></div>'
     + '<p class="status-line" role="status" aria-live="polite"></p></form>'
     + '<div class="md" id="skill-preview" hidden>' + md(skill.body) + '</div>'
     + '<div id="skill-gets" hidden><p class="sub">Exactly what <code>GET /api/skills/' + name + '</code> returns, and the line a profile carries for it.</p>'
@@ -313,6 +388,42 @@ function skillHtml(D) {
     + '<div class="card" id="history"><h2>History · ' + history.length + '</h2><ul class="hist">' + histHtml + '</ul>'
     + '<p class="sub" style="margin:8px 0 0">Restore writes a new revision with the old body; nothing is rewritten in place.</p></div>'
     + '<div class="card danger"><h2>Danger</h2>' + danger + '</div></div></div>';
+}
+// the two decisions of a skill that differs from its file (#978): take the shipped one asks first, in a dialog that starts on Cancel; keep mine does
+// not ask, says what it did on the page after the reload. The server checks who may; a refusal is said in words, next to the button.
+function wireShipped(S, D) {
+  var box = document.getElementById('shipbox'); if (!box) return;
+  var msg = box.querySelector('.shipmsg'), dlg = document.getElementById('shipdlg');
+  var all = document.getElementById('shipall');
+  if (all) all.addEventListener('click', function (ev) {
+    ev.preventDefault(); var pre = document.querySelector('#shipdiff pre');
+    pre.innerHTML = diffHtml(lineDiff(D.shipped.body, D.skill.body)); all.parentNode.hidden = true;
+  });
+  function decide(action, out, then) {
+    if (!need()) return;
+    call('POST', '/api/skills/' + encodeURIComponent(S.name) + '/shipped', {action: action, base_revision: S.revision, reason: ''}).then(then, function (e) {
+      out.className = 'status-line'; out.textContent = e.status === 403 ? 'Only a person who manages skills can decide this.' : e.message;
+    });
+  }
+  box.querySelectorAll('button[data-ship]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (b.dataset.ship === 'keep') {
+        decide('keep', msg, function () {
+          try { sessionStorage.setItem('bb.shipnote:' + S.name, 'You kept your version. This page says so again only if the shipped one changes again.'); } catch (err) {}
+          location.reload();
+        });
+        return;
+      }
+      var back = b.textContent === 'Go back to the shipped one', n = (D.bots || []).length;
+      document.getElementById('shipdlg-h').textContent = (back ? 'Go back to the shipped version of ' : 'Take the shipped version of ') + S.name + '?';
+      document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board, from the next prompt of the ' + (n === 1 ? '1 bot' : n + ' bots')
+        + ' on it. Your version stays in the history, and you can restore it there.';
+      var go = document.getElementById('shipgo'); go.textContent = back ? 'Go back to the shipped one' : 'Take the shipped one'; go.disabled = false;
+      document.getElementById('shipdlg-msg').textContent = '';
+      go.onclick = function () { go.disabled = true; decide('take', document.getElementById('shipdlg-msg'), function () { location.reload(); }); };
+      dlg.showModal();
+    });
+  });
 }
 function wireSkill(S, form) {
   function resetAll(path, bots, note) {
@@ -378,22 +489,29 @@ function wireSkill(S, form) {
   });
 }
 // r: [GET /api/skills/<n>?json, its /history, GET /api/profiles, GET /api/skills/<n> (the SKILL.md)]
-function composeSkill(r) { return {skill: r[0].skill, bots: r[0].bots, history: r[1].revisions, profiles: r[2].profiles, text: r[3]}; }
+function composeSkill(r) { return {skill: r[0].skill, bots: r[0].bots, history: r[1].revisions, profiles: r[2].profiles, text: r[3], shipped: r[4] || null}; }
 function loadSkill() {
   var root = document.getElementById('reg');
   if (NAME === null) { showMissing(root, 'skill', {status: 404}); return; }
   var url = '/api/skills/' + encodeURIComponent(NAME);
-  Promise.all([call('GET', url + '?json'), call('GET', url + '/history'), call('GET', '/api/profiles'),
-               fetch(url, {headers: ME ? {'Authorization': 'Bearer ' + ME.token} : {}}).then(function (r) { return r.ok ? r.text() : ''; })])
+  call('GET', url + '?json').then(function (first) {
+    var st = first.skill.shipped_state;      // the file, for the difference: only a skill that has one to differ from (a failure leaves the block without it)
+    return Promise.all([first, call('GET', url + '/history'), call('GET', '/api/profiles'),
+                        fetch(url, {headers: ME ? {'Authorization': 'Bearer ' + ME.token} : {}}).then(function (r) { return r.ok ? r.text() : ''; }),
+                        st === 'shipped_changed' || st === 'differs' ? call('GET', url + '/shipped').catch(function () { return null; }) : null]);
+  })
   .then(function (r) {
     var D = composeSkill(r);
     document.title = 'skill ' + D.skill.name;
     root.innerHTML = skillHtml(D);
     wireSkill({name: D.skill.name, revision: D.skill.revision, bots: D.bots}, document.getElementById('skill-edit'));
+    wireShipped({name: D.skill.name, revision: D.skill.revision}, D);
   }, function (e) { showMissing(root, 'skill', e); });
 }
 if (typeof document !== 'undefined' && document.getElementById('reg')) loadSkill();
 """
+
+SKILL_PAGE_JS = SKILL_PAGE_JS.replace("/*DIFF*/", DIFF_JS, 1)
 
 
 # --------------------------------------------------------- the profile page

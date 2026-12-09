@@ -35,7 +35,7 @@ class AgreementText(unittest.TestCase):
         import subprocess
         if not shutil.which("node"):
             self.skipTest("node is needed")
-        js = (ROOT / "app/workspace_web.py").read_text()
+        js = (ROOT / "app/web.py").read_text()      # the one definition, shared (DIFF_JS, #978)
         spelled = re.search(r"var HIDDEN = /(.+)/gu;", js).group(1)
         script = ("const rx = new RegExp(%s, 'u'); const hidden = %s, visible = %s;"
                   "const missed = hidden.filter(c => !rx.test(c)).map(c => c.codePointAt(0).toString(16));"
