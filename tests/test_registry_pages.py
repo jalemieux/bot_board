@@ -309,7 +309,7 @@ class RegistryPages(unittest.TestCase):
         c = self.client
         skill = "/api/skills/release-notes"
         page = regpages.smoke(registry_web.SKILL_PAGE_JS, "/fleet/skills/release-notes", "", regpages.routes_for(c, [
-            skill + "?json", skill + "/history", "/api/profiles", skill]))
+            skill + "?json", skill + "/history", "/api/profiles", skill, "/api/me"]))      # /api/me: who may decide a shipped skill (#1061)
         self.assertIn("<h1>release-notes</h1>", page)
         prof = "/api/profiles/developer"
         page = regpages.smoke(registry_web.PROFILE_PAGE_JS, "/fleet/profiles/developer", "", regpages.routes_for(c, [

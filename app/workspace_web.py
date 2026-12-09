@@ -712,7 +712,7 @@ function diffView(oldText, newText) {
   var pre = h('pre', {'class': 'diff', tabindex: '0', 'aria-label': 'what the proposal changes'});
   diffParts(oldText, newText).forEach(function (l) {
     if (l.t === 'gap') pre.appendChild(h('span', {'class': 'gap', text: '…\n'}));
-    else pre.appendChild(h('span', {'class': l.t, text: (l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  ') + showHidden(l.s) + '\n'}));
+    else pre.appendChild(h('span', {'class': l.t, text: diffLine(l) + '\n'}));
   });
   return pre;
 }

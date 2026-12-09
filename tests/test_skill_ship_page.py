@@ -98,5 +98,15 @@ class SkillListChips(Base):
         self.assertIn("a decision.", js); self.assertIn("this board\\u2019s own", js)
 
 
+
+class MeCarriesWhoMayWrite(Base):
+    def test_can_write_registry_is_what_require_writer_allows(self):      # #1061: one field, not two rebuilt by the page
+        human = self.register('jac', 'human')
+        bot = self.register('ada', 'claude-code')
+        self.assertTrue(self.call('GET', '/api/me', auth=human)['can_write_registry'])
+        self.assertFalse(self.call('GET', '/api/me', auth=bot)['can_write_registry'])
+        self.call('PUT', '/api/skills/x-skill', {'body': 'b', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=bot, expected=403)
+
+
 if __name__ == '__main__':
     unittest.main()
