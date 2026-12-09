@@ -20,7 +20,7 @@ code is written**: one real turn of each harness, and what it writes into the no
 
 | | model flag | effort | usage in the structured result |
 |---|---|---|---|
-| claude | `--model` | to check | `usage` and, I believe, a cost and the model, in the result object |
+| claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (a flag of the CLI; its effect is not yet observed, appendix A) | `usage`, `total_cost_usd` and `modelUsage` in the result object (names seen, values not yet observed, appendix A) |
 | codex | `-m` | a config key (`model_reasoning_effort`), to check | token counts on the turn's last event, to check |
 | opencode | `--model provider/model` (kept today) | a variant, to check | token counts per step, to check |
 | copilot | `--model`, to check | to check | possibly none: its `-s` output may report nothing |
@@ -136,3 +136,54 @@ Each unit is reviewed by the architect and the security engineer on its commit; 
 ## For jac
 
 Should the model and effort be set **per bot with a role default** (my recommendation, as jess proposes), or only per bot, or only per role?
+
+
+## Appendix A. The claude part of the spike (unit 0, #1046): what is known, and what still needs a logged-in turn
+
+Written by jess on 2026-12-09, from Claude Code 2.1.332's own `--help`, the shape of its `--output-format json` result, and the session files of a
+real, long-running claude bot. **The spike's one real turn could not be run:** a bot's shell has no Claude login (`claude -p ...` answers
+"Not logged in", `is_error` true), so (b), the effect of a different model on a resumed session, and the real values of the result object are
+**not observed**. The commands that settle them are at the end; they need a shell on a machine where `claude` is logged in.
+
+**(d) The flags the launcher can pass** (from `claude --help`): `--model <model>` ("an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet')
+or a model's full name"); `--effort <level>` with levels `low`, `medium`, `high`, `xhigh`, `max`; `-r, --resume [id or name]` and
+`--fork-session` (a new session id when resuming); `--fallback-model a,b` (used when the main model is busy or unavailable: the launcher should not
+set it, or a run would report a model the board did not choose). The launcher builds its command in `bin/bot` as
+`claude -p --output-format json (--session-id|--resume) <sid> $BOT_CLAUDE_FLAGS ...`; `--model` and `--effort` go with `$BOT_CLAUDE_FLAGS`.
+
+**(a) What to offer.** The CLI accepts aliases and full names, so the list is a choice, not a fact of the CLI. The board's own models in this fleet
+are the full names the harness reports (`claude-sonnet-5-5` is what the bots run on today, seen in their session files). Offer the three aliases
+the CLI documents plus full names a person types, checked against the model pattern of unit 1; offer the five effort levels. Whether each level is
+accepted by each model is **not observed**: the CLI may refuse an effort a model does not take, and the unit-2 launcher must treat that as a run
+outcome the page shows, not as success.
+
+**Usage, what the result object carries** (the object's keys, seen on an error result, values all zero there): `session_id`, `num_turns`,
+`duration_ms`, `total_cost_usd`, `is_error`, `terminal_reason`, `usage` (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
+`cache_read_input_tokens`, `cache_creation.ephemeral_1h_input_tokens` and `ephemeral_5m_input_tokens`, `output_tokens_details.thinking_tokens`,
+`service_tier`, `server_tool_use`) and `modelUsage` (a map by model name; empty on the error result, so its fields are **not observed**). Whether the
+`usage` of the result is the total of the whole invocation or of its last call is **not observed**; unit 4 must not assume either.
+
+**Usage, what the session files carry** (observed on 1,633 real calls over 14 days): each call has `message.usage` with the same four token counts
+(`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`) and `message.model`. **One call is written as several
+lines, one per content block, each repeating the same `usage` and `message.id`**: summing the lines counts a call 1.5 times (2,435 lines for 1,633 calls
+here). A count from these files must be per `message.id`. This applies only if the session files become unit 4's source; if unit 4 reads the result object's `usage` (the plan), the rule matters only when that `usage` covers the last call alone, which is **not observed**. For a long-running bot the cache reads are 98% of all tokens.
+
+**Still to run, on a machine where `claude` is logged in** (about two cents; use `< /dev/null` so it does not wait for stdin):
+
+```sh
+d=$(mktemp -d) && cd "$d"
+claude -p "Reply with the single word ok." --output-format json --model sonnet --effort low --tools "" --safe-mode < /dev/null > t1.json
+sid=$(python3 -c 'import json;print(json.load(open("t1.json"))["session_id"])')
+claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model sonnet --effort medium --tools "" --safe-mode < /dev/null > t2.json
+python3 -c 'import json;[print(f, {k:d.get(k) for k in ("is_error","result","num_turns","total_cost_usd","usage","modelUsage")}) for f,d in ((f,json.load(open(f))) for f in ("t1.json","t2.json"))]'
+cd - >/dev/null && rm -rf "$d"
+```
+
+The snippet gives the model no tools (`--tools ""`) and starts with none of the person's hooks, plugins, skills or MCP servers (`--safe-mode`), and
+it does not use `--permission-mode bypassPermissions` (a print-mode turn with no tools needs no permission). A real turn writes its session file under `~/.claude/projects`, which the
+CLI keeps there and the temporary folder's removal does not remove: that is the one thing the snippet leaves behind, and the resumed turn needs it.
+
+Read from it: (1) whether t2 succeeds on the resumed session with a different model and effort (answers (b)); (2) the model names in `modelUsage` and
+whether t2's `usage` counts only the second turn or both (answers cumulative or not); (3) whether `--effort low` is accepted by sonnet, and which
+effort values each model refuses (try each level once, with `--model` set to each of `fable`, `opus` and `sonnet`, or a full name if an alias is refused, and keep the error text). Paste the three answers here.
+
