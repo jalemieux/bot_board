@@ -236,6 +236,11 @@ Example: `workspaces_page` in `app/workspace_web.py`; `welcome_page`.
 Every page is a Python string with its script written inline in the same file; a value the server puts in the HTML goes
 through `web.e`.
 Not: a route that reads the data and renders it into the HTML, or embeds a first copy for the script.
+A function two pages need is written once, as a Python constant of script text, and spliced into each page's script at a marker; it is not copied.
+Example: `web.URL_END_JS` (where a link ends), spliced into the board page's script and the workspace page's (`/*URL_END*/`); likewise `ALERT_PARTS_JS`
+(an alert's text), `DIFF_JS` (a line diff), `WS_SWITCHER_JS` (the workspace menu) and `FLEET_ALERTS_JS`. A test reads each script and checks that the
+one definition is in both.
+Not: the same function written in two scripts, "because they are two pages".
 Example: `_app_page` (the board page, #862): it embeds the board's name, its limits and the header chip's count (page chrome); the
 script reads the workspaces, roster and lists from `/api`.
 Done, by the same rule: `page_fleet` (`/machines`, which reads nothing now: the alerts, the host banner, the host card, the versions section and the machines
