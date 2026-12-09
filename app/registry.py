@@ -217,6 +217,13 @@ _CURRENT = ("SELECT s.*, a.handle author FROM skills s LEFT JOIN agents a ON a.i
             " WHERE s.revision=(SELECT MAX(revision) FROM skills x WHERE x.name=s.name)")
 
 
+def _add_revision(c, name: str, revision: int, fields: dict, body: str, reason: str, author_id: int | None, deleted: bool = False) -> None:
+    """The one place a revision of a skill is written: the columns, the time and the reason's clip to 500 characters. Every write (a put, a delete, the
+    adoption of a GitHub skill, the one-time move, take and keep) goes through it; the caller holds the write lock."""
+    c.execute("INSERT INTO skills(name,revision,fields,body,reason,deleted,author_id,created_at) VALUES (?,?,?,?,?,?,?,?)",
+              (name, revision, json.dumps(fields), body, (reason or "")[:500], int(deleted), author_id, db.now()))
+
+
 def _check_name(name: str) -> str:
     name = (name or "").strip().lower()
     if not NAME_RE.match(name):
@@ -419,9 +426,7 @@ def put_skill(name: str, body: str, fields: dict | None, base_revision: int, rea
             ship = shipped_skill(name)
             if ship:
                 stored["shipped_hash"] = ship["hash"]
-        c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
-                  (name, current + 1, json.dumps(stored), body.strip() + "\n", (reason or "")[:500],
-                   agent["id"] if agent else None, db.now()))
+        _add_revision(c, name, current + 1, stored, body.strip() + "\n", reason, agent["id"] if agent else None)
     return get_skill(name)
 
 
@@ -441,9 +446,7 @@ def delete_skill(name: str, base_revision: int, reason: str, agent: dict | None)
             raise KeyError(f"no skill named {name}")
         if base_revision != current:
             raise Conflict(f"{name} is at revision {current}, not {base_revision}: read it again and retry")
-        c.execute("INSERT INTO skills(name,revision,fields,body,reason,deleted,author_id,created_at)"
-                  " VALUES (?,?,'{}','',?,1,?,?)", (name, current + 1, reason or "deleted",
-                                                   agent["id"] if agent else None, db.now()))
+        _add_revision(c, name, current + 1, {}, "", reason or "deleted", agent["id"] if agent else None, deleted=True)
     return {"name": name, "revision": current + 1, "deleted": True}
 
 
@@ -482,9 +485,7 @@ def adopt_github_skills() -> None:
             continue
         why = f"board-only skills (#328): the GitHub source {fields.get('source') or ''} is dropped, the copy kept"
         with db._write_lock, db.conn() as w:
-            w.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
-                      (r["name"], r["revision"] + 1, json.dumps({"description": fields.get("description", "")}),
-                       r["body"], why.strip(), None, db.now()))
+            _add_revision(w, r["name"], r["revision"] + 1, {"description": fields.get("description", "")}, r["body"], why.strip(), None)
 
 
 # ----------------------------------------------------------------- profiles
@@ -1020,8 +1021,7 @@ def move_to_files() -> int:
             continue
         if override_state(row, ship) == "same":
             with db._write_lock, db.conn() as w:
-                w.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
-                          (row["name"], row["revision"] + 1, json.dumps({"use": "shipped"}), "", "equal to the shipped file: served from it (#978)", None, db.now()))
+                _add_revision(w, row["name"], row["revision"] + 1, {"use": "shipped"}, "", "equal to the shipped file: served from it (#978)", None)
             moved += 1
     with db._write_lock:
         c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES (?,?)", (MOVED, db.now()))
@@ -1049,13 +1049,10 @@ def _decide(name: str, base_revision: int, action: str, reason: str, agent: dict
                 raise Conflict(f"nothing to keep: the shipped file has not changed since this edit")
             fields = json.loads(row["fields"] or "{}")
             fields["shipped_hash"] = ship["hash"]
-            c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
-                      (row["name"], current + 1, json.dumps(fields), row["body"], (reason or f"kept against the shipped file as of {ship['hash'][:8]}")[:500],
-                       agent["id"] if agent else None, db.now()))
+            _add_revision(c, row["name"], current + 1, fields, row["body"], reason or f"kept against the shipped file as of {ship['hash'][:8]}",
+                          agent["id"] if agent else None)
         else:
-            c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
-                      (row["name"], current + 1, json.dumps({"use": "shipped"}), "", (reason or f"took the shipped one ({ship['hash'][:8]})")[:500],
-                       agent["id"] if agent else None, db.now()))
+            _add_revision(c, row["name"], current + 1, {"use": "shipped"}, "", reason or f"took the shipped one ({ship['hash'][:8]})", agent["id"] if agent else None)
     return get_skill(name)
 
 
