@@ -400,7 +400,8 @@ function wireShipped(S, D) {
   var msg = box.querySelector('.shipmsg'), dlg = document.getElementById('shipdlg');
   // who may decide: a human or an admin bot, as the server checks it. Someone who may not sees that line in place of the buttons; a person who may sees the buttons only
   function onlyLine() { var a = box.querySelector('.shipacts'), n = box.querySelector('.shipnote'); if (a) a.hidden = true; if (n) n.hidden = false; }
-  if (!ME) onlyLine();
+  if (!box.querySelector('.shipacts')) { /* nothing to decide here: no buttons, so no question of who may */ }
+  else if (!ME) onlyLine();
   else call('GET', '/api/me').then(function (d) { if (!(d.can_create_workspaces || d.admin_bot)) onlyLine(); }, function () {});
   var all = document.getElementById('shipall');
   if (all) all.addEventListener('click', function (ev) {
