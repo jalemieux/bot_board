@@ -24,7 +24,7 @@ global.localStorage = {getItem: () => JSON.stringify({handle: 'jac', token: 'tok
 global.sessionStorage = {setItem: (k, v) => { store[k] = v; }, getItem: (k) => store[k], removeItem: (k) => { delete store[k]; }};
 let reloaded = 0; global.location = {pathname: '/fleet/skills/alpha', reload() { reloaded++; }};
 global.alert = () => {};
-const calls = []; let answer = {ok: true, status: 200, body: {skill: {}}}, me = {can_create_workspaces: true, admin_bot: false};
+const calls = []; let answer = {ok: true, status: 200, body: {skill: {}}}, me = {can_write_registry: true};
 global.fetch = (url, opt) => { if (url === '/api/me') return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(me)}); calls.push([opt && opt.method, url, opt && opt.body]); return Promise.resolve({ok: answer.ok, status: answer.status, json: () => Promise.resolve(answer.body)}); };
 const tick = () => new Promise(r => setTimeout(r, 5));
 """
@@ -70,11 +70,16 @@ assert.equal(msg.textContent, 'alpha is at revision 5, not 4: read it again and 
 
     def test_the_permission_line_replaces_the_buttons_for_someone_who_cannot_decide_and_is_not_shown_to_who_can(self):
         self.run_js("assert.equal(acts.hidden, false); assert.equal(line.hidden, true, 'a person who may decide sees the buttons only');")
-        self.run_js("assert.equal(acts.hidden, true); assert.equal(line.hidden, false);", before="me = {can_create_workspaces: false, admin_bot: false};\n")
-        self.run_js("assert.equal(acts.hidden, false); assert.equal(line.hidden, true, 'an admin bot may');", before="me = {can_create_workspaces: false, admin_bot: true};\n")
+        self.run_js("assert.equal(acts.hidden, true); assert.equal(line.hidden, false);", before="me = {can_write_registry: false};\n")
+        self.run_js("assert.equal(acts.hidden, false); assert.equal(line.hidden, true, 'a person who may write the registry');", before="me = {can_write_registry: true};\n")
 
     def test_signed_out_there_is_no_call_and_the_line_replaces_the_buttons(self):
         self.run_js("assert.equal(acts.hidden, true); assert.equal(line.hidden, false); assert.equal(calls.length, 0);", before="ME = null;\n")
+
+    def test_the_page_reads_the_one_field_the_board_gives_for_who_may_write(self):
+        js = registry_web.SKILL_PAGE_JS
+        self.assertIn("d.can_write_registry", js)
+        self.assertNotIn("can_create_workspaces", js, "the page does not rebuild the rule from two other fields")
 
     def test_the_dialog_is_styled_so_the_confirm_is_outlined_and_the_name_keeps_its_case(self):
         css = registry_web.REG_CSS

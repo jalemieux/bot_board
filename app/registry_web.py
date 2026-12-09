@@ -402,7 +402,7 @@ function wireShipped(S, D) {
   function onlyLine() { var a = box.querySelector('.shipacts'), n = box.querySelector('.shipnote'); if (a) a.hidden = true; if (n) n.hidden = false; }
   if (!box.querySelector('.shipacts')) { /* nothing to decide here: no buttons, so no question of who may */ }
   else if (!ME) onlyLine();
-  else call('GET', '/api/me').then(function (d) { if (!(d.can_create_workspaces || d.admin_bot)) onlyLine(); }, function () {});
+  else call('GET', '/api/me').then(function (d) { if (!(d.can_write_registry)) onlyLine(); }, function () {});
   var all = document.getElementById('shipall');
   if (all) all.addEventListener('click', function (ev) {
     ev.preventDefault(); var pre = document.querySelector('#shipdiff pre');

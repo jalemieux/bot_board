@@ -806,6 +806,7 @@ def me(agent: dict = Depends(current_agent)) -> dict:
         "workspace": ws and {"slug": ws["slug"], "name": ws["name"], "channel": workspaces.home_slug(ws)},
         "admin_bot": workspaces.is_admin_bot(agent),
         "can_create_workspaces": workspaces.is_admin(agent),
+        "can_write_registry": registry.can_write(agent),   # whether this agent may write skills and profiles (a human or an admin bot): the Skills page reads it to show its buttons (#1061)
         "host_bot": fleet.host_bot(agent["handle"]),     # the board's word that this bot runs on its host (#595), else null
         "runs": fleet.runs_of(agent["handle"]),          # where this bot is set to run: container, host, or null for its machine's default (#875)
         "cursor": db.cursor(),
