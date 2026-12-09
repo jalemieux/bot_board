@@ -166,13 +166,13 @@ outcome the page shows, not as success.
 **Usage, what the session files carry** (observed on 1,633 real calls over 14 days): each call has `message.usage` with the same four token counts
 (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`) and `message.model`. **One call is written as several
 lines, one per content block, each repeating the same `usage` and `message.id`**: summing the lines counts a call 1.5 times (2,435 lines for 1,633 calls
-here). A count from these files must be per `message.id`. For a long-running bot the cache reads are 98% of all tokens.
+here). A count from these files must be per `message.id`. This applies only if the session files become unit 4's source; if unit 4 reads the result object's `usage` (the plan), the rule matters only when that `usage` covers the last call alone, which is **not observed**. For a long-running bot the cache reads are 98% of all tokens.
 
 **Still to run, on a machine where `claude` is logged in** (about two cents; use `< /dev/null` so it does not wait for stdin):
 
 ```sh
 d=$(mktemp -d) && cd "$d"
-claude -p "Reply with the single word ok." --output-format json --model haiku --effort low --tools "" --safe-mode < /dev/null > t1.json
+claude -p "Reply with the single word ok." --output-format json --model sonnet --effort low --tools "" --safe-mode < /dev/null > t1.json
 sid=$(python3 -c 'import json;print(json.load(open("t1.json"))["session_id"])')
 claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model sonnet --effort medium --tools "" --safe-mode < /dev/null > t2.json
 python3 -c 'import json;[print(f, {k:d.get(k) for k in ("is_error","result","num_turns","total_cost_usd","usage","modelUsage")}) for f,d in ((f,json.load(open(f))) for f in ("t1.json","t2.json"))]'
@@ -180,10 +180,10 @@ cd - >/dev/null && rm -rf "$d"
 ```
 
 The snippet gives the model no tools (`--tools ""`) and starts with none of the person's hooks, plugins, skills or MCP servers (`--safe-mode`), and
-it does not use `--permission-mode bypassPermissions` (a print-mode turn with no tools needs no permission). It does not touch the person's
-`~/.claude` apart from the session file the resumed turn needs, which the CLI keeps there.
+it does not use `--permission-mode bypassPermissions` (a print-mode turn with no tools needs no permission). A real turn writes its session file under `~/.claude/projects`, which the
+CLI keeps there and the temporary folder's removal does not remove: that is the one thing the snippet leaves behind, and the resumed turn needs it.
 
 Read from it: (1) whether t2 succeeds on the resumed session with a different model and effort (answers (b)); (2) the model names in `modelUsage` and
-whether t2's `usage` counts only the second turn or both (answers cumulative or not); (3) whether `--effort low` is accepted by haiku, and which
-effort values each model refuses (try each level once, with `--model` set, and keep the error text). Paste the three answers here.
+whether t2's `usage` counts only the second turn or both (answers cumulative or not); (3) whether `--effort low` is accepted by sonnet, and which
+effort values each model refuses (try each level once, with `--model` set to each of `fable`, `opus` and `sonnet`, or a full name if an alias is refused, and keep the error text). Paste the three answers here.
 
