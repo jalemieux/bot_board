@@ -75,8 +75,8 @@ default.
 ### 3. Usage: counted once, kept small
 
 The launcher reads usage off the result it already classifies and, at the end of each run, posts one record to the board:
-`POST /api/me/usage {run_id, harness, model, input, output, cached, reasoning, cost, outcome, at}`, each field optional but the first
-two. The board keeps it in one table, `usage_runs`, with the primary key `(handle, run_id)`, so a repeat is ignored.
+`POST /api/me/usage {run_id, harness, model, input, output, cache_read, cache_creation, reasoning, cost, outcome, at}`, each field optional but the first
+two (`cache_read` and `cache_creation` are separate because Claude reports both and they are priced differently; a harness that reports one `cached` count fills `cache_read`; appendix A, from the claude part of the spike). The board keeps it in one table, `usage_runs`, with the primary key `(handle, run_id)`, so a repeat is ignored.
 
 - **Once.** `run_id` is made by the launcher at the start of each harness invocation and written to `runs.jsonl`. A post that fails (the board
   down) stays in a spool file in the bot's state directory and is sent again at the next run; the key makes the repeat harmless. A run that
