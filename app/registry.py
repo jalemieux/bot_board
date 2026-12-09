@@ -268,6 +268,12 @@ def shipped_skill(name: str) -> dict | None:
     return found
 
 
+def shipped_present(name: str) -> bool:
+    """Whether a file by this name is in docs/skills at all, readable or not (a skill folder with a SKILL.md the board will not serve). Only a name that
+    passes _check_name reaches the filesystem. `unreadable` is the state of a board's own revision when the file is there and cannot be served (#978)."""
+    return os.path.lexists(os.path.join(SKILLS_DIR, _check_name(name), "SKILL.md"))
+
+
 def _shipped_names() -> list[str]:
     try:
         return sorted(n for n in os.listdir(SKILLS_DIR) if NAME_RE.match(n) and n != "drift")
@@ -318,7 +324,7 @@ def _effective(name: str, body: bool = True) -> dict | None:
     if row is not None:
         out = _skill(row, body)
         if json.loads(row["fields"] or "{}").get("use") != "shipped":
-            out.update(source="override" if ship else "mine", token=row["revision"], shipped_state=override_state(row, ship) if ship else "mine",
+            out.update(source="override" if ship else "mine", token=row["revision"], shipped_state=override_state(row, ship) if ship else "unreadable" if shipped_present(name) else "mine",
                        shipped_hash=ship["hash"][:8] if ship else "")
             return out
         if ship is None:

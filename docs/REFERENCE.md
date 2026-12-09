@@ -542,7 +542,7 @@ skill nobody edited, at the board's next update. A revision that says `use = shi
 `docs/profiles/` are seeded at the board's first start; after that the board is the source of truth for a profile.
 Where a skill stands against its file is `shipped_state` in `GET /api/skills/<name>?json`: `shipped` (served from the file), `mine`
 (no file by that name), `same` (an override that equals the file), `changed` (an override, the file as it was when it was made),
-`shipped_changed` (the file has moved since the edit) and `differs` (it differs, and the file it was made against is not known).
+`shipped_changed` (the file has moved since the edit), `differs` (it differs, and the file it was made against is not known) and `unreadable` (a file is there that the board will not serve, so it cannot say whether it moved).
 `GET /api/skills/drift` lists the last two, read only (#745, #978); the name `drift` is reserved for it. `GET /api/skills/<name>/shipped`
 reads the file's text, and `POST /api/skills/<name>/shipped {action: take|keep, base_revision, reason}` (a human or an admin bot, as
 `PUT /api/skills/<name>`; the caller is the author) takes the shipped one (a `use = shipped` revision) or keeps the board's own against

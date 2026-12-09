@@ -73,6 +73,13 @@ class SkillsMove(Base):
         only = self.call('PUT', '/api/skills/only-here', {'body': 'b', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=self.human)
         self.assertEqual(self.call('GET', '/api/skills/only-here?json')['skill']['shipped_state'], 'mine')
 
+    def test_a_file_the_board_will_not_serve_is_unreadable_not_unchanged(self):      # sage's sixth state
+        self.ship(SKILL.replace('Do the alpha thing', ''))      # no description: the board will not serve it
+        self.call('PUT', '/api/skills/alpha', {'body': 'Mine.', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=self.human)
+        self.assertEqual((self.skill()['source'], self.skill()['shipped_state']), ('mine', 'unreadable'))      # the source word stays: no file is served
+        self.assertEqual(self.drift(), [])
+        self.call('POST', '/api/skills/alpha/shipped', {'action': 'take', 'base_revision': 1}, auth=self.human, expected=409)
+
     def test_take_the_shipped_one_writes_a_revision_by_the_caller_and_keeps_the_history(self):
         self.ship()
         self.call('PUT', '/api/skills/alpha', {'body': 'Mine.', 'fields': {'description': 'd'}, 'base_revision': 0, 'reason': 'x'}, auth=self.human)
