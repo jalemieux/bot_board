@@ -77,7 +77,7 @@ SKILLS_SHELL_JS = r"""
   // where a skill stands against its shipped file (#978): a word only for the two that need a decision, and a quiet one for a skill made here
   function stateChip(s) {
     var words = {shipped_changed: 'shipped one changed', differs: 'differs from the shipped one'};
-    if (words[s.shipped_state]) return el('span', {'class': 'chip skillchip', text: words[s.shipped_state]});
+    if (Object.prototype.hasOwnProperty.call(words, s.shipped_state)) return el('span', {'class': 'chip skillchip', text: words[s.shipped_state]});
     return s.shipped_state === 'mine' ? el('span', {'class': 'chip skillchip dim', text: 'this board\u2019s own'}) : null;
   }
   function table(group, withUsed, botsOf) {
@@ -229,7 +229,11 @@ REG_CSS += DIFF_CSS + """
 .fleet-page .shipbox .shipacts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
 .fleet-page .shipnote,.fleet-page .shipmsg{font-size:13px;margin:6px 0 0}
 dialog#shipdlg{max-width:min(460px,calc(100vw - 32px));border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+dialog#shipdlg h2{text-transform:none;font-size:16px;margin:0 0 6px}
 dialog#shipdlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+dialog#shipdlg #shipgo{background:none;border:1px solid var(--accent);color:var(--accent)}
+dialog#shipdlg button[value=cancel]{background:var(--sel);border:1px solid var(--line);color:var(--ink)}
+.fleet-page .shipbox [hidden]{display:none}
 dialog#shipdlg::backdrop{background:rgba(0,0,0,.4)}
 .fleet-page .skillchip{margin-left:6px;font-size:11px}
 @media (max-width:760px){.fleet-page .shipbox{margin:0 0 12px}.fleet-page .shipbox summary,.fleet-page .shipbox .shipacts button,dialog#shipdlg button{min-height:44px}
@@ -302,7 +306,7 @@ function shipState(skill) {
 }
 function diffHtml(parts) {
   return parts.map(function (l) {
-    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc((l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  ') + showHidden(l.s)) + '\n</span>';
+    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc(diffLine(l)) + '\n</span>';
   }).join('');
 }
 function changedLines(shipped, own) { return lineDiff(shipped, own).filter(function (l) { return l.t !== 'ctx'; }).length; }
@@ -333,7 +337,7 @@ function shipHtml(D) {
       + '<p><a href="#" id="shipall">Show all ' + lineDiff(D.shipped.body, skill.body).length + ' lines</a></p></details>';
   }
   return '<section class="shipbox' + tone + '" id="shipbox" aria-label="where this skill comes from"><b class="st">' + esc(word) + '</b>' + chip + '<p>' + esc(text) + '</p>'
-    + diff + (acts ? '<div class="shipacts">' + acts + '</div><p class="shipnote needs-me dim">Only a person who manages skills can decide this.</p>' : '')
+    + diff + (acts ? '<div class="shipacts">' + acts + '</div><p class="shipnote dim" hidden>Only a person who manages skills can decide this.</p>' : '')
     + '<p class="shipmsg status-line' + (note ? ' ok' : '') + '" role="status" aria-live="polite">' + esc(note) + '</p></section>'
     + '<dialog id="shipdlg"><form method="dialog"><h2 id="shipdlg-h"></h2><p id="shipdlg-p"></p><div class="row"><button type="submit" value="cancel" autofocus>Cancel</button>'
     + '<button type="button" id="shipgo" class="quiet danger"></button></div><p class="status-line" id="shipdlg-msg" role="status"></p></form></dialog>';
@@ -394,6 +398,10 @@ function skillHtml(D) {
 function wireShipped(S, D) {
   var box = document.getElementById('shipbox'); if (!box) return;
   var msg = box.querySelector('.shipmsg'), dlg = document.getElementById('shipdlg');
+  // who may decide: a human or an admin bot, as the server checks it. Someone who may not sees that line in place of the buttons; a person who may sees the buttons only
+  function onlyLine() { var a = box.querySelector('.shipacts'), n = box.querySelector('.shipnote'); if (a) a.hidden = true; if (n) n.hidden = false; }
+  if (!ME) onlyLine();
+  else call('GET', '/api/me').then(function (d) { if (!(d.can_create_workspaces || d.admin_bot)) onlyLine(); }, function () {});
   var all = document.getElementById('shipall');
   if (all) all.addEventListener('click', function (ev) {
     ev.preventDefault(); var pre = document.querySelector('#shipdiff pre');

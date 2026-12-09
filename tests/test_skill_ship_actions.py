@@ -14,7 +14,8 @@ const els = {};
 const mk = (id, extra) => (els[id] = Object.assign({id, textContent: '', hidden: false, disabled: false, handlers: {}, className: '',
   addEventListener(e, f) { this.handlers[e] = f; }, click() { const f = this.handlers.click || this.onclick; f && f({preventDefault() {}}); }, querySelector() { return null; }, querySelectorAll() { return []; }}, extra || {}));
 const take = mk('take', {dataset: {ship: 'take'}, textContent: 'Take the shipped one'}), keep = mk('keep', {dataset: {ship: 'keep'}, textContent: 'Keep mine'});
-const msg = mk('msg'), box = mk('shipbox', {querySelector: (s) => (s === '.shipmsg' ? msg : null), querySelectorAll: () => [take, keep]});
+const msg = mk('msg'), acts = mk('acts'), line = mk('line', {hidden: true});
+const box = mk('shipbox', {querySelector: (s) => (s === '.shipmsg' ? msg : s === '.shipacts' ? acts : s === '.shipnote' ? line : null), querySelectorAll: () => [take, keep]});
 const dlg = mk('shipdlg', {showModal() { this.open = true; }});
 ['shipdlg-h', 'shipdlg-p', 'shipdlg-msg', 'shipgo'].forEach(id => mk(id));
 global.document = {body: {classList: {add() {}}}, getElementById: (id) => els[id] || null, querySelector: () => null};
@@ -23,17 +24,17 @@ global.localStorage = {getItem: () => JSON.stringify({handle: 'jac', token: 'tok
 global.sessionStorage = {setItem: (k, v) => { store[k] = v; }, getItem: (k) => store[k], removeItem: (k) => { delete store[k]; }};
 let reloaded = 0; global.location = {pathname: '/fleet/skills/alpha', reload() { reloaded++; }};
 global.alert = () => {};
-const calls = []; let answer = {ok: true, status: 200, body: {skill: {}}};
-global.fetch = (url, opt) => { calls.push([opt && opt.method, url, opt && opt.body]); return Promise.resolve({ok: answer.ok, status: answer.status, json: () => Promise.resolve(answer.body)}); };
+const calls = []; let answer = {ok: true, status: 200, body: {skill: {}}}, me = {can_create_workspaces: true, admin_bot: false};
+global.fetch = (url, opt) => { if (url === '/api/me') return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(me)}); calls.push([opt && opt.method, url, opt && opt.body]); return Promise.resolve({ok: answer.ok, status: answer.status, json: () => Promise.resolve(answer.body)}); };
 const tick = () => new Promise(r => setTimeout(r, 5));
 """
 
 
 @unittest.skipUnless(shutil.which("node"), "node is needed")
 class SkillShipActions(unittest.TestCase):
-    def run_js(self, body):
-        script = FAKE + registry_web.SKILL_PAGE_JS + "\nconst assert = require('node:assert/strict');\n(async () => {\n"
-        script += "wireShipped({name: 'alpha', revision: 4}, {bots: ['a', 'b', 'c'], skill: {body: 'x'}, shipped: {body: 'y'}});\n" + body + "\n})().catch(e => { console.error(e); process.exit(1); });"
+    def run_js(self, body, before=""):
+        script = FAKE + registry_web.SKILL_PAGE_JS + "\nconst assert = require('node:assert/strict');\n(async () => {\n" + before
+        script += "wireShipped({name: 'alpha', revision: 4}, {bots: ['a', 'b', 'c'], skill: {body: 'x'}, shipped: {body: 'y'}}); await tick();\n" + body + "\n})().catch(e => { console.error(e); process.exit(1); });"
         r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
@@ -66,6 +67,21 @@ answer = {ok: false, status: 409, body: {detail: 'alpha is at revision 5, not 4:
 keep.click(); await tick();
 assert.equal(msg.textContent, 'alpha is at revision 5, not 4: read it again and retry');
 """)
+
+    def test_the_permission_line_replaces_the_buttons_for_someone_who_cannot_decide_and_is_not_shown_to_who_can(self):
+        self.run_js("assert.equal(acts.hidden, false); assert.equal(line.hidden, true, 'a person who may decide sees the buttons only');")
+        self.run_js("assert.equal(acts.hidden, true); assert.equal(line.hidden, false);", before="me = {can_create_workspaces: false, admin_bot: false};\n")
+        self.run_js("assert.equal(acts.hidden, false); assert.equal(line.hidden, true, 'an admin bot may');", before="me = {can_create_workspaces: false, admin_bot: true};\n")
+
+    def test_signed_out_there_is_no_call_and_the_line_replaces_the_buttons(self):
+        self.run_js("assert.equal(acts.hidden, true); assert.equal(line.hidden, false); assert.equal(calls.length, 0);", before="ME = null;\n")
+
+    def test_the_dialog_is_styled_so_the_confirm_is_outlined_and_the_name_keeps_its_case(self):
+        css = registry_web.REG_CSS
+        self.assertIn("dialog#shipdlg h2{text-transform:none", css)
+        self.assertIn("dialog#shipdlg #shipgo{background:none;border:1px solid var(--accent);color:var(--accent)}", css)
+        self.assertIn("Object.prototype.hasOwnProperty.call(words", registry_web.SKILLS_SHELL_JS)
+        self.assertEqual(registry_web.SKILL_PAGE_JS.count("function diffLine("), 1)
 
 
 if __name__ == "__main__":
