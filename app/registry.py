@@ -116,6 +116,7 @@ def init() -> None:
         c.commit()
     adopt_github_skills()
     seed()
+    move_to_files()
 
 
 # ------------------------------------------------------------ frontmatter
@@ -289,6 +290,20 @@ def _current_row(name: str):
     return db.conn().execute(_CURRENT + " AND s.name=?", (name,)).fetchone()
 
 
+def override_state(row, ship: dict) -> str:
+    """Where a board's own revision of a shipped skill stands against the file (#978): "same" (its text equals the file's), "differs" (it does not, and
+    the file it was made against is not known: a copy from before the lookup), "changed" (it differs, and the file is as it was when the edit was made) or
+    "shipped_changed" (the file has moved since). Compared after the writes' normalisation: the body stripped, the description cut to 500, the base flag."""
+    fields = json.loads(row["fields"] or "{}")
+    if (row["body"].strip() == ship["body"].strip() and fields.get("description", "") == ship["description"]
+            and (fields.get("base") is True) == ship["base"]):
+        return "same"
+    recorded = fields.get("shipped_hash")
+    if not recorded:
+        return "differs"
+    return "changed" if recorded == ship["hash"] else "shipped_changed"
+
+
 def _effective(name: str, body: bool = True) -> dict | None:
     """What this board serves for a skill: the database's current revision when it has one, else the shipped file; None when
     there is neither, or the skill was deleted (a tombstone hides a shipped one too). `source` says which: shipped (the
@@ -303,18 +318,21 @@ def _effective(name: str, body: bool = True) -> dict | None:
     if row is not None:
         out = _skill(row, body)
         if json.loads(row["fields"] or "{}").get("use") != "shipped":
-            out.update(source="override" if ship else "mine", token=row["revision"])
+            out.update(source="override" if ship else "mine", token=row["revision"], shipped_state=override_state(row, ship) if ship else "mine",
+                       shipped_hash=ship["hash"][:8] if ship else "")
             return out
         if ship is None:
             return None
-        out.update(source="shipped", token="shipped:" + ship["hash"][:8], description=ship["description"], base=ship["base"])
+        out.update(source="shipped", token="shipped:" + ship["hash"][:8], description=ship["description"], base=ship["base"],
+                   shipped_state="shipped", shipped_hash=ship["hash"][:8])
         if body:
             out["body"] = ship["body"]
         return out
     if ship is None:
         return None
     out = {"name": name, "description": ship["description"], "revision": 0, "reason": "", "author": "board",
-           "updated_at": "", "deleted": False, "base": ship["base"], "source": "shipped", "token": "shipped:" + ship["hash"][:8]}
+           "updated_at": "", "deleted": False, "base": ship["base"], "source": "shipped", "token": "shipped:" + ship["hash"][:8],
+           "shipped_state": "shipped", "shipped_hash": ship["hash"][:8]}
     if body:
         out["body"] = ship["body"]
     return out
@@ -964,18 +982,83 @@ def templates() -> list[dict]:
 
 
 def drift() -> list[dict]:
-    """The skills this board holds its own revision of whose shipped file differs from it (#745). A skill with no row is served
-    from the file, so it cannot differ; a deleted one stays out (deleting sticks); a skill only the board has is not a difference.
-    Each entry: name, state ("differs"), and the board's revision."""
+    """The board's own revisions of a shipped skill whose file has moved since the edit was made (`shipped_changed`), or whose text differs from the
+    file with no record of what it was made against (`differs`: a copy from before the lookup, #978). A skill with no revision is served from the file and
+    cannot drift; a deleted one stays out (deleting sticks); an override that equals the file, or one made against the file as it is, is not a
+    difference. Read only. Each entry: name, state, and the board's revision."""
     out = []
     for name in _shipped_names():
         row, ship = _current_row(name), shipped_skill(name)
         if row is None or row["deleted"] or ship is None or json.loads(row["fields"] or "{}").get("use") == "shipped":
             continue
-        stored = _skill(row)
-        if stored["body"].strip() != ship["body"].strip() or stored["description"] != ship["description"]:
-            out.append({"name": name, "state": "differs", "revision": row["revision"]})
+        state = override_state(row, ship)
+        if state in ("differs", "shipped_changed"):
+            out.append({"name": name, "state": state, "revision": row["revision"]})
     return out
+
+
+MOVED = "skills_moved_to_files"      # a registry_meta key: the one-time move of #978 has run
+
+
+def move_to_files() -> int:
+    """Once, at the first start after #978: a skill the board holds a copy of that equals its shipped file (after the writes' normalisation) gets a
+    revision that says "serve the file" (`use = shipped`), so a release changes it again; one that differs stays an override and a person decides, on
+    its page. No row is deleted. Returns how many were moved."""
+    c = db.conn()
+    if c.execute("SELECT 1 FROM registry_meta WHERE key=?", (MOVED,)).fetchone():
+        return 0
+    moved = 0
+    for name in _shipped_names():
+        row, ship = _current_row(name), shipped_skill(name)
+        if row is None or row["deleted"] or ship is None or json.loads(row["fields"] or "{}").get("use") == "shipped":
+            continue
+        if override_state(row, ship) == "same":
+            with db._write_lock, db.conn() as w:
+                w.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
+                          (row["name"], row["revision"] + 1, json.dumps({"use": "shipped"}), "", "equal to the shipped file: served from it (#978)", None, db.now()))
+            moved += 1
+    with db._write_lock:
+        c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES (?,?)", (MOVED, db.now()))
+        c.commit()
+    return moved
+
+
+def _decide(name: str, base_revision: int, action: str, reason: str, agent: dict | None) -> dict:
+    """Take the shipped one, or keep the board's own, for an override the file has moved from or differs from (#978). Each writes a revision, authored by
+    the caller, and the history keeps the old text. The caller has been checked as a writer by the route."""
+    name = _check_name(name)
+    ship = shipped_skill(name)
+    if ship is None:
+        raise Conflict(f"{name} has no shipped file: there is nothing to take or keep against")
+    with db._write_lock, db.conn() as c:
+        row = _current_row(name)
+        if row is None or row["deleted"] or json.loads(row["fields"] or "{}").get("use") == "shipped":
+            raise Conflict(f"{name} is the shipped one already")
+        current = row["revision"]
+        if base_revision != current:
+            raise Conflict(f"{name} is at revision {current}, not {base_revision}: read it again and retry")
+        state = override_state(row, ship)
+        if action == "keep":
+            if state not in ("differs", "shipped_changed"):
+                raise Conflict(f"nothing to keep: the shipped file has not changed since this edit")
+            fields = json.loads(row["fields"] or "{}")
+            fields["shipped_hash"] = ship["hash"]
+            c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
+                      (row["name"], current + 1, json.dumps(fields), row["body"], (reason or f"kept against the shipped file as of {ship['hash'][:8]}")[:500],
+                       agent["id"] if agent else None, db.now()))
+        else:
+            c.execute("INSERT INTO skills(name,revision,fields,body,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?)",
+                      (row["name"], current + 1, json.dumps({"use": "shipped"}), "", (reason or f"took the shipped one ({ship['hash'][:8]})")[:500],
+                       agent["id"] if agent else None, db.now()))
+    return get_skill(name)
+
+
+def take_shipped(name: str, base_revision: int, reason: str, agent: dict | None) -> dict:
+    return _decide(name, base_revision, "take", reason, agent)
+
+
+def keep_override(name: str, base_revision: int, reason: str, agent: dict | None) -> dict:
+    return _decide(name, base_revision, "keep", reason, agent)
 
 
 def seed() -> None:

@@ -479,7 +479,9 @@ API_MAP = {
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
-        "GET /api/skills/drift": "the skills whose docs/skills file differs from the registry's copy or is missing there; read only",
+        "GET /api/skills/drift": "the board's own revisions of a shipped skill whose file has moved since the edit (shipped_changed), or that differ with no record of the file they were made against (differs); read only (#978)",
+        "GET /api/skills/{name}/shipped": "the product's own file for a skill as text: description, body, hash",
+        "POST /api/skills/{name}/shipped": "humans and admin bots {action: take|keep, base_revision, reason}: take replaces the board's own revision with the shipped file, keep stops saying the file moved; each writes a revision by the caller (#978)",
         "GET /api/skills/{name}": "one skill as its SKILL.md (text); ?json for fields (base among them) and body; ?revision=N for an older one",
         "PUT /api/skills/{name}": "humans and admin bots create or replace a skill {body, fields?, base_revision, reason};"
                                   " body may be a whole SKILL.md; bots on it are told at their next prompt;"
@@ -1525,6 +1527,31 @@ def skills_list(_: dict | None = Depends(optional_agent)) -> dict:
 def skills_drift(_: dict | None = Depends(optional_agent)) -> dict:
     """The skills whose file under docs/skills differs from the registry's copy, or has none (#745). Read only."""
     return {"drift": registry.drift()}
+
+
+@app.get("/api/skills/{name}/shipped", tags=["skills"])
+def skill_shipped(name: str, _: dict | None = Depends(optional_agent)) -> dict:
+    """The product's own file for a skill, as text: its description, body and hash (#978). The page shows it against the board's override. The files
+    are the product's and open to read, as the skills are; nothing is read outside docs/skills (registry.shipped_skill)."""
+    ship = _call(registry.shipped_skill, name)
+    if ship is None:
+        raise HTTPException(404, f"no shipped file for {name.lower()}")
+    return {"name": ship["name"], "description": ship["description"], "body": ship["body"], "base": ship["base"], "hash": ship["hash"][:8]}
+
+
+class SkillDecideIn(BaseModel):
+    action: Literal["take", "keep"] = Field(description="take: replace the board's own revision with the shipped file; keep: keep it, and stop saying the file moved.")
+    base_revision: int = Field(ge=1, description="The revision you read.")
+    reason: str = Field(default="", max_length=500)
+
+
+@app.post("/api/skills/{name}/shipped", tags=["skills"])
+def skill_decide(name: str, body: SkillDecideIn, agent: dict = Depends(current_agent)) -> dict:
+    """Take the shipped one or keep the board's own, for a skill whose own revision differs from its file (#978). Humans and admin bots, as
+    PUT /api/skills; the author is the caller; the history keeps the old text."""
+    _call(registry.require_writer, agent)
+    fn = registry.take_shipped if body.action == "take" else registry.keep_override
+    return {"skill": _call(fn, name, body.base_revision, body.reason, agent)}
 
 
 @app.get("/api/skills/{name}/history", tags=["skills"])

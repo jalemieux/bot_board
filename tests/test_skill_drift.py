@@ -41,16 +41,26 @@ class Drift(Base):
         self.ship('alpha', SKILL); self.override(SKILL)
         self.assertEqual(self.drift(), [])
         self.ship('alpha', SKILL.replace('Step one.', 'Step one.\n\nStep two.'))
-        self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'differs', 'revision': 1}])
+        self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'shipped_changed', 'revision': 1}])
         self.assertEqual(registry.current_revision('alpha'), 1, 'read only')
 
-    def test_a_changed_description_counts_and_so_does_an_edit_of_the_board(self):
+    def test_a_changed_description_counts_and_an_edit_made_against_the_file_as_it_is_does_not(self):
         self.ship('alpha', SKILL); self.override(SKILL)
         self.ship('alpha', SKILL.replace('Do the alpha thing', 'Do the beta thing'))
         self.assertEqual([d['name'] for d in self.drift()], ['alpha'])
         self.ship('alpha', SKILL)
+        self.assertEqual(self.drift(), [], 'the file is back to what the override equals')
         self.call('PUT', '/api/skills/alpha', {'body': SKILL.replace('Step one.', 'Edited here.'), 'base_revision': 1, 'reason': 'x'}, auth=self.human)
-        self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'differs', 'revision': 2}])
+        self.assertEqual(self.drift(), [], 'made against the file as it is: changed from the shipped one, not drift')
+        self.ship('alpha', SKILL.replace('Step one.', 'Step two.'))
+        self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'shipped_changed', 'revision': 2}])
+
+    def test_a_copy_with_no_record_of_its_file_that_differs_is_differs(self):      # a row from before the lookup
+        self.ship('alpha', SKILL)
+        with registry.db._write_lock, registry.db.conn() as c:
+            c.execute("INSERT INTO skills(name,revision,fields,body,reason,created_at) VALUES ('alpha',1,'{\"description\": \"Do the alpha thing\"}',?,'old',?)",
+                      ('An older text.\n', registry.db.now()))
+        self.assertEqual(self.drift(), [{'name': 'alpha', 'state': 'differs', 'revision': 1}])
 
     def test_a_deleted_skill_and_a_board_only_skill_are_not_drift(self):
         self.ship('alpha', SKILL)
