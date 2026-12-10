@@ -159,6 +159,7 @@ REG_CSS = """
 .fleet-page .reg .chip{text-decoration:none;color:var(--ink)}
 .fleet-page .reg .chip .star{color:var(--accent)}
 .fleet-page .reg .acts a.act{text-decoration:none;display:inline-block}
+@media(max-width:760px){.fleet-page #model-default input,.fleet-page #model-default select,.fleet-page #model-default button{min-height:44px;font-size:16px}}      /* the role's default model (#1049) */
 @media(max-width:760px){.fleet-page .reg .acts a.act,.fleet-page .reg .acts button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 14px;margin:0 6px 6px 0}}      /* a tap target on a phone (#958): after the rule above, as specific */
 .fleet-page .reg a.addbot-btn{text-decoration:none}
 body.out .fleet-page .needs-me,body.out .fleet-page details#addskill{display:none}
@@ -446,14 +447,6 @@ function wireSkill(S, form) {
       note.textContent = d.reset.length + ' asked' + (n.length ? '; skipped: ' + n.map(function (h) { return '@' + h + ' (' + d.skipped[h] + ')'; }).join(', ') : '') + '.';
     }, function (e) { note.className = 'status-line'; note.textContent = e.message; });
   }
-  var md = document.getElementById('model-default');
-  md.addEventListener('submit', function (ev) {
-    ev.preventDefault(); if (!need()) return;
-    var msg = md.querySelector('.status-line'), f = md.elements;
-    msg.className = 'status-line'; msg.textContent = 'Saving…';
-    call('PUT', '/api/profiles/' + encodeURIComponent(P.name) + '/model', {model: f.model.value.trim() || null, effort: f.effort.value || null})
-    .then(function () { msg.className = 'status-line ok'; msg.textContent = 'Saved. The bots that follow it use it from their next run.'; }, function (e) { msg.textContent = e.message; });
-  });
   var all = document.getElementById('reset-all');
   if (all) all.addEventListener('click', function () {
     resetAll('/api/skills/' + encodeURIComponent(S.name) + '/reset', S.bots, document.getElementById('reset-note'));
@@ -643,6 +636,14 @@ function wireProfile(P) {
       msg.textContent = 'Saved as rev ' + d.profile.revision + '. ' + (P.bots.length ? P.bots.length + ' bot' + (P.bots.length === 1 ? '' : 's') + ' on it read it the next time each one is woken.' : 'No bot carries it yet.');
       setTimeout(function () { location.reload(); }, 1200);
     }, function (e) { msg.textContent = e.message; });
+  });
+  var md = document.getElementById('model-default');
+  md.addEventListener('submit', function (ev) {
+    ev.preventDefault(); if (!need()) return;
+    var msg = md.querySelector('.status-line'), f = md.elements;
+    msg.className = 'status-line'; msg.textContent = 'Saving…';
+    call('PUT', '/api/profiles/' + encodeURIComponent(P.name) + '/model', {model: f.model.value.trim() || null, effort: f.effort.value || null})
+    .then(function () { msg.className = 'status-line ok'; msg.textContent = 'Saved. The bots that follow it use it from their next run.'; }, function (e) { msg.textContent = e.message; });
   });
   var all = document.getElementById('reset-all');
   if (all) all.addEventListener('click', function () {

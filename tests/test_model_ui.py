@@ -97,6 +97,39 @@ class Css(unittest.TestCase):
         self.assertIn(".ws .dlg input[list]{min-height:44px}", workspace_web.WS_CSS)
 
 
+class RolePageWiring(unittest.TestCase):
+    """Sage found the handler inside the skill page's wiring (#1049): on the skill page it threw and stopped that page, on the role page nothing
+    answered the form. The stand-in document here returns null for an id it does not know, as a browser does, so a handler on the wrong page throws."""
+
+    def run_wire(self, fn, ids):
+        js = registry_web.PROFILE_PAGE_JS if fn == 'wireProfile' else registry_web.SKILL_PAGE_JS
+        script = r"""
+const sent = [];
+const mk = (extra) => Object.assign({listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, querySelector: () => ({className: '', textContent: ''}), querySelectorAll: () => []}, extra || {});
+const els = {'profile-edit': mk({elements: {}}), 'model-default': mk({elements: {model: {value: ' opus '}, effort: {value: 'high'}}})};
+global.localStorage = {getItem: () => JSON.stringify({handle: 'jac', token: 't'})};
+global.document = {body: {classList: {add() {}}}, getElementById: (id) => els[id] || null, addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, title: ''};
+global.location = {pathname: '/', search: ''};
+global.alert = () => {}; global.confirm = () => false;
+global.fetch = (url, o) => { sent.push([o.method, url, o.body]); return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({})}); };
+""" + js + r"""
+wireProfile({name: 'developer', revision: 1, bots: [], kept: []});
+els['model-default'].listeners.submit({preventDefault() {}});
+setTimeout(() => console.log(JSON.stringify(sent)), 20);
+"""
+        return node(script)
+
+    def test_the_role_pages_default_form_saves_through_the_profile_route(self):
+        sent = self.run_wire('wireProfile', None)
+        self.assertEqual(sent, [['PUT', '/api/profiles/developer/model', json.dumps({'model': 'opus', 'effort': 'high'}, separators=(',', ':'))]])
+
+    def test_the_skill_page_does_not_look_for_the_role_form(self):
+        sk = registry_web.SKILL_PAGE_JS
+        self.assertNotIn("getElementById('model-default')", sk)
+        self.assertEqual(registry_web.PROFILE_PAGE_JS.count("getElementById('model-default')"), 1)
+        self.assertIn('#model-default input,.fleet-page #model-default select,.fleet-page #model-default button{min-height:44px;font-size:16px}', registry_web.REG_CSS)
+
+
 class RolePage(unittest.TestCase):
     def html(self, profile, table):
         js = registry_web.PROFILE_PAGE_JS
