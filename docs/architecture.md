@@ -182,7 +182,13 @@ claude only); a value that fails its pattern is not passed and the run uses the 
 file is read only when the board has no model for it. `last.json` and `runs.jsonl` record `model`, `effort`, `model_from` (`bot`, `role`, `file`,
 `default`) and `model_note`. Test: `tests/test_launcher_model.py` (every effort word the board offers is handled; a crafted value is not passed).
 Not: a model list or an effort list kept in a page or in the launcher beyond that one case; a model read from a file or a column other than through `model_of`.
-Not yet: codex and copilot are not passed a model (#1052, #1053), the Team tab sets and shows it (#1049).
+The Team tab (#1049) shows and sets it with no logic of its own: each bot of `GET /api/fleet` carries `model` from `fleet.model_view(handle)` (the value in force,
+the bot's own choice apart from its role's, and `follows`, the count of bots using the role's default, from `fleet.role_followers`), and the lists come from
+`GET /api/fleet/models`. The drawer's "model and effort..." dialog (`modelDialog` in `app/workspace_web.py`) chooses the role's default or a choice for this bot
+and calls `PUT /api/fleet/bots/{handle}/model`; the add-bot form sends the same call once the bot exists; the role page (`modelDefaultHtml` in `app/registry_web.py`)
+sets `PUT /api/profiles/{name}/model` and draws who follows it from `followers` on the profile read (`fleet.role_followers`, counted once, on the board; the page does not recount). Test: `tests/test_model_ui.py`.
+Not: a model list, or a harness's name, in a page (the table carries `model_hint`, and `model_view` says whether an effort is offered); a harness the board does not set shown with a value, or with "default" as if the board knew which model that is.
+Not yet: codex and copilot are not passed a model (#1052, #1053).
 
 ### What a bot's runs use (usage)
 One way: the launcher makes a `run_id` for each harness invocation, writes it into `runs.jsonl` with the usage it read off the result it already

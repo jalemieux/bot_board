@@ -212,7 +212,7 @@ class RegistryPages(unittest.TestCase):
         self.assertIn("from the shipped developer template", page)
         self.assertIn('data-name="developer" disabled>Delete this profile</button>', page)
         self.assertIn("Not while 1 bot carries it.", page)
-        self.assertEqual(page.count("<form"), 1)        # the edit form
+        self.assertEqual(page.count("<form"), 2)        # the edit form, and the default model and effort (#1049)
         self.assertEqual(self.client.get("/api/profiles/nope").status_code, 404)
         # saved: the page shows the new revision, the dropped skill unticked, and the history grown
         self.client.put("/api/profiles/developer", headers=self.human, json={
@@ -313,7 +313,7 @@ class RegistryPages(unittest.TestCase):
         self.assertIn("<h1>release-notes</h1>", page)
         prof = "/api/profiles/developer"
         page = regpages.smoke(registry_web.PROFILE_PAGE_JS, "/fleet/profiles/developer", "", regpages.routes_for(c, [
-            prof, prof + "/history", "/api/skills", "/api/fleet", "/api/profiles", "/api/profiles/templates"]))
+            prof, prof + "/history", "/api/skills", "/api/fleet", "/api/profiles", "/api/profiles/templates", "/api/fleet/models"]))
         self.assertIn("<h1>developer</h1>", page)
         page = regpages.smoke(registry_web.ROLES_JS, "/roles", "", regpages.routes_for(c, ["/api/profiles", "/api/fleet", "/api/profiles/templates"]), root="roles-root")
         self.assertIn("Roles · ", page)
