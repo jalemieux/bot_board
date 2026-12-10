@@ -52,14 +52,6 @@ function workSummary(d) {
   parts.push(t.queued + ' wait for a bot to pick them up. Waiting over a day counts as stuck.');
   return parts.join(' ');
 }
-// How long since an instant, in the route's own words ("2 days", "30 minutes"); `short` for a mark on a line.
-function workAgo(d, iso, short) {
-  var secs = Math.max(0, Math.floor((Date.parse(d.generated_at) - Date.parse(iso)) / 1000));
-  if (isNaN(secs)) return '';
-  var u = [[86400, 'day', 'd'], [3600, 'hour', 'h'], [60, 'minute', 'min']];
-  for (var i = 0; i < u.length; i++) if (secs >= u[i][0]) { var n = Math.floor(secs / u[i][0]); return short ? n + ' ' + u[i][2] : n + ' ' + u[i][1] + (n === 1 ? '' : 's'); }
-  return short ? '<1 min' : 'less than a minute';
-}
 function workById(rows, key, id) { return rows.filter(function (r) { return r[key] === id; })[0] || null; }
 // Which bots and tasks a pressed count keeps lit. A count is "b:<bot state>" or "t:<waiting_on_you|blocked_on_a_bot|active|queued>".
 function workKeep(d, filt) {
@@ -94,14 +86,14 @@ function workWhy(d, sel) {
     if (held.length) out += 'It holds ' + held.map(function (t) { return '“' + t.title + '” (' + t.state + ')'; }).join(' and ') + '. ';
     waits.forEach(function (w) {
       var t = workById(d.tasks, 'id', w.task);
-      if (t) out += '“' + t.title + '” (@' + (t.owner || 'nobody') + ') asked @' + bot.handle + ' ' + workAgo(d, w.since) + ' ago and has no reply yet' + (w.stuck ? ' (stuck)' : '') + '. What clears it: mention @' + bot.handle + ' in that thread, or let the task go. ';
+      if (t) out += '“' + t.title + '” (@' + (t.owner || 'nobody') + ') asked @' + bot.handle + ' ' + ago(w.since) + ' and has no reply yet' + (w.stuck ? ' (stuck)' : '') + '. What clears it: @' + bot.handle + ' replies in the thread. ';
     });
     return out.trim();
   }
   var task = workById(d.tasks, 'id', sel.id);
   if (sel.kind === 'task' && task) {
     var tw = d.waits_on.filter(function (w) { return w.task === task.id; })[0];
-    var clears = !tw ? '' : tw.kind === 'human' ? ' What clears it: @' + tw.who + ' answers in the thread.' : ' What clears it: @' + tw.who + ' replies, or someone mentions them in the thread.';
+    var clears = !tw ? '' : tw.kind === 'human' ? ' What clears it: @' + tw.who + ' answers in the thread.' : ' What clears it: @' + tw.who + ' replies in the thread.';
     return '“' + task.title + '”: ' + task.state_words + '.' + (task.stuck ? ' Stuck: waiting over a day.' : '') + clears;
   }
   if (sel.kind === 'person') return (sel.me ? 'You: ' : '@' + sel.id + ' is a person. ') + workPlural(d.waits_on.filter(function (w) { return w.who === sel.id; }).length, 'task waits', 'tasks wait') + ' on ' + (sel.me ? 'you' : 'them') + '. What clears it: an answer in the thread of each.';
@@ -228,7 +220,7 @@ function workNetwork(d, st) {
     var x0 = p.x - 2, y0 = p.y + 12, x1 = p.x - 170, y1 = p.y + 40, x2 = a.x + 190, y2 = a.y + 24, x3 = a.x + 4, y3 = a.y + 4;
     line('M' + x0 + ',' + y0 + ' C' + x1 + ',' + y1 + ' ' + x2 + ',' + y2 + ' ' + x3 + ',' + y3,
       {stroke: 'var(--warn)', 'stroke-width': w.stuck ? 4 : 1.8, 'stroke-dasharray': w.stuck ? 'none' : '7 5', 'marker-end': 'url(#workar)'}, 0, dim);
-    marks.push({x: (x0 + 3 * x1 + 3 * x2 + x3) / 8, y: (y0 + 3 * y1 + 3 * y2 + y3) / 8, text: (w.stuck ? 'stuck, waits ' : 'waits ') + workAgo(d, w.since, true), dim: dim});
+    marks.push({x: (x0 + 3 * x1 + 3 * x2 + x3) / 8, y: (y0 + 3 * y1 + 3 * y2 + y3) / 8, text: (w.stuck ? 'stuck, since ' : 'since ') + ago(w.since), dim: dim});
   });
   marks.forEach(function (m) {   // the time on an arrow, on its own ground so it does not sit on a line
     var wd = m.text.length * 6.8 + 10, g = workSvg('g', {'class': m.dim ? 'dim' : null});

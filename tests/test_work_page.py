@@ -40,10 +40,9 @@ if (k.tasks[2] !== true || k.tasks[1] !== false || k.bots.b !== true) throw new 
 var k0 = workKeep(d, null); if (!k0.tasks[1] || !k0.bots.a) throw new Error('none lit');
 if (workWhy(d, {kind: 'task', id: 2}).indexOf('Stuck') < 0) throw new Error('why');
 if (workWhy(d, null) !== '') throw new Error('empty');
-d.generated_at = '2026-12-10T12:00:00Z'; d.waits_on[0].since = '2026-12-10T11:30:00Z';
-if (workAgo(d, d.waits_on[0].since) !== '30 minutes' || workAgo(d, d.waits_on[0].since, true) !== '30 min') throw new Error('ago');
+var ago = function () { return '30 min ago'; }; d.waits_on[0].since = 'x';
 var wb = workWhy(d, {kind: 'bot', id: 'b'});
-if (wb.indexOf('30 minutes ago') < 0 || wb.indexOf('What clears it') < 0) throw new Error(wb);
+if (wb.indexOf('30 min ago') < 0 || wb.indexOf('@b replies in the thread') < 0) throw new Error(wb);
 if (workWhy(d, {kind: 'task', id: 2}).indexOf('What clears it') < 0) throw new Error('task clears');
 d.waits_on.push({task: 2, who: 'jac', kind: 'human', since: d.generated_at});
 if (workWhy(d, {kind: 'person', id: 'jac', me: true}).indexOf('on you') < 0) throw new Error('you');
