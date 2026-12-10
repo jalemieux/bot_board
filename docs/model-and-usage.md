@@ -20,7 +20,7 @@ code is written**: one real turn of each harness, and what it writes into the no
 
 | | model flag | effort | usage in the structured result |
 |---|---|---|---|
-| claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (a flag of the CLI; its effect is not yet observed, appendix A) | `usage`, `total_cost_usd` and `modelUsage` in the result object (names seen, values not yet observed, appendix A) |
+| claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (`low` on sonnet and `medium` on opus accepted, appendix A.2; the others not yet tried) | `usage` of this invocation on a one-call turn (per call, in `iterations`, until a tool turn is seen); `total_cost_usd` and `modelUsage` cumulative over a resumed session (appendix A.2) |
 | codex | `-m` | a config key (`model_reasoning_effort`), to check | token counts on the turn's last event, to check |
 | opencode | `--model provider/model` (kept today) | a variant, to check | token counts per step, to check |
 | copilot | `--model`, to check | to check | possibly none: its `-s` output may report nothing |
@@ -140,6 +140,8 @@ Should the model and effort be set **per bot with a role default** (my recommend
 
 ## Appendix A. The claude part of the spike (unit 0, #1046): what is known, and what still needs a logged-in turn
 
+**Update 2026-12-10:** jac ran the snippet below on a logged-in machine. Where this appendix says "not observed", read A.2, at the end, first: it answers (b), the `usage` and `modelUsage` fields, and whether they are cumulative.
+
 Written by jess on 2026-12-09, from Claude Code 2.1.332's own `--help`, the shape of its `--output-format json` result, and the session files of a
 real, long-running claude bot. **The spike's one real turn could not be run:** a bot's shell has no Claude login (`claude -p ...` answers
 "Not logged in", `is_error` true), so (b), the effect of a different model on a resumed session, and the real values of the result object are
@@ -174,7 +176,7 @@ here). A count from these files must be per `message.id`. This applies only if t
 d=$(mktemp -d) && cd "$d"
 claude -p "Reply with the single word ok." --output-format json --model sonnet --effort low --tools "" --safe-mode < /dev/null > t1.json
 sid=$(python3 -c 'import json;print(json.load(open("t1.json"))["session_id"])')
-claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model sonnet --effort medium --tools "" --safe-mode < /dev/null > t2.json
+claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model opus --effort medium --tools "" --safe-mode < /dev/null > t2.json
 python3 -c 'import json;[print(f, {k:d.get(k) for k in ("is_error","result","num_turns","total_cost_usd","usage","modelUsage")}) for f,d in ((f,json.load(open(f))) for f in ("t1.json","t2.json"))]'
 cd - >/dev/null && rm -rf "$d"
 ```
@@ -183,7 +185,30 @@ The snippet gives the model no tools (`--tools ""`) and starts with none of the 
 it does not use `--permission-mode bypassPermissions` (a print-mode turn with no tools needs no permission). A real turn writes its session file under `~/.claude/projects`, which the
 CLI keeps there and the temporary folder's removal does not remove: that is the one thing the snippet leaves behind, and the resumed turn needs it.
 
-Read from it: (1) whether t2 succeeds on the resumed session with a different model and effort (answers (b)); (2) the model names in `modelUsage` and
+Read from it: (1) whether t2 succeeds on the resumed session with a different model (opus after sonnet) and effort (answers (b)); (2) the model names in `modelUsage` and
 whether t2's `usage` counts only the second turn or both (answers cumulative or not); (3) whether `--effort low` is accepted by sonnet, and which
 effort values each model refuses (try each level once, with `--model` set to each of `fable`, `opus` and `sonnet`, or a full name if an alias is refused, and keep the error text). Paste the three answers here.
+
+### A.2 What a real turn showed (jac, 2026-12-10)
+
+Two turns through the snippet above: a first turn on `--model sonnet --effort low`, then a resumed turn (`--resume <session id>`) on `--model opus
+--effort medium`, both with `--tools "" --safe-mode`. Both succeeded (`is_error` false, `result` "ok", `num_turns` 1).
+
+- **(b) A resumed session accepts a different model and keeps working.** The session id was reused, no new session was needed. So "it uses the new
+  model from its next run, and the session stays" is true for claude, and the dialog needs no "starts a new session" line for it.
+- **Aliases resolve to full names.** `sonnet` ran as `claude-sonnet-5-5` and `opus` as `claude-opus-5-5` (the keys of `modelUsage`, each with a
+  `canonicalModel`, `provider` `firstParty` and `costBasis` `list`). The run reports the name it used; the board's "model" for a claude run is that name.
+- **Efforts:** `low` (on sonnet) and `medium` (on opus) were accepted. `high`, `xhigh`, `max`, and each level on each model, are not tried: still unit 2's
+  to treat as a run outcome if refused.
+- **On a one-call turn, `usage` was this invocation's and not the session's.** On the resumed turn it showed `input_tokens` 2, `output_tokens` 4, `cache_creation_input_tokens`
+  1721, `cache_read_input_tokens` 649: this turn's own, not the two turns added. It also carries `iterations` (one entry per API call in the invocation,
+  each with its own four counts), `output_tokens_details.thinking_tokens` (inside `output_tokens`), `cache_creation.ephemeral_1h_input_tokens` and
+  `ephemeral_5m_input_tokens`, and `service_tier`.
+- **`total_cost_usd` and `modelUsage` are cumulative over the resumed session.** On the second turn `modelUsage` held both models, the sonnet entry
+  still carrying the first turn's numbers and the opus entry the second's, and `total_cost_usd` (0.0206986) was the sum of the two entries' `costUSD`
+  (0.0067128 and 0.0139858). **A sum of `total_cost_usd` or of `modelUsage` across runs of one session counts the earlier runs again.** Unit 4 takes the
+  tokens from the sum of the `iterations` until a tool turn shows that `usage` itself is the invocation's total (then from `usage`), and, for the model, the keys of `modelUsage` that are new since the last run, or the model the launcher passed;
+  it takes no cost from the result (the plan keeps no price table).
+- **Not yet seen:** whether `usage` sums the `iterations` of a turn or is the last call's (a turn that used tools has more than one; until one is seen,
+  unit 4 takes the sum of the `iterations` if it wants a total); a result with `iterations` of more than one call, the shape when a model is refused, and a haiku run.
 
