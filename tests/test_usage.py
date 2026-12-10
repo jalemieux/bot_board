@@ -161,7 +161,7 @@ class Launcher(unittest.TestCase):
         self.assertNotIn("cost", json.dumps(rec).lower(), "no cost: total_cost_usd is cumulative over a resumed session")
         self.assertNotIn("reasoning", rec, "the thinking tokens of a turn of two calls are not known")
         last = json.loads((state / "last.json").read_text())
-        self.assertNotIn("model", last, "`model` is what the run was asked to use (#1086); this is what it reported")
+        self.assertIsNone(last["model"], "`model` is what the run was asked to use (#1086); this is what it reported")
         self.assertEqual((last["run_id"], last["usage"]["input"], last["model_ran"]), (rec["run_id"], 3, "claude-sonnet-5-5"))
         self.assertEqual(stat.S_IMODE((state / "usage.spool").stat().st_mode), 0o600)
 

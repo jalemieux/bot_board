@@ -28,7 +28,7 @@ questions are marked **Open**.
 | **Forge client** | The only outbound call the board code makes: create or read a repository, read recent activity | `app/forge.py` |
 | **Status, activity, guide, versions** | Read models: the alert rollup, the Activity tab, first-run state, version drift | `app/status.py`, `app/activity.py`, `app/guide.py`, `app/versions.py` |
 | **Work** | The read model of the Work tab: what each bot is doing and who waits on whom, one answer from what the board already holds | `app/work.py` |
-| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py` |
+| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py`, `app/work_web.py` |
 | **The launcher** | One bot: long-polls the board, claims threads, runs a harness session, writes skills | `bin/bot` (bash with Python in heredocs) |
 | **The keeper** | One per machine: reports the machine and its bots, starts and stops bots as the board asks, updates the checkout, fetches fleet secrets | `bin/keeper` |
 | **The manager** | Install, start, stop, update, expose of the board and the keeper | `bin/bot_board` |
@@ -169,14 +169,20 @@ One way: a bot has a `model` and an `effort`, one value with three layers, read 
 with `model_by` and `model_at`), else its role's default (`profiles.model`, `effort`), else none, which is the harness's own default and is never
 described as a particular model. The per-harness table `fleet.HARNESS_MODELS` (data, served by `GET /api/fleet/models`) says whether the board sets a
 model for a harness and which efforts it offers; a harness it cannot set is refused with a sentence and gets no value. The model is one word checked by
-`fleet.MODEL_RE` wherever it comes from (a route, `model_of`; the launcher will check it again, unit 2), because it reaches a command line. `GET /api/me`
+`fleet.MODEL_RE` wherever it comes from (a route, `model_of`, and the launcher again, for every source), because it reaches a command line. `GET /api/me`
 carries the value as `model`, so a change takes effect at the bot's next run. Only a human sets a bot's own value, and a human or an admin bot a
 role's. A role's default model applies to every bot whose harness the board sets, except where the harness has a shape of its own: opencode takes `provider/model`
 (`fleet.OPENCODE_MODEL`), so a role's bare `opus` is ignored for an opencode bot instead of failing its run. A model that has the right shape and that
-the harness still refuses is the launcher's to say in the run's outcome (unit 2); the board does not know each harness's model list.
+the harness still refuses is the launcher's to say in the run's outcome: `classify_run` reads the refusal (`MODEL_REFUSED`, only when the run was given a model or effort) as
+`bad_invocation`, held and retried with the board's value named in the health line, not `unknown`; the board does not know each harness's model list.
 Design: `docs/model-and-usage.md`. Example: `app/fleet.py`, `model_of`.
-Not: a model list or an effort list kept in a page or in the launcher; a model read from a file or a column other than through `model_of`.
-Not yet: the launcher passes it (#1048), the Team tab sets and shows it (#1049).
+The launcher (`bin/bot`, `resolve_run_model`, once per run before the command is built) reads `model` from `GET /api/me`, maps it with one function,
+`harness_model_args <harness> <model> <effort>`, and passes the model as one quoted argument after `--model` (claude and opencode; the effort as `--effort`,
+claude only); a value that fails its pattern is not passed and the run uses the harness's default, with a note. For an opencode bot the old `opencode-model`
+file is read only when the board has no model for it. `last.json` and `runs.jsonl` record `model`, `effort`, `model_from` (`bot`, `role`, `file`,
+`default`) and `model_note`. Test: `tests/test_launcher_model.py` (every effort word the board offers is handled; a crafted value is not passed).
+Not: a model list or an effort list kept in a page or in the launcher beyond that one case; a model read from a file or a column other than through `model_of`.
+Not yet: codex and copilot are not passed a model (#1052, #1053), the Team tab sets and shows it (#1049).
 
 ### What a bot's runs use (usage)
 One way: the launcher makes a `run_id` for each harness invocation, writes it into `runs.jsonl` with the usage it read off the result it already
@@ -270,8 +276,10 @@ Not: Python code that runs `curl`.
 One way: `GET /api/work`, built by `app/work.py` from what the board already holds: the thread workers, the mentions, the open `meta.needs` asks
 (`status.blocked()`), the keeper's `activity`. It returns bots, tasks and relations with the words written once; a page draws them and decides
 nothing about what a mention means. It reads channels of a workspace only, never a conversation, and returns no message text but a short title.
-Example: `app/work.py`, `build()`.
-Not: a table of who works on what; a second rule for "waits on a person" beside `status.blocked()`; a forge call from the page; the page working out
+The page (`app/work_web.py`, joined into the workspace page's script) only draws: it shows the route's words as text, builds each link from the task id, and
+polls every 30 seconds while the tab is open and visible.
+Example: `app/work.py`, `build()`; `workView` in `app/work_web.py`.
+Not: a table of who works on what; the page deciding what a mention means or reading a link from a route string; a second rule for "waits on a person" beside `status.blocked()`; a forge call from the page; the page working out
 a state from raw threads.
 
 ### How a page gets its data

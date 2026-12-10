@@ -73,6 +73,7 @@ HARNESS=copilot
 STATE=$TEST_STATE
 LOG=$STATE/log
 load_fleet_env() { :; }
+resolve_run_model() { :; }
 scrub_box_only_secrets() { :; }
 said_limited() { :; }
 copilot() { printf '%s\\n' "$@" >> "$STATE/args"; }
