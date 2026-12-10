@@ -153,6 +153,20 @@ later. A route may wait for work, off the event loop, with `asyncio.to_thread(..
 not background work.
 Not: a thread a route starts and forgets.
 
+### What a bot runs on (model and effort)
+One way: a bot has a `model` and an `effort`, one value with three layers, read by `fleet.model_of(handle)`: the bot's own (`fleet_bots.model`, `effort`,
+with `model_by` and `model_at`), else its role's default (`profiles.model`, `effort`), else none, which is the harness's own default and is never
+described as a particular model. The per-harness table `fleet.HARNESS_MODELS` (data, served by `GET /api/fleet/models`) says whether the board sets a
+model for a harness and which efforts it offers; a harness it cannot set is refused with a sentence and gets no value. The model is one word checked by
+`fleet.MODEL_RE` wherever it comes from (a route, `model_of`; the launcher will check it again, unit 2), because it reaches a command line. `GET /api/me`
+carries the value as `model`, so a change takes effect at the bot's next run. Only a human sets a bot's own value, and a human or an admin bot a
+role's. A role's default model applies to every bot whose harness the board sets, except where the harness has a shape of its own: opencode takes `provider/model`
+(`fleet.OPENCODE_MODEL`), so a role's bare `opus` is ignored for an opencode bot instead of failing its run. A model that has the right shape and that
+the harness still refuses is the launcher's to say in the run's outcome (unit 2); the board does not know each harness's model list.
+Design: `docs/model-and-usage.md`. Example: `app/fleet.py`, `model_of`.
+Not: a model list or an effort list kept in a page or in the launcher; a model read from a file or a column other than through `model_of`.
+Not yet: the launcher passes it (#1048), the Team tab sets and shows it (#1049).
+
 ### Where a bot runs
 One way: a bot has `runs`, `container` or `host`, in `fleet_bots`; unset means its machine's setting (`BOT_RUNTIME`). The rule
 is `fleet._runs_problem`: any operating system, a new bot or an existing one; `container` needs a container runtime on the
