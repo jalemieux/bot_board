@@ -132,7 +132,7 @@ function workList(d) {
   return box;
 }
 var WORK_NS = 'http://www.w3.org/2000/svg';
-function wsv(tag, attrs, text) {
+function workSvg(tag, attrs, text) {
   var el = document.createElementNS(WORK_NS, tag);
   Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] !== null && attrs[k] !== undefined) el.setAttribute(k, attrs[k]); });
   if (text !== undefined) el.textContent = text;
@@ -142,7 +142,7 @@ function workClip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, 
 // The network: bots on the left in their groups, tasks on the right in theirs, and only the lines that explain the state.
 function workNetwork(d, st) {
   var keep = workKeep(d, st.filt), sel = st.sel, W = 1000, bp = {}, tp = {}, pp = {};
-  var svg = wsv('svg', {'class': 'net', viewBox: '0 0 ' + W + ' 100', role: 'group', 'aria-label': 'Which bot works on which task, and what waits on whom'});
+  var svg = workSvg('svg', {'class': 'net', viewBox: '0 0 ' + W + ' 100', role: 'group', 'aria-label': 'Which bot works on which task, and what waits on whom'});
   var related = function (kind, id) {
     if (!sel) return true;
     if (sel.kind === kind && sel.id === id) return true;
@@ -154,7 +154,7 @@ function workNetwork(d, st) {
     return false;
   };
   var node = function (kind, id, label, ariaLabel) {
-    var g = wsv('g', {'class': 'h', tabindex: '0', role: 'button', 'aria-label': ariaLabel, 'aria-pressed': String(!!(sel && sel.kind === kind && sel.id === id))});
+    var g = workSvg('g', {'class': 'h', tabindex: '0', role: 'button', 'aria-label': ariaLabel, 'aria-pressed': String(!!(sel && sel.kind === kind && sel.id === id))});
     var press = function () { st.sel = sel && sel.kind === kind && sel.id === id ? null : {kind: kind, id: id}; st.redraw(); };
     g.addEventListener('click', press);
     g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); press(); } });
@@ -163,16 +163,16 @@ function workNetwork(d, st) {
   var y = 18;
   WORK_BOT_GROUPS.forEach(function (g) {
     var bs = d.bots.filter(function (b) { return b.state === g[0]; }); if (!bs.length) return;
-    svg.appendChild(wsv('text', {'class': 'hd', x: 10, y: y}, g[1] + ' · ' + bs.length)); y += 12;
+    svg.appendChild(workSvg('text', {'class': 'hd', x: 10, y: y}, g[1] + ' · ' + bs.length)); y += 12;
     bs.forEach(function (b) {
       var flag = b.state === 'idle' && b.awaited > 0, hh = flag ? 46 : 32, dim = !keep.bots[b.handle] || !related('bot', b.handle);
       bp[b.handle] = {x: 230, y: y + 16};
       var n = node('bot', b.handle, '', '@' + b.handle + ', ' + b.state_words);
       if (dim) n.setAttribute('class', 'h dim');
-      n.appendChild(wsv('rect', {'class': 'n' + (sel && sel.kind === 'bot' && sel.id === b.handle ? ' on' : ''), x: 8, y: y, width: 222, height: hh, rx: 14}));
-      n.appendChild(wsv('circle', {cx: 24, cy: y + 16, r: 5, style: 'fill:' + (b.state === 'busy' ? 'var(--good)' : b.state === 'blocked' ? 'var(--warn)' : 'var(--dim)')}));
-      n.appendChild(wsv('text', {x: 38, y: y + 20}, workClip('@' + b.handle + ' · ' + b.state.replace('_', ' '), 26)));
-      if (flag) n.appendChild(wsv('text', {'class': 'fl', x: 38, y: y + 38}, workClip('idle, ' + workPlural(b.awaited, 'task waits', 'tasks wait') + ' on it', 28)));
+      n.appendChild(workSvg('rect', {'class': 'n' + (sel && sel.kind === 'bot' && sel.id === b.handle ? ' on' : ''), x: 8, y: y, width: 222, height: hh, rx: 14}));
+      n.appendChild(workSvg('circle', {cx: 24, cy: y + 16, r: 5, style: 'fill:' + (b.state === 'busy' ? 'var(--good)' : b.state === 'blocked' ? 'var(--warn)' : 'var(--dim)')}));
+      n.appendChild(workSvg('text', {x: 38, y: y + 20}, workClip('@' + b.handle + ' · ' + b.state.replace('_', ' '), 26)));
+      if (flag) n.appendChild(workSvg('text', {'class': 'fl', x: 38, y: y + 38}, workClip('idle, ' + workPlural(b.awaited, 'task waits', 'tasks wait') + ' on it', 28)));
       svg.appendChild(n); y += hh + 6;
     });
     y += 10;
@@ -180,24 +180,24 @@ function workNetwork(d, st) {
   var people = [];
   d.waits_on.forEach(function (w) { if (w.kind === 'human' && !bp[w.who] && people.indexOf(w.who) < 0) people.push(w.who); });
   if (people.length) {
-    svg.appendChild(wsv('text', {'class': 'hd', x: 10, y: y}, 'People · ' + people.length)); y += 12;
+    svg.appendChild(workSvg('text', {'class': 'hd', x: 10, y: y}, 'People · ' + people.length)); y += 12;
     people.forEach(function (p) {
       pp[p] = {x: 230, y: y + 16};
       var n = node('person', p, '', '@' + p + ', a person'); if (!related('person', p)) n.setAttribute('class', 'h dim');
-      n.appendChild(wsv('rect', {'class': 'n' + (sel && sel.kind === 'person' && sel.id === p ? ' on' : ''), x: 8, y: y, width: 222, height: 32, rx: 14}));
-      n.appendChild(wsv('text', {x: 38, y: y + 20, style: 'fill:var(--human,var(--accent))'}, workClip('@' + p + ' · a person', 26)));
+      n.appendChild(workSvg('rect', {'class': 'n' + (sel && sel.kind === 'person' && sel.id === p ? ' on' : ''), x: 8, y: y, width: 222, height: 32, rx: 14}));
+      n.appendChild(workSvg('text', {x: 38, y: y + 20, style: 'fill:var(--human,var(--accent))'}, workClip('@' + p + ' · a person', 26)));
       svg.appendChild(n); y += 38;
     });
   }
   var left = y, ty = 18;
   WORK_TASK_GROUPS.forEach(function (g) {
     var ts = d.tasks.filter(function (t) { return t.state === g[0]; }); if (!ts.length) return;
-    svg.appendChild(wsv('text', {'class': 'hd', x: 560, y: ty}, g[1] + ' · ' + ts.length)); ty += 12;
+    svg.appendChild(workSvg('text', {'class': 'hd', x: 560, y: ty}, g[1] + ' · ' + ts.length)); ty += 12;
     ts.forEach(function (t) { tp[t.id] = {x: 560, y: ty + 24}; ty += 64; }); ty += 14;
   });
-  var edges = wsv('g', {});
+  var edges = workSvg('g', {});
   svg.insertBefore(edges, svg.firstChild);
-  var line = function (dd, a, extra, dim) { var p = wsv('path', Object.assign({d: dd, fill: 'none'}, a)); if (dim) p.setAttribute('class', 'dim'); edges.appendChild(p); return p; };
+  var line = function (dd, a, extra, dim) { var p = workSvg('path', Object.assign({d: dd, fill: 'none'}, a)); if (dim) p.setAttribute('class', 'dim'); edges.appendChild(p); return p; };
   d.tasks.forEach(function (t) {
     var p = tp[t.id], dim = !keep.tasks[t.id] || !related('task', t.id);
     if (t.owner && bp[t.owner]) { var a = bp[t.owner]; line('M' + a.x + ',' + a.y + ' C' + (a.x + 150) + ',' + a.y + ' ' + (p.x - 150) + ',' + p.y + ' ' + (p.x - 2) + ',' + p.y, {stroke: 'var(--ink)', 'stroke-width': 3}, 0, dim); }
@@ -216,14 +216,14 @@ function workNetwork(d, st) {
   d.tasks.forEach(function (t) {
     var p = tp[t.id], dim = !keep.tasks[t.id] || !related('task', t.id);
     var n = node('task', t.id, '', t.title + ', ' + t.state_words); if (dim) n.setAttribute('class', 'h dim');
-    n.appendChild(wsv('rect', {'class': 'n' + (sel && sel.kind === 'task' && sel.id === t.id ? ' on' : ''), x: p.x, y: p.y - 18, width: 330, height: 52, rx: 8,
+    n.appendChild(workSvg('rect', {'class': 'n' + (sel && sel.kind === 'task' && sel.id === t.id ? ' on' : ''), x: p.x, y: p.y - 18, width: 330, height: 52, rx: 8,
       style: t.state === 'blocked' ? 'stroke:var(--warn);stroke-width:2' : t.state === 'queued' ? 'stroke-dasharray:5 4' : null}));
-    n.appendChild(wsv('text', {x: p.x + 10, y: p.y, style: 'font-weight:600'}, workClip(t.title, 38)));
-    n.appendChild(wsv('text', {x: p.x + 10, y: p.y + 18, style: 'fill:var(--dim)'}, workClip((t.owner ? '@' + t.owner : 'nobody') + ' · ' + t.state + (t.stuck ? ' · stuck' : ''), 44)));
+    n.appendChild(workSvg('text', {x: p.x + 10, y: p.y, style: 'font-weight:600'}, workClip(t.title, 38)));
+    n.appendChild(workSvg('text', {x: p.x + 10, y: p.y + 18, style: 'fill:var(--dim)'}, workClip((t.owner ? '@' + t.owner : 'nobody') + ' · ' + t.state + (t.stuck ? ' · stuck' : ''), 44)));
     svg.appendChild(n);
   });
-  var defs = wsv('defs', {}), mk = wsv('marker', {id: 'workar', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto'});
-  mk.appendChild(wsv('path', {d: 'M0,0 L10,5 L0,10 z', fill: 'var(--warn)'})); defs.appendChild(mk); svg.appendChild(defs);
+  var defs = workSvg('defs', {}), mk = workSvg('marker', {id: 'workar', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto'});
+  mk.appendChild(workSvg('path', {d: 'M0,0 L10,5 L0,10 z', fill: 'var(--warn)'})); defs.appendChild(mk); svg.appendChild(defs);
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Math.max(left, ty, 60));
   return svg;
 }
