@@ -107,3 +107,53 @@ def prune() -> int:
                       f" ON CONFLICT(handle, day, harness, model) DO UPDATE SET runs=usage_days.runs+excluded.runs, {adds}",
                       (r["handle"], r["day"], r["harness"], r["model"], r["runs"], *(r[k] for k in COUNTS)))
         return c.execute("DELETE FROM usage_runs WHERE received_at<?", (cut,)).rowcount
+
+
+BY = ("bot", "workspace", "model", "day")
+DEFAULT_SINCE_DAYS = 30
+
+
+def _since(value) -> str:
+    """The first UTC day to count, as YYYY-MM-DD. None is DEFAULT_SINCE_DAYS ago; anything that is not a date or a UTC time is a 422."""
+    if value in (None, ""):
+        return _iso(datetime.now(timezone.utc) - timedelta(days=DEFAULT_SINCE_DAYS))[:10]
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        raise Refused(422, "since is a UTC date such as 2026-12-01") from None
+    if at.tzinfo is not None:
+        at = at.astimezone(timezone.utc)
+    return at.date().isoformat()
+
+
+def rollup(agent: dict, by: str = "bot", since=None) -> dict:
+    """What the bots' runs used, summed by `by` (bot, workspace, model or day) from `since` on. A human reads every bot (any human
+    manages every workspace); a bot reads only its own rows, whatever `by` says. A count nobody reported stays None, never zero,
+    and nothing here is a price: the numbers are what each bot's launcher reported, and the answer says so. Usage decides nothing."""
+    if by not in BY:
+        raise Refused(422, "by is one of " + ", ".join(BY))
+    if agent["kind"] == "human":
+        own = None
+    elif agent["kind"] in db.UNSCOPED_KINDS or agent["kind"] == "ci":
+        raise PermissionError("usage is read by a human, or by a bot for itself")
+    else:
+        own = agent["handle"]
+    day = _since(since)
+    key = {"bot": "u.handle", "model": "COALESCE(u.model,'')", "day": "u.day",
+           "workspace": "COALESCE(w.slug,'')"}[by]
+    sums = ", ".join(f"SUM(u.{k}) AS {k}" for k in COUNTS)
+    # runs and days are the same row shape: a run is one record, a day carries its own count
+    rows = ("SELECT handle, substr(at,1,10) AS day, COALESCE(model,'') AS model, 1 AS runs, " + ", ".join(COUNTS) +
+            " FROM usage_runs UNION ALL SELECT handle, day, model, runs, " + ", ".join(COUNTS) + " FROM usage_days")
+    q = (f"SELECT {key} AS key, SUM(u.runs) AS runs, {sums} FROM ({rows}) u LEFT JOIN agents a ON a.handle=u.handle"
+         " LEFT JOIN workspaces w ON w.id=a.workspace_id WHERE u.day>=?")
+    args: list = [day]
+    if own:
+        q += " AND u.handle=?"
+        args.append(own)
+    q += " GROUP BY 1 ORDER BY 1" if by in ("day", "model", "workspace") else " GROUP BY 1 ORDER BY runs DESC, 1"
+    out = [dict(r) for r in db.conn().execute(q, args)]
+    for r in out:
+        r["key"] = r["key"] or None        # no model or no workspace (a retired bot) is null, not an empty name
+    return {"by": by, "since": day, "rows": out, "reported_by_launchers": True,
+            "note": "Counts are what each bot's launcher reported. A count nobody reported is null, not zero. No price is kept."}
