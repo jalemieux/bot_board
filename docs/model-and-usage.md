@@ -20,7 +20,7 @@ code is written**: one real turn of each harness, and what it writes into the no
 
 | | model flag | effort | usage in the structured result |
 |---|---|---|---|
-| claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (`low` on sonnet and `medium` on opus accepted, appendix A.2; the others not yet tried) | `usage` of this invocation; `total_cost_usd` and `modelUsage` cumulative over a resumed session (appendix A.2) |
+| claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (`low` on sonnet and `medium` on opus accepted, appendix A.2; the others not yet tried) | `usage` of this invocation on a one-call turn (per call, in `iterations`, until a tool turn is seen); `total_cost_usd` and `modelUsage` cumulative over a resumed session (appendix A.2) |
 | codex | `-m` | a config key (`model_reasoning_effort`), to check | token counts on the turn's last event, to check |
 | opencode | `--model provider/model` (kept today) | a variant, to check | token counts per step, to check |
 | copilot | `--model`, to check | to check | possibly none: its `-s` output may report nothing |
@@ -207,7 +207,7 @@ Two turns through the snippet above: a first turn on `--model sonnet --effort lo
 - **`total_cost_usd` and `modelUsage` are cumulative over the resumed session.** On the second turn `modelUsage` held both models, the sonnet entry
   still carrying the first turn's numbers and the opus entry the second's, and `total_cost_usd` (0.0206986) was the sum of the two entries' `costUSD`
   (0.0067128 and 0.0139858). **A sum of `total_cost_usd` or of `modelUsage` across runs of one session counts the earlier runs again.** Unit 4 takes the
-  tokens from `usage` (per invocation) and, for the model, the keys of `modelUsage` that are new since the last run, or the model the launcher passed;
+  tokens from the sum of the `iterations` until a tool turn shows that `usage` itself is the invocation's total (then from `usage`), and, for the model, the keys of `modelUsage` that are new since the last run, or the model the launcher passed;
   it takes no cost from the result (the plan keeps no price table).
 - **Not yet seen:** whether `usage` sums the `iterations` of a turn or is the last call's (a turn that used tools has more than one; until one is seen,
   unit 4 takes the sum of the `iterations` if it wants a total); a result with `iterations` of more than one call, the shape when a model is refused, and a haiku run.
