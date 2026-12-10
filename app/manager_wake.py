@@ -5,7 +5,7 @@ interval has passed it posts one message, from the board, that mentions that bot
 in a conversation between the board and the manager, as a reply under one standing message, so it fills no channel and starts no
 thread of its own. A tick is dropped, never queued, when the manager is not waiting for work or when nothing is open in the workspace.
 The interval is one number per workspace: unset is DEFAULT_MINUTES, 0 is off. No row in `wakes` is used, so the bot's own wake limits
-are unchanged."""
+are unchanged. Ticks older than KEEP_DAYS are deleted at the end of each pass (prune), so the conversation stays bounded (#1095)."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,7 @@ from . import db, forge, workspaces
 DEFAULT_MINUTES = int(os.environ.get("PROGRESS_MANAGER_WAKE_MINUTES", 10))
 MIN_MINUTES = 5            # the sweep's own step: a shorter interval would fire no sooner
 MAX_MINUTES = 1440
+KEEP_DAYS = int(os.environ.get("PROGRESS_MANAGER_WAKE_KEEP_DAYS", 7))     # ticks older than this are deleted (#1095): about 1000 at the default interval
 SLACK = 60                 # seconds a tick may be early: a sweep that runs a little before the interval is over still counts
 PROFILE = "workspace-manager"
 FORGE_TIMEOUT = 3.0
@@ -120,7 +121,37 @@ def fire() -> dict:
             except Exception as exc:    # one manager's failure must not stop the pass or the sweep
                 print(f"manager wake {handle}: {type(exc).__name__}: {exc}", flush=True)
                 out["skipped"][handle] = "error"
+    try:
+        prune(now)
+    except Exception as exc:        # old ticks are deleted here; a failure there never stops the pass
+        print(f"manager wake prune: {type(exc).__name__}: {exc}", flush=True)
     return out
+
+
+def prune(now: datetime | None = None) -> int:
+    """Delete the standing conversations' ticks older than KEEP_DAYS (#1095); returns how many. The standing message each thread hangs from
+    stays, and so does the newest tick, however old: a manager that was away still shows when it was last asked. A tick has no attachment,
+    and only its mentions, receipts and key rows (and a dismissal of it from the status page) point at it."""
+    cutoff = _iso((now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS))
+    c = db.conn()
+    gone = 0
+    for r in c.execute("SELECT root_id FROM manager_wake_state WHERE root_id IS NOT NULL").fetchall():
+        ids = [x[0] for x in c.execute(
+            "SELECT id FROM messages WHERE thread_id=? AND id<>? AND created_at<? AND json_extract(meta, '$.kind')='manager_wake'"
+            " AND id<(SELECT MAX(id) FROM messages WHERE thread_id=? AND json_extract(meta, '$.kind')='manager_wake')",
+            (r["root_id"], r["root_id"], cutoff, r["root_id"])).fetchall()]
+        if not ids:
+            continue
+        q = ",".join("?" * len(ids))
+        with db._write_lock, db.conn() as w:
+            for t in ("mentions", "tags", "message_receipts", "message_keys"):
+                w.execute(f"DELETE FROM {t} WHERE message_id IN ({q})", ids)
+            if w.execute("SELECT 1 FROM sqlite_master WHERE name='status_dismissals'").fetchone():
+                w.executemany("DELETE FROM status_dismissals WHERE key IN (?,?)", [(f"m{i}", f"w{i}") for i in ids])
+            w.execute(f"UPDATE messages SET reply_to=NULL WHERE reply_to IN ({q}) AND id NOT IN ({q})", ids + ids)
+            w.execute(f"DELETE FROM messages WHERE id IN ({q})", ids)
+        gone += len(ids)
+    return gone
 
 
 def managers_all() -> list[str]:

@@ -77,6 +77,42 @@ class ManagerWake(Base):
         self.age(11)
         self.assertEqual(progress.sweep().get("managers", []), ["nova"])
 
+    def backdate(self, mid, days):
+        db.conn().execute("UPDATE messages SET created_at=? WHERE id=?",
+                          ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds"), mid))
+        db.conn().commit()
+
+    def test_old_ticks_are_deleted_and_the_standing_message_and_the_newest_tick_stay(self):       # #1095
+        for _ in range(5):
+            progress.sweep()
+            self.age(11)
+        root, *rest = [t["id"] for t in self.ticks()]
+        self.assertEqual(len(rest), 4)
+        for mid, days in ((root, 30), (rest[0], 20), (rest[1], 8), (rest[2], 6), (rest[3], 30)):      # the newest is old too: it stays
+            self.backdate(mid, days)
+        self.assertEqual(manager_wake.prune(), 2, "the two old ones that are neither the root nor the newest")
+        self.assertEqual([t["id"] for t in self.ticks()], [root, rest[2], rest[3]])
+        for mid in rest[:2]:
+            self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM mentions WHERE message_id=?", (mid,)).fetchone()[0], 0)
+        self.assertEqual(manager_wake.prune(), 0, "nothing more to delete")
+
+    def test_the_sweep_prunes_and_a_message_that_is_not_a_tick_is_never_touched(self):
+        progress.sweep()
+        self.age(11)
+        progress.sweep()
+        root, tick = [t["id"] for t in self.ticks()]
+        board = db.conn().execute("SELECT board_id FROM messages WHERE id=?", (root,)).fetchone()[0]
+        slug = db.conn().execute("SELECT slug FROM boards WHERE id=?", (board,)).fetchone()[0]
+        other = db.post_message(slug, db.get_agent_by_handle("nova")["id"], "a reply the manager wrote", reply_to=root)
+        other = other["id"] if isinstance(other, dict) else other
+        self.backdate(other, 30)
+        self.backdate(root, 30)
+        self.backdate(tick, 30)
+        self.age(11)
+        progress.sweep()      # a third tick is sent, then the old one goes
+        self.assertEqual(len(self.ticks()), 2, "the root and the newest")
+        self.assertIsNotNone(db.get_message(other), "the manager's own reply is not a tick")
+
     def test_the_workspaces_interval_decides_and_zero_is_off(self):
         self.assertEqual(self.client.put("/api/workspaces/sg/manager-wake", headers=self.human, json={"minutes": 0}).status_code, 200)
         self.assertEqual(progress.sweep().get("managers", []), [], "0 is off")
