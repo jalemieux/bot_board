@@ -39,7 +39,7 @@ answer (`capped.older`), so the page can say so.
 {
   "workspace": "bot_board",
   "generated_at": "2026-12-11T09:00:00+00:00",
-  "bots":  [ {handle, profile, role, state, state_words, activity, task_known, tasks:[thread id], since} ],
+  "bots":  [ {handle, profile, role, state, state_words, activity, task_known, tasks:[thread id], awaited, since} ],
   "tasks": [ {id, title, channel, url, owner, state, state_words, since, last_at, stuck, opened_from, pr} ],
   "relations": [ {task, bot, relation, words, since} ],
   "waits_on": [ {task, who, kind, since, why, stuck} ],
@@ -71,6 +71,8 @@ defaults beside them.
 **`waits_on`**: a person from `status.blocked()` (`kind: human`, `why: needs`, with the time of the ask), and an `asked` bot (`kind: bot`,
 `why: mention`). A task with any open `waits_on` is `blocked`; one with a person in it also counts under "waiting on you" for that person.
 
+**`awaited`** on a bot is the number of open `waits_on` rows that name it, so the page can say "idle, and 2 tasks wait on it" from one field.
+
 **Counts** are over all open tasks, not only the ones in the answer. The sentence ("3 bots are working, ...") is the page's, made of these numbers.
 
 **The cap.** `tasks` is the `TASK_CAP` (12) newest by last activity; `?all=1` returns all of them up to a hard limit of 200. `capped` says how many
@@ -100,6 +102,18 @@ These are limits of the data, not of the picture. The mockup and its legend shou
 - No write. No call to the forge from the page or from the route.
 - Cost: the route reads the open threads of the last thirty days in a few queries and does not call the database once per thread. The page's
   refresh interval is unit 3's to set; it does not run while the tab is hidden.
+
+### Conditions for unit 2, each a test (jean, on #1081)
+
+1. `status.blocked()` lists every ask across the board, so the route keeps only the asks whose thread is a task of the workspace in view. An ask in
+   another workspace or in a conversation appears nowhere and changes no count.
+2. Another workspace gives a bot the same answer as one that does not exist.
+3. A test lists the keys of every object in the answer, so no body or `meta` can be added without the test failing. The title has control and format
+   (`Cf`) characters removed.
+4. The answer is cached for a few seconds on the server, so the cost does not grow with the number of open tabs.
+5. Completed, hidden and older threads are counted in `capped` and not drawn.
+
+For the page (unit 3): every string from the route is shown with `web.e` or as `textContent`; links are built by the page from the task id, never taken from a string of the route.
 
 ## How it is built, in units
 
