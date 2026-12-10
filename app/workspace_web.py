@@ -643,17 +643,43 @@ function teamView(w) {
   var slot = h('div'); root.appendChild(slot);
   Promise.all([
     api('GET', '/api/workspaces/' + encodeURIComponent(w.slug) + '/knowledge/team/agreement.md').then(function (d) { return d.document; }, function () { return null; }),
-    api('GET', '/api/workspaces/' + encodeURIComponent(w.slug) + '/team').then(function (d) { return d.team; }, function () { return {roles: []}; }),
-    api('GET', '/api/fleet').then(function (d) { return d.hosts; }, function () { return []; }),
     proposalDocs(w),
     agreementRevision(w),
     api('GET', '/api/workspaces').then(function (d) { return d.moderator || {}; }, function () { return {}; })
   ]).then(function (r) {
     slot.appendChild(repositoryCard(w));
     slot.appendChild(agreementCard(w, r[0]));
-    slot.appendChild(changeBox(w, r[0] ? r[0].revision : r[4], r[5]));
-    if (r[3].length) slot.appendChild(proposalsView(w, r[0], r[3], r[4]));
-    slot.appendChild(rolesView(w, r[1].roles || [], r[2]));
+    slot.appendChild(changeBox(w, r[0] ? r[0].revision : r[2], r[3]));
+    if (r[1].length) slot.appendChild(proposalsView(w, r[0], r[1], r[2]));
+    // The Bots section draws itself, and again after an action, in place instead of a page reload (#1068). One fetch, one failure rule:
+    // the first draw falls back to an empty team and no machines; a later one keeps what is on the page.
+    var box = h('div'), timers = [];
+    slot.appendChild(box);
+    var load = function () {
+      return Promise.all([
+        api('GET', '/api/workspaces/' + encodeURIComponent(w.slug) + '/team').then(function (d) { return d.team; }, function () { return null; }),
+        api('GET', '/api/fleet').then(function (d) { return d.hosts; }, function () { return null; })
+      ]).then(function (x) {
+        var old = box.firstChild;
+        if (old && (!x[0] || !x[1])) return;
+        var v = rolesView(w, (x[0] || {roles: []}).roles || [], x[1] || [], soon);
+        if (old && old.out && old.out.textContent) note(v.out, old.out.textContent, old.out.className === 'msg-ok');      // what the page says now
+        box.replaceChildren(v);
+      });
+    };
+    // After an action the keeper needs a few seconds: refresh a few times. One set of timers: a new action replaces the last one's,
+    // and a section being typed in is left alone.
+    var soon = function () {
+      timers.forEach(clearTimeout);
+      timers = [2500, 7000, 15000].map(function (ms) {
+        return setTimeout(function () {
+          var a = document.activeElement;
+          if (a && a.closest && a.closest('section.roles') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+          load();
+        }, ms);
+      });
+    };
+    load();
   });
 }
 // A proposed change to the agreement (#646): the admin bot saves the whole proposed text as team/proposals/<thread id>.md,
@@ -1107,13 +1133,15 @@ function botsTable(bots, ctx) {
   return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Harness', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
     h('tbody', null, botRows(bots, ctx)));
 }
-function rolesView(w, roles, hosts) {
+function rolesView(w, roles, hosts, reload) {
   var mine = [], reporting = hosts.filter(function (x) { return x.reporting; });
   hosts.forEach(function (hst) { hst.bots.forEach(function (b) { if (b.workspace === w.slug) { b._host = hst.name; mine.push(b); } }); });
   var sec = h('section', {'class': 'roles'}), out = h('p', {'class': 'sub', role: 'status'});
+  sec.out = out;      // so a refreshed section can carry the last status line over
   var isUp = botUp;
   var said = function (text, ok) { note(out, text, ok); };
-  var again = function () { setTimeout(function () { location.reload(); }, 2500); };
+  // after an action the page refreshes this section in place (`reload`, #1068); built without it, the page reloads as it did
+  var again = function () { if (reload) reload(); else setTimeout(function () { location.reload(); }, 2500); };
   var ctx = {
     w: w, hosts: reporting, allHosts: hosts, said: said, again: again,
     canAct: !!(ME && w.can_manage && !w.archived),
