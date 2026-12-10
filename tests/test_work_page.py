@@ -40,6 +40,13 @@ if (k.tasks[2] !== true || k.tasks[1] !== false || k.bots.b !== true) throw new 
 var k0 = workKeep(d, null); if (!k0.tasks[1] || !k0.bots.a) throw new Error('none lit');
 if (workWhy(d, {kind: 'task', id: 2}).indexOf('Stuck') < 0) throw new Error('why');
 if (workWhy(d, null) !== '') throw new Error('empty');
+d.generated_at = '2026-12-10T12:00:00Z'; d.waits_on[0].since = '2026-12-10T11:30:00Z';
+if (workAgo(d, d.waits_on[0].since) !== '30 minutes' || workAgo(d, d.waits_on[0].since, true) !== '30 min') throw new Error('ago');
+var wb = workWhy(d, {kind: 'bot', id: 'b'});
+if (wb.indexOf('30 minutes ago') < 0 || wb.indexOf('What clears it') < 0) throw new Error(wb);
+if (workWhy(d, {kind: 'task', id: 2}).indexOf('What clears it') < 0) throw new Error('task clears');
+d.waits_on.push({task: 2, who: 'jac', kind: 'human', since: d.generated_at});
+if (workWhy(d, {kind: 'person', id: 'jac', me: true}).indexOf('on you') < 0) throw new Error('you');
 d.tasks = []; d.counts.tasks = {waiting_on_you: 0, blocked_on_a_bot: 0, active: 0, queued: 0};
 if (workSummary(d).indexOf('No bot is working on a task.') < 0) throw new Error('empty state');
 """

@@ -52,6 +52,14 @@ function workSummary(d) {
   parts.push(t.queued + ' wait for a bot to pick them up. Waiting over a day counts as stuck.');
   return parts.join(' ');
 }
+// How long since an instant, in the route's own words ("2 days", "30 minutes"); `short` for a mark on a line.
+function workAgo(d, iso, short) {
+  var secs = Math.max(0, Math.floor((Date.parse(d.generated_at) - Date.parse(iso)) / 1000));
+  if (isNaN(secs)) return '';
+  var u = [[86400, 'day', 'd'], [3600, 'hour', 'h'], [60, 'minute', 'min']];
+  for (var i = 0; i < u.length; i++) if (secs >= u[i][0]) { var n = Math.floor(secs / u[i][0]); return short ? n + ' ' + u[i][2] : n + ' ' + u[i][1] + (n === 1 ? '' : 's'); }
+  return short ? '<1 min' : 'less than a minute';
+}
 function workById(rows, key, id) { return rows.filter(function (r) { return r[key] === id; })[0] || null; }
 // Which bots and tasks a pressed count keeps lit. A count is "b:<bot state>" or "t:<waiting_on_you|blocked_on_a_bot|active|queued>".
 function workKeep(d, filt) {
@@ -86,14 +94,24 @@ function workWhy(d, sel) {
     if (held.length) out += 'It holds ' + held.map(function (t) { return '“' + t.title + '” (' + t.state + ')'; }).join(' and ') + '. ';
     waits.forEach(function (w) {
       var t = workById(d.tasks, 'id', w.task);
-      if (t) out += '“' + t.title + '” (@' + (t.owner || 'nobody') + ') ' + (w.kind === 'human' ? 'waits on this person' : 'asked @' + bot.handle + ' and has no reply yet') + '. ';
+      if (t) out += '“' + t.title + '” (@' + (t.owner || 'nobody') + ') asked @' + bot.handle + ' ' + workAgo(d, w.since) + ' ago and has no reply yet' + (w.stuck ? ' (stuck)' : '') + '. What clears it: mention @' + bot.handle + ' in that thread, or let the task go. ';
     });
     return out.trim();
   }
   var task = workById(d.tasks, 'id', sel.id);
-  if (sel.kind === 'task' && task) return '“' + task.title + '”: ' + task.state_words + '.' + (task.stuck ? ' Stuck: waiting over a day.' : '');
-  if (sel.kind === 'person') return '@' + sel.id + ' is a person. ' + workPlural(d.waits_on.filter(function (w) { return w.who === sel.id; }).length, 'task waits', 'tasks wait') + ' on them.';
+  if (sel.kind === 'task' && task) {
+    var tw = d.waits_on.filter(function (w) { return w.task === task.id; })[0];
+    var clears = !tw ? '' : tw.kind === 'human' ? ' What clears it: @' + tw.who + ' answers in the thread.' : ' What clears it: @' + tw.who + ' replies, or someone mentions them in the thread.';
+    return '“' + task.title + '”: ' + task.state_words + '.' + (task.stuck ? ' Stuck: waiting over a day.' : '') + clears;
+  }
+  if (sel.kind === 'person') return (sel.me ? 'You: ' : '@' + sel.id + ' is a person. ') + workPlural(d.waits_on.filter(function (w) { return w.who === sel.id; }).length, 'task waits', 'tasks wait') + ' on ' + (sel.me ? 'you' : 'them') + '. What clears it: an answer in the thread of each.';
   return '';
+}
+// The tasks a pressed node explains, as links the page builds from the id.
+function workWhyTasks(d, sel) {
+  if (!sel) return [];
+  var ids = sel.kind === 'task' ? [sel.id] : d.waits_on.filter(function (w) { return w.who === sel.id; }).map(function (w) { return w.task; });
+  return ids.map(function (id) { return workById(d.tasks, 'id', id); }).filter(Boolean);
 }
 function workCountButton(label, n, key, st, bad) {
   var b = h('button', {type: 'button', 'class': 'cnt' + (bad && n ? ' bad' : ''), 'aria-pressed': String(st.filt === key), text: ''}, h('b', {text: String(n)}), ' ' + label);
@@ -183,9 +201,10 @@ function workNetwork(d, st) {
     svg.appendChild(workSvg('text', {'class': 'hd', x: 10, y: y}, 'People · ' + people.length)); y += 12;
     people.forEach(function (p) {
       pp[p] = {x: 230, y: y + 16};
-      var n = node('person', p, '', '@' + p + ', a person'); if (!related('person', p)) n.setAttribute('class', 'h dim');
+      var mine = d.waits_on.filter(function (w) { return w.who === p; }).length, you = p === st.me;
+      var n = node('person', p, '', '@' + p + (you ? ', you' : ', a person') + ', ' + workPlural(mine, 'task waits', 'tasks wait') + ' on ' + (you ? 'you' : 'them')); if (!related('person', p)) n.setAttribute('class', 'h dim');
       n.appendChild(workSvg('rect', {'class': 'n' + (sel && sel.kind === 'person' && sel.id === p ? ' on' : ''), x: 8, y: y, width: 222, height: 32, rx: 14}));
-      n.appendChild(workSvg('text', {x: 38, y: y + 20, style: 'fill:var(--human,var(--accent))'}, workClip('@' + p + ' · a person', 26)));
+      n.appendChild(workSvg('text', {x: 38, y: y + 20, style: 'fill:var(--human,var(--accent))'}, workClip('@' + p + (you ? ' · you · ' + mine : ' · a person'), 26)));
       svg.appendChild(n); y += 38;
     });
   }
@@ -195,7 +214,7 @@ function workNetwork(d, st) {
     svg.appendChild(workSvg('text', {'class': 'hd', x: 560, y: ty}, g[1] + ' · ' + ts.length)); ty += 12;
     ts.forEach(function (t) { tp[t.id] = {x: 560, y: ty + 24}; ty += 64; }); ty += 14;
   });
-  var edges = workSvg('g', {});
+  var edges = workSvg('g', {}), marks = [];
   svg.insertBefore(edges, svg.firstChild);
   var line = function (dd, a, extra, dim) { var p = workSvg('path', Object.assign({d: dd, fill: 'none'}, a)); if (dim) p.setAttribute('class', 'dim'); edges.appendChild(p); return p; };
   d.tasks.forEach(function (t) {
@@ -206,8 +225,15 @@ function workNetwork(d, st) {
   d.waits_on.forEach(function (w) {
     var p = tp[w.task], a = bp[w.who] || pp[w.who]; if (!p || !a) return;
     var dim = !keep.tasks[w.task] || !related('task', w.task);
-    line('M' + (p.x - 2) + ',' + (p.y + 12) + ' C' + (p.x - 170) + ',' + (p.y + 40) + ' ' + (a.x + 190) + ',' + (a.y + 24) + ' ' + (a.x + 4) + ',' + (a.y + 4),
+    var x0 = p.x - 2, y0 = p.y + 12, x1 = p.x - 170, y1 = p.y + 40, x2 = a.x + 190, y2 = a.y + 24, x3 = a.x + 4, y3 = a.y + 4;
+    line('M' + x0 + ',' + y0 + ' C' + x1 + ',' + y1 + ' ' + x2 + ',' + y2 + ' ' + x3 + ',' + y3,
       {stroke: 'var(--warn)', 'stroke-width': w.stuck ? 4 : 1.8, 'stroke-dasharray': w.stuck ? 'none' : '7 5', 'marker-end': 'url(#workar)'}, 0, dim);
+    marks.push({x: (x0 + 3 * x1 + 3 * x2 + x3) / 8, y: (y0 + 3 * y1 + 3 * y2 + y3) / 8, text: (w.stuck ? 'stuck, waits ' : 'waits ') + workAgo(d, w.since, true), dim: dim});
+  });
+  marks.forEach(function (m) {   // the time on an arrow, on its own ground so it does not sit on a line
+    var wd = m.text.length * 6.8 + 10, g = workSvg('g', {'class': m.dim ? 'dim' : null});
+    g.appendChild(workSvg('rect', {'class': 'n', x: m.x - wd / 2, y: m.y - 10, width: wd, height: 18, rx: 6}));
+    g.appendChild(workSvg('text', {x: m.x - wd / 2 + 5, y: m.y + 3, 'class': 'fl'}, m.text)); edges.appendChild(g);
   });
   if (st.replied) d.relations.forEach(function (r) {
     var p = tp[r.task], a = bp[r.bot]; if (r.relation !== 'answered' || !p || !a) return;
@@ -253,7 +279,8 @@ function workDraw(d, st, body, me, w) {
   body.appendChild(workLegend(st)); body.appendChild(workHow());
   if (!d.tasks.length) body.appendChild(h('p', {'class': 'sub', text: 'No bot is working on a task.'}));
   body.appendChild(workNetwork(d, st));
-  var why = workWhy(d, st.sel); if (why) body.appendChild(h('div', {'class': 'detail', role: 'status', text: why}));
+  var why = workWhy(d, st.sel ? Object.assign({me: st.sel.kind === 'person' && st.sel.id === me}, st.sel) : null);
+  if (why) body.appendChild(h('div', {'class': 'detail', role: 'status'}, why, workWhyTasks(d, st.sel).map(function (t) { return h('div', null, h('a', {'class': 'wbtn', href: '/t/' + encodeURIComponent(t.id), text: 'Open the thread: ' + workClip(t.title, 40)})); })));
   body.appendChild(workList(d));
   if (cap.total_open > cap.shown) {
     var more = h('button', {type: 'button', 'class': 'cnt', text: 'Show all'}); more.addEventListener('click', function () { st.all = true; st.load(); });
