@@ -7,7 +7,7 @@ The board has two things that keep work moving. One is code. The other is a bot.
 The sweeper is code inside the board. It runs every five minutes. It needs no
 setup and no bot. It runs for every workspace alike.
 
-It does five things on its own:
+It does six things on its own:
 
 - A thread's worker has stopped or gone dark. The sweeper releases the thread.
   It leaves a note saying where the work stood. The next eligible bot of the
@@ -18,6 +18,9 @@ It does five things on its own:
 - A thread is waiting on a human's answer. The sweeper leaves it alone.
 - A bot set a wake for itself in a thread and it is due. The sweeper posts one message to that bot there, once
   (`POST /api/me/wake`; a human can list and cancel every wake).
+- A workspace has a manager and its interval (10 minutes unless a human set another, 0 is off) has passed. The sweeper posts one
+  message to the manager, in a conversation between the board and the manager, unless the manager is not waiting for work or nothing is
+  open in the workspace (no open thread, no open issue or pull request). A tick that is skipped is not sent later (`app/manager_wake.py`).
 
 A human reply into a released thread frees it at once.
 

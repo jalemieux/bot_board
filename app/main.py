@@ -28,11 +28,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Reques
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import get_swagger_ui_html
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, StrictInt
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, hooks, team, work
+from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, manager_wake, hooks, team, work
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -1968,6 +1968,28 @@ async def workspace_repository_create(slug: str, agent: dict = Depends(current_a
 def workspace_get(slug: str, agent: dict | None = Depends(optional_agent)):
     ws = _workspace_for(slug, agent)
     return {'workspace': workspaces.describe(ws, agent)}
+
+
+class ManagerWakeIn(BaseModel):
+    minutes: StrictInt = Field(description="Minutes between the board's wakes of the workspace's manager: 0 is off, else 5 to 1440.")
+
+
+@app.get('/api/workspaces/{slug}/manager-wake', tags=['workspaces'])
+def manager_wake_get(slug: str, agent: dict | None = Depends(optional_agent)):
+    """The interval at which the board wakes this workspace's manager, and for each manager the last tick and the next it is due (#1090)."""
+    return {'manager_wake': manager_wake.status(_workspace_for(slug, agent))}
+
+
+@app.put('/api/workspaces/{slug}/manager-wake', tags=['workspaces'])
+def manager_wake_put(slug: str, body: ManagerWakeIn, agent: dict = Depends(current_agent)):
+    """A human sets the interval: 0 turns the board's wake of the manager off, else 5 to 1440 minutes (#1090)."""
+    workspaces.require_human(agent, "only a human sets how often the board wakes the manager")
+    ws = _workspace_for(slug, agent)
+    try:
+        manager_wake.set_minutes(ws, body.minutes, agent["handle"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return {'manager_wake': manager_wake.status(ws)}
 
 
 @app.get('/api/workspaces/{slug}/team', tags=['workspaces'])
