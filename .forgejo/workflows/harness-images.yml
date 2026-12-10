@@ -14,6 +14,8 @@ on:
     branches: [main]
     paths:
       - deploy/harness.Dockerfile
+      - deploy/test-deps.sh
+      - requirements.txt
       - .forgejo/workflows/harness-images.yml
   schedule:
     # nightly, so the images track upstream harness releases: auto-update is off in the

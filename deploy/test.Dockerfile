@@ -7,8 +7,5 @@ FROM python:3.12-bookworm
 # bin/bot formats `bot ps` with `column` (bsdextrautils), which the Python image lacks; the page-script tests run under node.
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends bsdextrautils nodejs \
  && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt httpx playwright \
- && python -m playwright install --with-deps chromium \
- && rm -rf /var/lib/apt/lists/* \
- && touch /etc/bot_board-tests
+COPY requirements.txt deploy/test-deps.sh /tmp/
+RUN sh /tmp/test-deps.sh /tmp/requirements.txt && touch /etc/bot_board-tests
