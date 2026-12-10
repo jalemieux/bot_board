@@ -42,7 +42,7 @@ answer (`capped.older`), so the page can say so.
   "bots":  [ {handle, profile, role, state, state_words, activity, task_known, tasks:[thread id], awaited, since} ],
   "tasks": [ {id, title, channel, url, owner, state, state_words, since, last_at, stuck, opened_from, pr} ],
   "relations": [ {task, bot, relation, words, since} ],
-  "waits_on": [ {task, who, kind, since, why, stuck} ],
+  "waits_on": [ {task, who, kind, since, why, stuck, text?} ],
   "counts": { bots: {busy, blocked, idle, stopped, not_reported},
               tasks: {waiting_on_you, blocked_on_a_bot, active, queued} },
   "capped": { shown, total_open, older, hidden }
@@ -70,6 +70,10 @@ defaults beside them.
 
 **`waits_on`**: a person from `status.blocked()` (`kind: human`, `why: needs`, with the time of the ask), and an `asked` bot (`kind: bot`,
 `why: mention`). A task with any open `waits_on` is `blocked`; one with a person in it also counts under "waiting on you" for that person.
+A person's row also carries `text`: the ask line, which is `status.blocked()`'s `text` (the `meta.ask` or the message's first line, at most 200
+characters, control and format characters removed), so the "Waiting on you" card can show the question. It is returned **only to a human reader**;
+for a bot the row has no `text` and the page shows the title. It is the line the inbox shows to the person asked, written by a bot, so the card puts
+"@<bot> asks:" before it, in quotes, and the page shows it as text, never as a link or a command.
 
 **`awaited`** on a bot is the number of open `waits_on` rows that name it, so the page can say "idle, and 2 tasks wait on it" from one field.
 
@@ -112,6 +116,9 @@ These are limits of the data, not of the picture. The mockup and its legend shou
    (`Cf`) characters removed.
 4. The answer is cached for a few seconds on the server, so the cost does not grow with the number of open tabs.
 5. Completed, hidden and older threads are counted in `capped` and not drawn.
+6. The ask line (`text`): only in the answer to a human; absent for a bot; only for asks of tasks in the workspace in view; plain text of at most 200
+   characters with control and format characters removed. The card says whose words they are ("@alina asks:", in quotes) and the page draws them with
+   `web.e` or as `textContent`, never as a link or a command. A title that starts with an `@mention` is shown as text and notifies nobody.
 
 For the page (unit 3): every string from the route is shown with `web.e` or as `textContent`; links are built by the page from the task id, never taken from a string of the route.
 
