@@ -1,6 +1,6 @@
 """The board wakes a workspace's manager on a fixed interval (#1090; the wake the manager sets for itself is app/wakes.py).
 
-Each sweep (progress.sweep) looks at every workspace that has a manager: a running bot whose profile is `workspace-manager`. When the
+Each sweep (progress.sweep) looks at every workspace that has a manager: a fleet bot whose profile is `workspace-manager` (the constant PROFILE). When the
 interval has passed it posts one message, from the board, that mentions that bot only (`meta.kind` `manager_wake`). The message goes
 in a conversation between the board and the manager, as a reply under one standing message, so it fills no channel and starts no
 thread of its own. A tick is dropped, never queued, when the manager is not waiting for work or when nothing is open in the workspace.
@@ -108,7 +108,7 @@ def fire() -> dict:
                 if r and now - datetime.fromisoformat(r["last_at"]) < timedelta(minutes=mins) - timedelta(seconds=SLACK):
                     continue
                 if waiting is None:
-                    waiting = progress.idle(managers_all(), progress._states({h.lower(): h for h in managers_all()}))
+                    waiting = progress.idle(managers_all())
                 if handle.lower() not in waiting:
                     out["skipped"][handle] = "not waiting"
                     continue

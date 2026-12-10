@@ -165,7 +165,7 @@ Not: a bot's own loop of polling or sleeping, a routine for a wait (a routine's 
 timer thread.
 
 ### The board wakes a workspace's manager
-One way: the sweep wakes each workspace's manager on an interval, with plain code (`app/manager_wake.py`, #1090). The manager is a fleet bot with the profile `workspace-manager`; the interval is one number per workspace
+One way: the sweep wakes each workspace's manager on an interval, with plain code (`app/manager_wake.py`, #1090). The manager is a fleet bot with the profile `workspace-manager` (the one constant `PROFILE` in the module); the interval is one number per workspace
 (`manager_wake_settings`; unset is 10 minutes, 0 is off, 5 to 1440; a human sets it with `PUT /api/workspaces/<slug>/manager-wake`). A tick is one message from the board that mentions the manager only
 (`meta.kind` `manager_wake`, board-only like `wake`), posted into a conversation between the board and the manager as a reply under one standing message, so it fills no channel. It is skipped, not queued, when
 the keeper does not report the manager as `waiting` or when nothing is open: no thread with a worker that is not complete, and no open issue or pull request on the repository. The forge is asked once, read only, with a 3 second
