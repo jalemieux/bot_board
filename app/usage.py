@@ -94,6 +94,8 @@ def prune() -> int:
     """Fold the records older than KEEP_DAYS into usage_days (one row per bot, day, harness and model: the sums, UTC days),
     then delete them. A sum over runs that reported nothing stays None. Returns the number of records folded."""
     cut = _iso(datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS))
+    if db.conn().execute("SELECT 1 FROM usage_runs WHERE received_at<? LIMIT 1", (cut,)).fetchone() is None:
+        return 0                # nothing old: the sweep writes nothing, as it does every five minutes
     sums = ", ".join(f"SUM({k}) AS {k}" for k in COUNTS)
     with db._write_lock, db.conn() as c:
         rows = c.execute(f"SELECT handle, substr(at,1,10) AS day, harness, COALESCE(model,'') AS model, COUNT(*) AS runs, {sums}"

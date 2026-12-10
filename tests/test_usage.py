@@ -226,6 +226,18 @@ class Launcher(unittest.TestCase):
         rows, state, _ = self.run_steps("claude", [step])
         self.assertEqual(len(self.spool(state)), 1, "kept for the next run")
 
+    def test_posting_with_no_board_in_the_environment_is_not_an_error(self):     # CI has none, and a launcher runs under set -u
+        import subprocess, tempfile
+        src = (ROOT / "bin/bot").read_text()
+        fn = src[src.index("post_usage() {"):src.index("\n}\n", src.index("post_usage() {")) + 3]
+        with tempfile.TemporaryDirectory() as d:
+            spool = Path(d) / "usage.spool"
+            spool.write_text('{"run_id": "a", "harness": "claude"}\n')
+            env = {k: v for k, v in os.environ.items() if k not in ("BOARD", "BOARD_TOKEN")}
+            r = subprocess.run(["bash", "-euc", fn + '\nSTATE=$1; post_usage', "x", d], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(spool.read_text(), "the record is kept for a run that has a board")
+
     def test_the_spool_is_capped_and_drops_the_oldest(self):
         step = self.claude_step({"claude-sonnet-5-5": {}}, [self.it(1, 1, 1, 1)])
         rows, state, _ = self.run_steps("claude", [step] * 3)

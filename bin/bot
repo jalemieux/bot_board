@@ -1478,7 +1478,7 @@ opencode_run() {
 # run. A 2xx removes a record; so does any 4xx (an older board answers 404, a cap 429, a refused value 422): one try, then
 # drop. A network error or a 5xx stops the pass and keeps the rest for the next run. The records hold no prompt, reply or token.
 post_usage() {
-  [ -s "$STATE/usage.spool" ] || return 0
+  [ -s "$STATE/usage.spool" ] && [ -n "${BOARD:-}" ] || return 0
   python3 - "$BOARD" "${TOKFILE:-/dev/null}" "$STATE/usage.spool" <<'PY' || true
 import json, os, sys, urllib.request, urllib.error
 board, tokfile, sp = sys.argv[1:4]
