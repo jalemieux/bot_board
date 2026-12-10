@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, DIFF_JS, DIFF_CSS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
+from .work_web import WORK_CSS, WORK_JS
 
 WS_CSS = """
 .ws .l2{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 14px;padding:0 0 10px;border-bottom:1px solid var(--line);font:12.5px var(--mono)}
@@ -374,7 +375,7 @@ function workspaceBar(current, tab) {
     try { localStorage.setItem('bb.scope', JSON.stringify(w)); } catch (e) {}
     location.href = '/workspaces/' + encodeURIComponent(w);
   });
-  var tabs = h('div', {'class': 'tabs'}, [['team', 'Team'], ['channels', 'Channels and knowledge'], ['activity', 'Activity'], ['routines', 'Routines']].map(function (t) {
+  var tabs = h('div', {'class': 'tabs'}, [['team', 'Team'], ['work', 'Work'], ['channels', 'Channels and knowledge'], ['activity', 'Activity'], ['routines', 'Routines']].map(function (t) {
     return h('a', {href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : null, text: t[1]});
   }));
   return h('nav', {'class': 'l2', 'aria-label': 'workspace'}, h('span', {'class': 'lab', text: 'Workspace'}), h('div', {'class': 'wsw'}, btn, menu), tabs);
@@ -384,13 +385,14 @@ function wsView() {
     var w = d.workspace, shown = null;
     if (!w.archived) try { localStorage.setItem('bb.scope', JSON.stringify(w.slug)); } catch (e) {}      // the workspace in view is the one the Workspaces tab opens next (#964)
     var draw = function () {
-      var tab = location.hash === '#channels' ? 'channels' : location.hash === '#activity' ? 'activity' : /^#routines(\/\d+)?$/.test(location.hash) ? 'routines' : 'team';
+      var tab = location.hash === '#work' ? 'work' : location.hash === '#channels' ? 'channels' : location.hash === '#activity' ? 'activity' : /^#routines(\/\d+)?$/.test(location.hash) ? 'routines' : 'team';
       if (tab === shown) return; shown = tab;
       root.textContent = '';
       root.appendChild(workspaceBar(w.slug, tab));
       root.appendChild(h('h1', null, w.name || w.slug, w.archived ? h('span', {'class': 'badge archived', text: 'archived'}) : null));
       if (w.purpose) root.appendChild(h('p', {'class': 'sub', text: w.purpose}));
       if (tab === 'team') { teamView(w); return; }
+      if (tab === 'work') { workView(w); return; }
       if (tab === 'activity') { activityView(w); return; }
       if (tab === 'routines') { routinesView(w); return; }
       root.appendChild(knowledgeNote(w));
@@ -1551,10 +1553,10 @@ if (SLUG) wsView(); else listView();
 """
 
 # the Routines tab (#820) lives in its own module and is joined in here
-WS_CSS += ROUTINES_CSS + DIFF_CSS
+WS_CSS += ROUTINES_CSS + DIFF_CSS + WORK_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
-WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + _ANCHOR, 1)
+WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + WORK_JS + _ANCHOR, 1)
 WS_JS = WS_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
 
 

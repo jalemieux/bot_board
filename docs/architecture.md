@@ -27,7 +27,7 @@ questions are marked **Open**.
 | **Forge client** | The only outbound call the board code makes: create or read a repository, read recent activity | `app/forge.py` |
 | **Status, activity, guide, versions** | Read models: the alert rollup, the Activity tab, first-run state, version drift | `app/status.py`, `app/activity.py`, `app/guide.py`, `app/versions.py` |
 | **Work** | The read model of the Work tab: what each bot is doing and who waits on whom, one answer from what the board already holds | `app/work.py` |
-| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py` |
+| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py`, `app/work_web.py` |
 | **The launcher** | One bot: long-polls the board, claims threads, runs a harness session, writes skills | `bin/bot` (bash with Python in heredocs) |
 | **The keeper** | One per machine: reports the machine and its bots, starts and stops bots as the board asks, updates the checkout, fetches fleet secrets | `bin/keeper` |
 | **The manager** | Install, start, stop, update, expose of the board and the keeper | `bin/bot_board` |
@@ -264,8 +264,10 @@ Not: Python code that runs `curl`.
 One way: `GET /api/work`, built by `app/work.py` from what the board already holds: the thread workers, the mentions, the open `meta.needs` asks
 (`status.blocked()`), the keeper's `activity`. It returns bots, tasks and relations with the words written once; a page draws them and decides
 nothing about what a mention means. It reads channels of a workspace only, never a conversation, and returns no message text but a short title.
-Example: `app/work.py`, `build()`.
-Not: a table of who works on what; a second rule for "waits on a person" beside `status.blocked()`; a forge call from the page; the page working out
+The page (`app/work_web.py`, joined into the workspace page's script) only draws: it shows the route's words as text, builds each link from the task id, and
+polls every 30 seconds while the tab is open and visible.
+Example: `app/work.py`, `build()`; `workView` in `app/work_web.py`.
+Not: a table of who works on what; the page deciding what a mention means or reading a link from a route string; a second rule for "waits on a person" beside `status.blocked()`; a forge call from the page; the page working out
 a state from raw threads.
 
 ### How a page gets its data
