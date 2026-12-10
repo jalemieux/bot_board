@@ -1030,7 +1030,7 @@ function drawer(b, up, ctx) {
   act('role…', function () {
     var sel = h('select', {'aria-label': 'profile'}), fresh = h('input', {type: 'checkbox', id: 'dfresh'});
     api('GET', '/api/profiles').then(function (r) { r.profiles.forEach(function (x) { var o = h('option', {value: x.name, text: x.name}); if (x.name === (b.profile || '')) o.selected = true; sel.appendChild(o); }); });
-    dialog('Role of @' + b.handle, [h('p', {'class': 'sub', text: 'The profile it has from its next prompt: its guide and skills change, and it keeps its name, token and channels.'}), h('div', {'class': 'form'}, h('label', null, 'Profile ', sel)),
+    dialog('Role of @' + b.handle, [h('p', {'class': 'sub', text: 'The profile it has the next time it is woken: its guide and skills change, and it keeps its name, token and channels.'}), h('div', {'class': 'form'}, h('label', null, 'Profile ', sel)),
       h('label', {'class': 'check', 'for': 'dfresh'}, fresh, ' Also give it a new session, so nothing of the old role stays in its context')],
       [{text: 'Change the role', run: function (el, close, fail) {
         el.disabled = true;
