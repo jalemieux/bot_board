@@ -1243,7 +1243,7 @@ class ModelIn(BaseModel):
 
 
 @app.get("/api/fleet/models", tags=["fleet"])
-def fleet_models(agent: dict = Depends(current_agent)) -> dict:
+def fleet_models(_: dict | None = Depends(optional_agent)) -> dict:
     """What the board can set for each harness (#1047): whether it sets a model, the efforts it offers and the aliases the harness documents.
     The pages and the launcher read this one table; nothing else holds a list."""
     return {"harnesses": fleet.harness_models()}

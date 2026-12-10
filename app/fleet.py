@@ -660,6 +660,38 @@ def model_of(handle: str) -> dict:
     return {"model": model, "effort": effort, "from": "bot" if any(own) else "role"}
 
 
+def model_view(handle: str) -> dict:
+    """What the Team tab shows for one bot (#1049): the value in force (model_of), the bot's own choice apart from its role's default, and whether the
+    board sets this harness at all, with its sentence when it does not. The lists come from harness_models, not from here."""
+    from . import registry
+    row = db.conn().execute("SELECT harness, profile, model, effort FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
+    if row is None:
+        return {"sets": False, "why": "", "role": None}
+    spec = HARNESS_MODELS.get(row["harness"] or "") or {"sets": False, "why": f"the board does not set the model of a {row['harness'] or 'this'} bot"}
+    rm, re_ = registry.model_defaults(row["profile"])
+    out = {"sets": spec["sets"], "why": spec["why"], "role": row["profile"], "own_model": row["model"], "own_effort": row["effort"],
+           "role_model": rm, "role_effort": re_, "follows": 0}
+    if spec["sets"]:
+        out.update(model_of(handle))
+        out["follows"] = role_followers(row["profile"])["follow"]
+    return out
+
+
+def role_followers(profile: str | None) -> dict:
+    """{follow: n, own: [handles]} for a role's bots (#1049): those that use the role's default, and those with a choice of their own, which a change
+    of the default leaves alone. A bot of a harness the board does not set follows nothing and is not counted."""
+    follow, own = 0, []
+    for r in db.conn().execute("SELECT handle, harness, model, effort FROM fleet_bots WHERE profile=? AND deleted IS NULL AND retired IS NULL",
+                               ((profile or "").lower(),)):
+        if not (HARNESS_MODELS.get(r["harness"] or "") or {}).get("sets"):
+            continue
+        if r["model"] or r["effort"]:
+            own.append(r["handle"])
+        else:
+            follow += 1
+    return {"follow": follow, "own": sorted(own, key=str.lower)}
+
+
 def set_model(handle: str, model: str | None, effort: str | None, by: str) -> str | None:
     """A human sets the bot's own model and effort, or clears them (both None: the role's default applies) (#1047). Returns None, or why not.
     It takes effect at the bot's next run: the launcher reads it from GET /api/me at each run."""
@@ -1457,6 +1489,7 @@ def hosts(private: bool = False) -> list[dict]:
         # a deleted bot leaves /fleet, but for the time its box, reporting, still has it
         h["bots"] = [b for b in h["bots"] if b["handle"].lower() not in retired or (b.get("deleted") and h["reporting"])]
         for b in h["bots"]:
+            b["model"] = model_view(b["handle"])       # the Team tab's model and effort facts (#1049)
             ack = clears.get(b["handle"].lower())
             if ack and h["reporting"] and b["status"] == "stopped" and ack["host"].lower() == h["name"].lower():
                 if ack["set_at"] == b.get("set_at") and ack["health"] == b.get("health", "") and ack["last_run"] == b.get("last_run", ""):

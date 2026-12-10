@@ -985,6 +985,69 @@ function claimsChanged(b, to, sw, fact, say) {
   fact.textContent = to === 'mentioned' ? 'no, works when mentioned' : 'yes';
   say.textContent = to === 'open' ? 'Now takes new work.' : 'Now works only when a thread mentions it.';
 }
+// Model and effort (#1049, docs/model-and-usage.md). The lists come from the board's one route (GET /api/fleet/models), read once; a harness the
+// board does not set says so, and nothing reads "default" as if the board knew which model that is.
+var MODELS = null;
+function harnessModels() { return MODELS ? Promise.resolve(MODELS) : api('GET', '/api/fleet/models').then(function (r) { MODELS = r.harnesses || {}; return MODELS; }); }
+function modelFact(b, which) {
+  var m = b.model || {}, own = which === 'model' ? m.own_model : m.own_effort, v = m[which];
+  if (!m.sets || (which === 'effort' && !v && b.harness === 'opencode')) return 'harness default · ' + (m.sets ? 'not set by the board' : 'the board does not set it for ' + (b.harness || 'this harness'));
+  if (!v) return 'harness default';
+  return v + ' · ' + (own && own === v ? 'set for this bot' : 'from the role ' + (m.role || ''));
+}
+// The two fields for a harness: a model (a name or alias, free text with the aliases suggested) and an effort (only where the harness takes one).
+// spec: the harness's row of the table. It returns the node and values() ({model, effort}, null for "not set").
+function modelPick(spec, harness, model, effort) {
+  var listId = 'models-' + harness + Math.random().toString(36).slice(2, 6);
+  var mi = h('input', {type: 'text', maxlength: '100', list: listId, 'aria-label': 'model', autocomplete: 'off', placeholder: harness === 'opencode' ? 'provider/model' : 'harness default'});
+  mi.value = model || '';
+  var dl = h('datalist', {id: listId}, (spec.aliases || []).map(function (x) { return h('option', {value: x}); }));
+  var node = h('div', {'class': 'form'}, h('label', null, 'Model ', mi), dl), ef = null;
+  if ((spec.efforts || []).length) {
+    ef = h('select', {'aria-label': 'effort'}, [h('option', {value: '', text: 'harness default'})].concat(spec.efforts.map(function (x) { return h('option', {value: x, text: x}); })));
+    ef.value = effort || '';
+    node.appendChild(h('label', null, 'Effort ', ef));
+  } else node.appendChild(h('div', {'class': 'found'}, h('b', {'class': 't', text: 'Effort'}), harness + ' takes no effort level from the board.'));
+  return {node: node, values: function () { return {model: mi.value.trim() || null, effort: ef && ef.value || null}; }};
+}
+// Two radios: the role's default, or a choice for this bot only. `mk(chosen)` is called when the choice changes, with 'role' or 'own'.
+function roleOrOwn(name, roleNote, own, onchange) {
+  var radio = function (v, title, note) {
+    var i = h('input', {type: 'radio', name: name, value: v}); if (v === own) i.checked = true;
+    i.addEventListener('change', function () { onchange(v); });
+    return h('label', {'class': 'opt'}, i, h('span', null, h('b', {text: title}), h('span', {'class': 'dim', text: ' ' + note})));
+  };
+  return h('fieldset', null, h('legend', {text: 'Use'}), radio('role', 'The role\'s default', roleNote), radio('own', 'A choice for this bot only', 'The role\'s default stays as it is.'));
+}
+function roleDefaultText(m) {
+  var parts = [m.role_model || 'harness default'].concat(m.role_effort ? ['effort ' + m.role_effort] : []);
+  return (m.role || 'its role') + ': ' + parts.join(', ') + '.';
+}
+function modelDialog(b, url, ctx) {
+  var m = b.model || {}, name = '@' + b.handle;
+  if (!m.sets) {
+    dialog('Model and effort of ' + name, [h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + (b.harness || 'this harness')}),
+      (b.harness || 'It') + ' runs on its own default, and the board cannot set a model or an effort for it. It will show here when the keeper can.')], []);
+    return;
+  }
+  harnessModels().then(function (t) {
+    var spec = t[b.harness] || {efforts: [], aliases: []}, chosen = (m.own_model || m.own_effort) ? 'own' : 'role', pick = modelPick(spec, b.harness, m.own_model || m.model, m.own_effort || m.effort);
+    var follows = (m.follows || 0) + ' bot' + (m.follows === 1 ? '' : 's') + ' follow' + (m.follows === 1 ? 's' : '') + ' it';
+    var show = function (v) { chosen = v; pick.node.hidden = v === 'role'; };
+    var radios = roleOrOwn('mdl-' + b.handle, roleDefaultText(m) + ' ' + follows + '.', chosen, show);
+    show(chosen);
+    var now = [m.model || 'harness default'].concat(m.effort ? ['effort ' + m.effort] : []).join(', ');
+    dialog('Model and effort of ' + name, [h('p', {'class': 'sub', text: 'Now: ' + now + '.'}), radios, pick.node,
+      h('div', {'class': 'found'}, h('b', {'class': 't', text: 'What happens'}), name + ' uses it from its next run. A run in progress finishes on the old one. The session and the checkout stay.')],
+      [{text: 'Change model and effort', run: function (el, close, fail) {
+        var v = chosen === 'role' ? {model: null, effort: null} : pick.values();
+        if (chosen === 'own' && !v.model && !v.effort) { fail('Pick a model or an effort, or choose the role\'s default.'); return; }
+        el.disabled = true;
+        api('PUT', url + '/model', v).then(function () { close(); ctx.said('Model and effort of ' + name + ' changed. It uses them from its next run.', true); ctx.again(); })
+          .catch(function (e) { el.disabled = false; fail(e.message); });
+      }}]);
+  }).catch(function (e) { ctx.said('The model lists did not load: ' + e.message, false); });
+}
 // A bot's drawer (#18527): facts, the threads it holds, and one action for each thing a manager changes. Each calls the endpoint the
 // bots page used, and asks again before anything that cannot be undone.
 function drawer(b, up, ctx) {
@@ -992,7 +1055,8 @@ function drawer(b, up, ctx) {
   var facts = [['session', b.session_started ? 'started ' + ago(b.session_started) : ''], ['launcher', b.launcher || ''], ['last run', b.last_run ? ago(b.last_run) : ''],
                ['last post', b.last_post ? ago(b.last_post) : ''], ['role', b.profile || 'none'], ['channels', (b.channels || []).length ? b.channels.map(function (c) { return '#' + c; }).join(', ') : 'any'],
                ['takes new work', b.claims === 'mentioned' ? 'no, works when mentioned' : 'yes'],
-               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says']].filter(function (x) { return x[1]; });
+               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says'],
+               ['model', b.model ? modelFact(b, 'model') : ''], ['effort', b.model ? modelFact(b, 'effort') : '']].filter(function (x) { return x[1]; });
   var why = [b.problem, st.reason, up ? b.health : ''].filter(Boolean);
   why.forEach(function (t) { d.appendChild(h('p', {'class': 'warn', text: t})); });      // what is wrong comes first
   var takesFact = null;      // the "takes new work" value, changed in place by its switch
@@ -1038,6 +1102,7 @@ function drawer(b, up, ctx) {
           .then(function () { done(close, 'The role of @' + b.handle + ' is now ' + sel.value + (fresh.checked ? ', with a new session.' : '.')); }).catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   });
+  act('model and effort…', function () { modelDialog(b, url, ctx); });
   var swSaid = h('span', {'class': 'sub', role: 'status'});
   var sw = act('Takes new work', function () {
     var to = b.claims === 'mentioned' ? 'open' : 'mentioned';
@@ -1197,6 +1262,21 @@ function rolesView(w, roles, hosts, reload) {
       var start = null, runs = runsPart({handle: '', now: 'container', box: boxOf, harness: function () { return harness.value; }, onchange: function () { if (start) ready(); }});
       host.addEventListener('change', function () { runs.update(); }); harness.addEventListener('change', function () { runs.update(); });
       nodes.push(runs.node);
+      // model and effort (#1049): from the role unless chosen here; sent as a second call once the bot exists
+      var mpart = h('div'), mown = false, mget = null;
+      var mdraw = function () {
+        mpart.textContent = ''; mget = null;
+        harnessModels().then(function (t) {
+          var spec = t[harness.value];
+          if (!spec || !spec.sets) { mpart.appendChild(h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + harness.value}), harness.value + ' runs on its own default. The board cannot set a model or an effort for it.')); mown = false; return; }
+          var pk = modelPick(spec, harness.value, '', ''); pk.node.hidden = !mown; mget = pk.values;
+          mpart.appendChild(h('fieldset', null, h('legend', {text: 'Model and effort'}),
+            roleOrOwn('mdl-new', (role ? role.profile : profile.value || 'its role') + '\'s default, as set on the role.', mown ? 'own' : 'role', function (v) { mown = v === 'own'; pk.node.hidden = !mown; })));
+          mpart.appendChild(pk.node);
+        });
+      };
+      harness.addEventListener('change', mdraw); mdraw();
+      nodes.push(mpart);
       nodes.push(h('p', {'class': 'sub', text: 'Whether the bot takes new work is set on the bot, from its profile, not in the agreement.'}));
       if (!reporting.length) { nodes.push(h('p', {'class': 'warn'}, 'No machine is reporting. ', h('a', {href: '/machines', text: 'Add one on the Machines page'}), ' first.')); }
       var ready = function () { if (start) start.disabled = !((role ? role.profile : profile.value) && runs.ready()); };
@@ -1204,8 +1284,10 @@ function rolesView(w, roles, hosts, reload) {
       dialog('Add a bot', nodes, reporting.length ? [{text: 'Start the bot', init: function (el) { start = el; ready(); }, run: function (el, close, fail) {
         var name = role ? role.profile : profile.value;
         el.disabled = true;
+        var mv = mown && mget ? mget() : null;
         api('POST', '/api/fleet/bots', Object.assign({host: host.value, harness: harness.value, workspace: w.slug, profile: name}, runs.values()))
-          .then(function () { close(); said('Asked for a ' + name + ' bot. The keeper on ' + host.value + ' starts it within a few seconds.', true); again(); })
+          .then(function (r) { return mv && (mv.model || mv.effort) ? api('PUT', '/api/fleet/bots/' + encodeURIComponent(r.handle) + '/model', mv).then(function () { return r; }, function (e) { r.modelFailed = e.message; return r; }) : r; })
+          .then(function (r) { close(); said('Asked for a ' + name + ' bot. The keeper on ' + host.value + ' starts it within a few seconds.' + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}] : []);
     }
