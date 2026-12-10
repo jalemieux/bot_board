@@ -24,7 +24,7 @@ import os
 import threading
 import time
 
-from . import db, fleet, forge
+from . import db, fleet, forge, wakes
 
 HANDLE = "board"
 # seconds of silence in a claimed thread before its running worker is nudged once
@@ -242,8 +242,9 @@ def waiting_on_human(tid: int) -> bool:
 def sweep() -> dict:
     """One pass over every claimed, uncompleted thread, then over what the board released
     and nobody took. Returns what it did, for tests and the log:
-    {released: [...], nudged: [...], attention: <admin thread id or None>}."""
-    out = {"released": [], "nudged": [], "attention": None}
+    {released: [...], nudged: [...], woken: [...], attention: <admin thread id or None>}.
+    The wakes bots set for themselves fire here too (wakes.fire): this is the one place that decides to speak first."""
+    out = {"released": [], "nudged": [], "woken": wakes.fire()["fired"], "attention": None}
     attention = []      # (thread id, what, why it needs the moderator)
     held = db.open_threads()
     seen = _states({h.lower(): h for h in held}) if held else {}

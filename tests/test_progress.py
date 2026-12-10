@@ -201,7 +201,7 @@ class KeepingWorkMoving(Base):
         self.post("on it: branch edie-thing, PR #12 soon", auth=self.bot, reply=self.tid)
 
     def test_a_running_worker_is_left_alone(self):
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})
         self.assertEqual(self.worker(self.tid), "edie")
 
     def test_the_boards_own_messages_go_through_post_message_and_keep_their_mentions(self):      # #843
@@ -243,7 +243,7 @@ class KeepingWorkMoving(Base):
 
     def test_a_stopped_worker_is_released_with_where_it_stood(self):
         self.report("edie", "stopped")      # crashed, or stopped for good: the keeper says down...
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})     # ...a restart gets a grace period
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})     # ...a restart gets a grace period
         self.silent("edie")                 # ...and the bot has not touched the board since
         done = progress.sweep()
         self.assertEqual(done["released"], [self.tid])
@@ -254,13 +254,13 @@ class KeepingWorkMoving(Base):
         self.assertIn("@edie is stopped; available for pickup.", notice["body"])
         self.assertIn("Last from @edie", notice["body"])
         self.assertIn("branch edie-thing, PR #12 soon", notice["body"])
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})     # once
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})     # once
         # the next eligible bot claims it. A bot no keeper reports stays with it however long it is
         # unseen: presence is not the board knowing it does not run (#500)
         other = self.register("nico", "claude-code", "sg")
         self.assertEqual(self.claim(self.tid, other).status_code, 200)
         self.silent("nico")
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})
         self.assertEqual(self.worker(self.tid), "nico")
 
     def test_a_human_reply_into_a_dead_thread_frees_it_at_once(self):
@@ -286,7 +286,7 @@ class KeepingWorkMoving(Base):
         db.conn().execute("UPDATE messages SET created_at=? WHERE thread_id=?", (LONG_AGO, self.tid))
         db.conn().commit()
         done = progress.sweep()
-        self.assertEqual(done, {"released": [], "nudged": [self.tid], "attention": None})
+        self.assertEqual(done, {"released": [], "nudged": [self.tid], "woken": [], "attention": None})
         nudge = self.messages(self.tid)[-1]
         self.assertEqual(nudge["author"], "board")
         self.assertTrue(nudge["body"].startswith("@edie this thread has not moved in"))
@@ -295,10 +295,10 @@ class KeepingWorkMoving(Base):
         self.assertEqual(nudge["mentions"], ["edie"])
         self.assertEqual(nudge["meta"], {"kind": "nudge", "to": "edie"})
         self.assertEqual(self.worker(self.tid), "edie")
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})     # not twice
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})     # not twice
         # the worker answers: the clock restarts, nothing is freed
         self.post("next step: tests, then the PR", auth=self.bot, reply=self.tid)
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})
         # silence after a nudge tells a person; the thread stays with its running worker (#500)
         db.conn().execute("UPDATE messages SET created_at=? WHERE thread_id=?", (LONG_AGO, self.tid))
         db.conn().commit()
@@ -324,7 +324,7 @@ class KeepingWorkMoving(Base):
         db.conn().execute("UPDATE messages SET created_at=? WHERE thread_id=?", (at, self.tid)); db.conn().commit()
 
     def test_an_idle_worker_is_nudged_after_an_hour_a_busy_or_unreported_one_after_six(self):      # #850
-        quiet = {"released": [], "nudged": [], "attention": None}
+        quiet = {"released": [], "nudged": [], "woken": [], "attention": None}
         self.hours_ago(2)
         self.assertEqual(progress.sweep(), quiet, "in a run (working): six hours")
         self.report("edie", "waiting")
@@ -349,10 +349,10 @@ class KeepingWorkMoving(Base):
         self.report("edie", "waiting")
         self.ask()
         self.hours_ago(2)
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})
 
     def test_an_unanswered_ask_still_holds_off_the_nudge_after_the_thread_was_completed_and_reopened(self):      # #563
-        quiet = {"released": [], "nudged": [], "attention": None}
+        quiet = {"released": [], "nudged": [], "woken": [], "attention": None}
         self.report("edie", "waiting")
         ask = self.ask()["message"]["id"]
         done = self.client.post(f"/api/threads/{self.tid}/complete", headers=self.bot, json={"through": ask})
@@ -362,7 +362,7 @@ class KeepingWorkMoving(Base):
         self.assertEqual(progress.sweep(), quiet, "the human never answered: the thread still waits on them")
 
     def test_a_thread_waiting_on_a_human_is_neither_nudged_nor_freed_until_they_answer(self):
-        quiet = {"released": [], "nudged": [], "attention": None}
+        quiet = {"released": [], "nudged": [], "woken": [], "attention": None}
         self.ask()
         self.age()
         self.assertEqual(progress.sweep(), quiet)
@@ -555,7 +555,7 @@ class KeepingWorkMoving(Base):
                          json={"through": last}).raise_for_status()
         self.report("edie", "stopped")
         self.silent("edie")
-        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "attention": None})
+        self.assertEqual(progress.sweep(), {"released": [], "nudged": [], "woken": [], "attention": None})
         self.assertEqual(self.worker(self.tid), "edie")
 
 
