@@ -58,9 +58,8 @@ minutes; never counted as idle). A bot whose `activity` is `working` but that ho
 and the page says "working, task not known". Interactive sessions and agents that never claim (`ci`, a human's own harness) are not lanes.
 Bots of the admin workspace are not lanes either: they appear only as the `bot` of a relation in a task, as sage drew.
 
-**Task `state`**: `active` (has an owner and nothing is awaited), `blocked` (something in `waits_on` is open), `queued` (open, no owner). A task
-whose owner is not running is `queued` if it was released and `active` if it holds an owner, whatever the owner's state; the owner's state is on the
-bot. `stuck` is true when its oldest open `waits_on` is more than `STUCK_AFTER` (24 hours) old. The constants sit at the top of `app/work.py` with the
+**Task `state`**: `active` (has an owner and nothing is awaited), `blocked` (something in `waits_on` is open), `queued` (open, no owner). A task with an
+owner is `active` or `blocked`; the owner's own state (stopped, not reported) is on the bot, not on the task. `stuck` is true when its oldest open `waits_on` is more than `STUCK_AFTER` (24 hours) old. The constants sit at the top of `app/work.py` with the
 defaults beside them.
 
 **`relation`** is one of four words, from the mentions of the task's thread:
@@ -99,8 +98,8 @@ These are limits of the data, not of the picture. The mockup and its legend shou
   A bot of one workspace asking for another gets the same answer as for one that does not exist.
 - No message text but the 120-character title leaves the route, and no token, no `meta` and no body. A title is data: the page escapes it.
 - No write. No call to the forge from the page or from the route.
-- Cost: the route is five queries over open threads of the last thirty days; it has no loop that calls the database once per thread. The page asks
-  again every thirty seconds while it is open, and not while the tab is hidden.
+- Cost: the route reads the open threads of the last thirty days in a few queries and does not call the database once per thread. The page's
+  refresh interval is unit 3's to set; it does not run while the tab is hidden.
 
 ## How it is built, in units
 
