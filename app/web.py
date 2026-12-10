@@ -1169,13 +1169,13 @@ var threadHold = false;
 ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(ev){ plist.addEventListener(ev, function(){ threadHold = false; pinnedTop = -1; }, {passive: true}); });
 // pinnedTop: where the page itself last put the list. The browser reports that scroll one frame later, and if an image has grown
 // the list by then the gap reads large and looks like the reader scrolling up (#1089): a scroll that stays where the page put it
-// is not the reader's. It is spent by that one event, and cleared by the reader's own input, so a reader who scrolls up and
-// back to this very position is counted as at the bottom again.
+// is not the reader's. It is cleared by the reader's own input, so a reader who scrolls up and back to this very position is
+// counted as at the bottom again. (Not spent by the first event: the browser may report the same position again as layout settles.)
 var pinnedTop = -1;
 function pinTo(){ plist.scrollTop = plist.scrollHeight; pinnedTop = plist.scrollTop; }
 plist.addEventListener('scroll', function(){
   if (threadHold) return;
-  if (plist.scrollTop === pinnedTop) { pinnedTop = -1; return; }      // the page's own scroll, reported late: seen once
+  if (plist.scrollTop === pinnedTop) return;      // the page's own scroll, reported late (any number of times, as layout settles)
   threadStick = plist.scrollHeight - plist.scrollTop - plist.clientHeight < 40;
 });
 function pinThread(){ if (threadStick && !threadHold) pinTo(); }
