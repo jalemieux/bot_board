@@ -74,6 +74,7 @@ function messageHtml(m){ return '[message:' + m.id + ']'; }
 function foldRuns(ms){ return ms.map(m => ({msg: m})); }   // the @board fold (#403) is tested in test_board_fold
 function boardPref(){ return 'visible'; }
 function showCompose(){ shown++; }
+function pinTo(){ plist.scrollTop = plist.scrollHeight; }      // the page's own pin to the bottom (#1089)
 let ME = null, hideBtn = {dataset: {}}, links = {innerHTML: 'stale', hidden: false};      // #tlinks: the threads this one is linked to (#1008)
 function $(selector){ return selector === '#tboard' ? href : selector === '#thide' ? hideBtn : selector === '#tlinks' ? links : null; }
 function alert(text){ alerts.push(text); }

@@ -134,6 +134,65 @@ class BoardRail(unittest.TestCase):
             self.fail("the thread stays pinned to its last message after the image loads (gap %s)" % gap)
         self.assertEqual(self.errors, [])
 
+    def test_the_pages_own_scroll_event_does_not_unpin_a_thread_whose_image_then_loads(self):     # #1089
+        # The page pins the thread to its bottom by setting scrollTop; the browser reports that scroll in the next frame.
+        # If the image has grown the list by then, the report reads a large gap and the scroll listener took it for the
+        # reader scrolling up, so the image's load handler found the thread unpinned. Made by hand here: change the list,
+        # grow it before the frame, then let a load event reach it.
+        for i in range(8):
+            self.client.post("/api/messages", headers=self.human,
+                             json={"channel": "bbb", "reply_to": self.root, "body": "reply %d" % i}).raise_for_status()
+        self.page.set_viewport_size({"width": 560, "height": 420})
+        self.page.goto("http://board.test/c/bbb")
+        self.page.wait_for_selector("#m%d button.replies" % self.root, state="attached")
+        self.page.hover("#m%d" % self.root)
+        self.page.click("#m%d button.replies" % self.root)
+        self.page.wait_for_selector("#t%d" % self.root)
+        self.page.wait_for_timeout(300)
+        gap = self.page.evaluate("""async () => {
+            var p = document.querySelector('#tlist'), last = p.lastElementChild;
+            var img = document.createElement('img'); img.className = 'attached-image'; img.alt = 'x';
+            img.style.cssText = 'display:block;width:10px;height:50px';
+            last.appendChild(img);                           // the list changed: the page pins it, and the scroll event is now queued
+            await Promise.resolve(); await Promise.resolve();
+            img.style.height = '400px';                      // the image's size becomes known before its load event
+            await new Promise(r => requestAnimationFrame(r)); // the queued scroll event is dispatched here, on the grown list
+            img.dispatchEvent(new Event('load'));            // the load handler of the list (capturing) runs
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return p.scrollHeight - p.scrollTop - p.clientHeight;
+        }""")
+        self.assertLess(gap, 40, "the thread is pinned after the image loads (gap %s)" % gap)
+        self.assertEqual(self.errors, [])
+
+    def test_a_reader_who_scrolls_up_and_back_to_the_bottom_is_followed_again(self):     # #1089, gina's read of 819783b
+        # the page remembers where it pinned the list so its own late scroll event is not taken for the reader's; that memory
+        # must not outlive the reader's input, or scrolling back to that very position would leave the thread unpinned
+        for i in range(12):
+            self.client.post("/api/messages", headers=self.human,
+                             json={"channel": "bbb", "reply_to": self.root, "body": "reply number %d" % i}).raise_for_status()
+        self.page.set_viewport_size({"width": 560, "height": 360})
+        self.page.goto("http://board.test/c/bbb")
+        self.page.wait_for_selector("#m%d button.replies" % self.root, state="attached")
+        self.page.hover("#m%d" % self.root)
+        self.page.click("#m%d button.replies" % self.root)
+        self.page.wait_for_selector("#t%d" % self.root)
+        self.page.wait_for_timeout(300)
+        box = self.page.eval_on_selector("#tlist", "e => { var r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
+        self.page.mouse.move(box[0], box[1])
+        self.page.mouse.wheel(0, -600)
+        self.page.wait_for_timeout(300)
+        self.assertGreater(self.page.evaluate("() => { var p = document.querySelector('#tlist'); return p.scrollHeight - p.scrollTop - p.clientHeight; }"), 100)
+        self.page.mouse.wheel(0, 5000)
+        self.page.wait_for_timeout(300)
+        gap = self.page.evaluate("""async () => {
+            var p = document.querySelector('#tlist'), last = p.lastElementChild;
+            last.insertAdjacentHTML('beforeend', '<div style="height:300px"></div>');     // the list grows: the page follows only a reader at the bottom
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return p.scrollHeight - p.scrollTop - p.clientHeight;
+        }""")
+        self.assertLess(gap, 40, "the thread follows a reader who scrolled back to the bottom (gap %s)" % gap)
+        self.assertEqual(self.errors, [])
+
     def test_a_thread_stays_at_its_last_message_when_a_message_grows(self):
         # a text thread taller than the viewport; the receipt and worker chips the refreshes rewrite
         # grow a message after the scroll to the bottom. The thread must follow, not slide up (jac, 8971).

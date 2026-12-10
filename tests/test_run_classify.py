@@ -19,7 +19,7 @@ LIMIT = next(l for l in SOURCE.splitlines() if l.startswith("LIMIT_RE="))
 HINT = SOURCE[SOURCE.index("login_hint() {"):SOURCE.index("\n}", SOURCE.index("login_hint() {")) + 2]
 PRELUDE = """set -euo pipefail
 STATE=$TEST_STATE; LOG=$STATE/log; : >> "$LOG"
-HANDLE=tbot; TOKFILE=$STATE/token; echo tok > "$TOKFILE"; BOARD=http://board.invalid; WORKSPACE=ws
+HANDLE=tbot; TOKFILE=$STATE/token; echo tok > "$TOKFILE"; BOARD=${TEST_BOARD:-http://board.invalid}; WORKSPACE=ws
 load_fleet_env() { :; }
 log() { echo "$*" >&2; }
 """ + LIMIT + "\n" + HINT + "\n" + RUNNER
