@@ -379,7 +379,7 @@ function skillHtml(D) {
     + '<label class="fld"><span>Description <small>· one line; this is what a bot sees in its profile</small></span><input name="description" value="' + esc(skill.description) + '" maxlength="500" required></label>'
     + '<label class="fld"><span>Instructions <small>· Markdown; the body of SKILL.md</small></span><textarea name="body" rows="22" required>' + esc(skill.body) + '</textarea></label>'
     + '<label class="fld"><span>Reason for this change <small>· required, as in a knowledge write; it shows in History</small></span><input name="reason" required maxlength="500" placeholder="what changed, and why" autocomplete="off"></label>'
-    + '<div class="row needs-me"><button type="submit" class="addbot-go">' + (shipState(skill) === 1 ? 'Save as this board\'s own version' : 'Save as rev ' + (skill.revision + 1)) + '</button><span class="note">Bots on it are told at their next prompt.</span></div>'
+    + '<div class="row needs-me"><button type="submit" class="addbot-go">' + (shipState(skill) === 1 ? 'Save as this board\'s own version' : 'Save as rev ' + (skill.revision + 1)) + '</button><span class="note">Bots on it read it the next time each one is woken.</span></div>'
     + '<p class="status-line" role="status" aria-live="polite"></p></form>'
     + '<div class="md" id="skill-preview" hidden>' + md(skill.body) + '</div>'
     + '<div id="skill-gets" hidden><p class="sub">Exactly what <code>GET /api/skills/' + name + '</code> returns, and the line a profile carries for it.</p>'
@@ -420,7 +420,7 @@ function wireShipped(S, D) {
     b.addEventListener('click', function () {
       if (b.dataset.ship === 'keep') {
         decide('keep', msg, function () {
-          try { sessionStorage.setItem('bb.shipnote:' + S.name, 'You kept your version. This page says so again only if the shipped one changes again. To undo it, restore an older revision from History below.'); } catch (err) {}
+          try { sessionStorage.setItem('bb.shipnote:' + S.name, 'You kept your version. You can still take the shipped one with the button below. This page says so again only if the shipped one changes again.'); } catch (err) {}
           location.reload();
         });
         return;
@@ -428,7 +428,7 @@ function wireShipped(S, D) {
       var n = (D.bots || []).length;
       document.getElementById('shipdlg-h').textContent = 'Take the shipped version of ' + S.name + '?';
       document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' on it read the shipped text '
-        + 'the next time ' + (n === 1 ? 'it starts' : 'each one starts') + ' work; a run in progress finishes on yours. Your version stays in the history, and you can restore it there.';
+        + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken. Your version stays in the history, and you can restore it there.';
       var go = document.getElementById('shipgo'); go.textContent = 'Take the shipped one'; go.disabled = false;
       document.getElementById('shipdlg-msg').textContent = '';
       go.onclick = function () { go.disabled = true; decide('take', document.getElementById('shipdlg-msg'), function () { location.reload(); }); };
@@ -479,7 +479,7 @@ function wireSkill(S, form) {
           base_revision: S.revision, reason: form.elements.reason.value.trim()})
     .then(function (d) {
       msg.className = 'status-line ok';
-      msg.textContent = 'Saved as rev ' + d.skill.revision + '. ' + (S.bots.length ? S.bots.length + ' bot' + (S.bots.length === 1 ? '' : 's') + ' on it read it again at their next prompt.' : 'No bot has a profile that lists it yet.');
+      msg.textContent = 'Saved as rev ' + d.skill.revision + '. ' + (S.bots.length ? S.bots.length + ' bot' + (S.bots.length === 1 ? '' : 's') + ' on it read it again the next time each one is woken.' : 'No bot has a profile that lists it yet.');
       setTimeout(function () { location.reload(); }, 1200);
     }, function (e) { msg.textContent = e.message; });
   });
