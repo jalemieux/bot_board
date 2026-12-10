@@ -63,8 +63,8 @@ class Registry(unittest.TestCase):
         self.assertEqual(skills["github-lifecycle"]["revision"], 0)
         self.assertEqual(skills["github-lifecycle"]["source"], "shipped")
         self.assertEqual(skills["github-lifecycle"]["author"], "board")
-        self.assertEqual(sorted(skills["github-lifecycle"]["used_by"]), ["architect", "developer", "product-manager"])
-        self.assertEqual(set(profiles), {"developer", "artist", "lore-writer", "product-manager", "architect", "reviewer", "voice", "security-engineer", "marketer", "ui-designer", "admin", "publisher", "render-publisher", "user-advocate"})
+        self.assertEqual(sorted(skills["github-lifecycle"]["used_by"]), ["architect", "developer", "workspace-manager"])
+        self.assertEqual(set(profiles), {"developer", "artist", "lore-writer", "workspace-manager", "architect", "reviewer", "voice", "security-engineer", "marketer", "ui-designer", "admin", "publisher", "render-publisher", "user-advocate"})
         dev = profiles["developer"]
         self.assertEqual(dev["skills"], [{"name": "github-lifecycle", "mandatory": False}, {"name": "forgejo-lifecycle", "mandatory": False}])
         self.assertTrue(dev["responsibilities"].startswith("Work the threads"))
@@ -82,7 +82,7 @@ class Registry(unittest.TestCase):
         self.assertNotIn("artist", self.profiles())
         # ...but the template is still offered
         names = [t["name"] for t in self.client.get("/api/profiles/templates", headers=self.human).json()["templates"]]
-        self.assertEqual(names, ["admin", "architect", "artist", "developer", "lore-writer", "marketer", "product-manager", "publisher", "render-publisher", "reviewer", "security-engineer", "ui-designer", "user-advocate", "voice"])
+        self.assertEqual(names, ["admin", "architect", "artist", "developer", "lore-writer", "marketer", "publisher", "render-publisher", "reviewer", "security-engineer", "ui-designer", "user-advocate", "voice", "workspace-manager"])
 
     def test_a_starter_shipped_after_the_first_start_arrives_at_the_next(self):
         # #631: as with skills, a starter whose name no profile ever had becomes a profile at the next start
@@ -352,7 +352,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(p["skills"], [{"name": "github-lifecycle", "mandatory": False}])
         self.assertEqual((p["from"], p["created_by"], p["bots"], p["clones"]), ("developer", "op", [], []))
         self.assertEqual(self.profiles()["developer"]["clones"], ["auditor"])
-        self.assertEqual(sorted(self.skills()["github-lifecycle"]["used_by"]), ["architect", "auditor", "developer", "product-manager"])
+        self.assertEqual(sorted(self.skills()["github-lifecycle"]["used_by"]), ["architect", "auditor", "developer", "workspace-manager"])
         self.assertEqual(p["revision"], 1)
         # no PATCH, and no rename: PUT edits the profile at its name (below)
         self.assertIn(self.client.patch("/api/profiles/auditor", headers=self.human, json=body).status_code, (404, 405))
@@ -425,7 +425,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(self.client.get("/api/profiles/developer", headers=self.bot).json()["profile"]["revision"], 2)
         # the skill nothing lists any more can go; one a profile still lists cannot
         self.assertEqual(self.client.get("/api/skills/github-lifecycle?json", headers=self.bot).json()["skill"]["used_by"],
-                         ["architect", "product-manager"])
+                         ["architect", "workspace-manager"])
         r = self.client.request("DELETE", "/api/skills/github-lifecycle", headers=self.human, json={"base_revision": 1, "reason": "x"})
         self.assertEqual(r.status_code, 409)
         self.assertIn("edit them to drop it", r.json()["error"])
@@ -653,7 +653,7 @@ class Shipped(unittest.TestCase):
         self.assertIn("COPY docs/skills ./docs/skills", dockerfile)
         self.assertIn("COPY docs/profiles ./docs/profiles", dockerfile)
         names = [t["name"] for t in registry.templates()]
-        self.assertTrue({"developer", "product-manager", "architect"} <= set(names), names)
+        self.assertTrue({"developer", "workspace-manager", "architect"} <= set(names), names)
         for t in registry.templates():
             with self.subTest(template=t["name"]):
                 self.assertTrue(t["role"] and t["responsibilities"] and t["focus"] and t["avoid"])

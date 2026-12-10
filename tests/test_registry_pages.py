@@ -175,7 +175,7 @@ class RegistryPages(unittest.TestCase):
         self.assertIn("Used by · 3", page)
         self.assertIn('<a class="chip" href="/fleet/profiles/developer">developer</a> <span class="dim">1 bot · @jane', page)
         self.assertIn('data-name="github-lifecycle" data-rev="0" disabled>', page)
-        self.assertIn("Refused while 3 profiles list it: architect, developer, product-manager.", page)
+        self.assertIn("Refused while 3 profiles list it: architect, developer, workspace-manager.", page)
         self.assertEqual(self.client.get("/api/skills/nope?json").status_code, 404)      # the shell answers 200; the page says so from this
         # history grows and old revisions offer restore
         self.client.put("/api/skills/release-notes", headers=self.human,
