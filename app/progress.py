@@ -258,7 +258,6 @@ def sweep() -> dict:
             out["managers"] = sent
     except Exception as exc:        # the manager's regular wake never ends the pass either
         print(f"manager wake: {type(exc).__name__}: {exc}", flush=True)
-    try:
     attention = []      # (thread id, what, why it needs the moderator)
     held = db.open_threads()
     seen = _states({h.lower(): h for h in held}) if held else {}

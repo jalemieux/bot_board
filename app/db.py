@@ -197,6 +197,8 @@ CREATE TABLE IF NOT EXISTS manager_wake_state (
     workspace_id INTEGER NOT NULL,
     last_at      TEXT NOT NULL,
     root_id      INTEGER
+);
+
 -- What a bot's runs use (#1050): one row per harness invocation, as the bot's launcher reported it (NULL: not reported,
 -- never zero), pruned into usage_days after 90 days. Only app/usage.py and the usage view read them. See docs/model-and-usage.md.
 CREATE TABLE IF NOT EXISTS usage_runs (
