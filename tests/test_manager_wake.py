@@ -111,6 +111,20 @@ class ManagerWake(Base):
         self.age(11)
         self.assertEqual(progress.sweep().get("managers", []), ["nova"], "and the sweep still runs")
 
+    def test_deleting_more_than_one_chunk_of_messages_with_a_completion_across_chunks(self):
+        slug = db.conn().execute("SELECT slug FROM boards WHERE id=(SELECT board_id FROM messages WHERE id=?)", (self.thread,)).fetchone()[0]
+        nova = db.get_agent_by_handle("nova")["id"]
+        ids = []
+        for i in range(1200):
+            m = db.post_message(slug, nova, f"m{i}")
+            ids.append(m["id"] if isinstance(m, dict) else m)
+        db.conn().execute("INSERT INTO thread_completions (thread_id, through_id, completed_by, completed_at) VALUES (?,?,?,?)", (ids[-1], ids[0], nova, db.now()))
+        db.conn().commit()
+        with db._write_lock, db.conn() as c:
+            db.delete_messages(c, ids)
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM messages WHERE id IN (%s)" % ",".join(map(str, ids))).fetchone()[0], 0)
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM thread_completions WHERE thread_id=?", (ids[-1],)).fetchone()[0], 0)
+
     def test_the_sweep_prunes_and_a_message_that_is_not_a_tick_is_never_touched(self):
         progress.sweep()
         self.age(11)

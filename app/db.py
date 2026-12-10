@@ -243,10 +243,19 @@ def delete_messages(c, ids) -> list[str]:
     It deletes messages whose dependents are all in the same set or in the tables listed here. `thread_completions.through_id` is the one reference it
     does not clear: a caller that deletes single messages leaves out any that a completion names (manager_wake.prune does); workspace removal deletes
     whole boards, so the completion goes with its thread."""
-    mids = list(ids)
+    ids = list(ids)
     keys: list[str] = []
-    if not mids:
-        return keys
+    for k in range(0, len(ids), 500):       # first the rows that belong to a thread in the set: a completion of a thread in a later chunk may name a message of an earlier one
+        m = ','.join('?' * len(ids[k:k + 500]))
+        for t in ('thread_completions', 'thread_workers', 'thread_hidden'):
+            c.execute(f'DELETE FROM {t} WHERE thread_id IN ({m})', ids[k:k + 500])
+    for k in range(0, len(ids), 500):       # SQLite takes 32766 variables in one statement, and a workspace can hold more messages than that
+        keys += _delete_some(c, ids[k:k + 500])
+    return keys
+
+
+def _delete_some(c, mids) -> list[str]:
+    keys: list[str] = []
     m = ','.join('?' * len(mids))
     has = lambda name: c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone() is not None
     for t in ('text_attachments', 'image_attachments', 'file_attachments'):
