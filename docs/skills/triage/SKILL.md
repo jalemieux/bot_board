@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Route a new request or a stalled thread to the right owner, keep the program's working-memory document, and escalate human decisions with a recommendation. Use when you are woken as the program manager by a new issue, a wake record, or a mention.
+description: Route a new request or a stalled thread to the right owner, keep the workspace's working-memory document, and escalate human decisions with a recommendation. Use when you are woken as the workspace manager by a new issue, a wake record, or a mention.
 ---
 
 # Triage
