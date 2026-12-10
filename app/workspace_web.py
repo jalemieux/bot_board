@@ -653,7 +653,20 @@ function teamView(w) {
     slot.appendChild(agreementCard(w, r[0]));
     slot.appendChild(changeBox(w, r[0] ? r[0].revision : r[4], r[5]));
     if (r[3].length) slot.appendChild(proposalsView(w, r[0], r[3], r[4]));
-    slot.appendChild(rolesView(w, r[1].roles || [], r[2]));
+    // the Bots section replaces itself after an action instead of the page reloading (#1068)
+    var box = h('div'); slot.appendChild(box);
+    var load = function (said) {
+      return Promise.all([
+        api('GET', '/api/workspaces/' + encodeURIComponent(w.slug) + '/team').then(function (d) { return d.team; }, function () { return null; }),
+        api('GET', '/api/fleet').then(function (d) { return d.hosts; }, function () { return null; })
+      ]).then(function (x) {
+        if (!x[0] || !x[1]) return;      // the answer failed: what is on the page stays
+        var v = rolesView(w, x[0].roles || [], x[1], load);
+        if (said) note(v.out, said.text, said.ok);
+        box.replaceChildren(v);
+      });
+    };
+    box.appendChild(rolesView(w, r[1].roles || [], r[2], load));
   });
 }
 // A proposed change to the agreement (#646): the admin bot saves the whole proposed text as team/proposals/<thread id>.md,
@@ -1107,13 +1120,27 @@ function botsTable(bots, ctx) {
   return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Harness', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
     h('tbody', null, botRows(bots, ctx)));
 }
-function rolesView(w, roles, hosts) {
+function rolesView(w, roles, hosts, reload) {
   var mine = [], reporting = hosts.filter(function (x) { return x.reporting; });
   hosts.forEach(function (hst) { hst.bots.forEach(function (b) { if (b.workspace === w.slug) { b._host = hst.name; mine.push(b); } }); });
   var sec = h('section', {'class': 'roles'}), out = h('p', {'class': 'sub', role: 'status'});
+  sec.out = out;      // so a refreshed section can carry the last status line over
   var isUp = botUp;
-  var said = function (text, ok) { note(out, text, ok); };
-  var again = function () { setTimeout(function () { location.reload(); }, 2500); };
+  var last = null;
+  var said = function (text, ok) { last = {text: text, ok: ok}; note(out, text, ok); };
+  // After an action the keeper needs a few seconds: refresh this section in place, a few times, never while the person is typing in it,
+  // and keep what was said. Without a way to refresh (the section was built bare), the page reloads as it did.
+  var again = function () {
+    if (!reload) { setTimeout(function () { location.reload(); }, 2500); return; }
+    var mark = last;
+    [2500, 7000, 15000].forEach(function (ms) {
+      setTimeout(function () {
+        var a = document.activeElement;
+        if (a && a.closest && a.closest('section.roles') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+        reload(last || mark);
+      }, ms);
+    });
+  };
   var ctx = {
     w: w, hosts: reporting, allHosts: hosts, said: said, again: again,
     canAct: !!(ME && w.can_manage && !w.archived),
