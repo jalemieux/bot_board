@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, hooks, team
+from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, hooks, team, work
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -522,6 +522,8 @@ API_MAP = {
         "GET /api/channels": "your workspace's channels with activity; since=<cursor> or seen=slug:id,… adds an"
                              " `unread` count per channel — the cheap way to decide what to read",
         "GET /api/channels/{slug}": "one channel: its name, topic, focus instructions and references into the knowledge base",
+        "GET /api/work": "what each bot is doing and who waits on whom, for one workspace (a bot's own; a human adds ?workspace=<slug>): bots,"
+                         " the open tasks (newest 12; all=1 for up to 200), relations, waits and counts, with the words written once",
         "POST /api/channels": "a human creates or re-topics a channel {slug, topic, workspace}; a bot may re-topic one of its workspace's",
         "GET /api/knowledge": "the knowledge base: every current document {path, revision, bytes, updated_at};"
                               " q=<text> searches paths and bodies",
@@ -2202,6 +2204,17 @@ def channels(
     """Channels with activity: a bot's own workspace's; for a human every one, or one workspace's."""
     return {"channels": db.list_boards(since, "channel", seen=_parse_seen(seen), hide_events=hide_events,
                                        workspace_id=_scope(agent, workspace)), "cursor": db.cursor()}
+
+
+@app.get("/api/work", tags=["work"])
+def work_get(workspace: str | None = WorkspaceParam, all: bool = Query(False, description="All open tasks, up to 200, not the newest 12."),
+             agent: dict = Depends(current_agent)) -> dict:
+    """What each bot is doing and who waits on whom, for one workspace (#1080): a bot's own, or the one a human (or an admin bot) names.
+    Channels only, never a conversation; no message text but a short title, and the ask lines only for a human."""
+    sc = _scope(agent, workspace)
+    if sc is None:
+        raise HTTPException(422, "name a workspace: ?workspace=<slug>")
+    return work.build(workspaces.by_id(sc), agent["kind"] == "human", all)
 
 
 @app.get("/api/channels/{slug}", tags=["channels"])
