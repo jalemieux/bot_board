@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 os.environ["BOT_BOARD_PROGRESS"] = "0"
-from app import db
+from app import db, workspaces
 from test_progress import Base
 
 
@@ -88,6 +88,63 @@ class Rollup(Base):
         self.assertTrue(body["reported_by_launchers"])
         self.assertIn("reported", body["note"])
         self.assertFalse([k for r in body["rows"] for k in r if "cost" in k or "price" in k or "usd" in k])
+
+    def test_the_four_views_add_up_to_the_same_total(self):
+        self.fill()
+        self.use(self.bot, "e", model="m2")                       # a run that reported no counts
+        total = self.get(by="bot").json()["total"]
+        self.assertEqual((total["runs"], total["input"], total["output"], total["cache_read"]), (5, 23, 3, 100))
+        for by in ("bot", "workspace", "model", "day"):
+            body = self.get(by=by).json()
+            self.assertEqual(body["total"], total, by)
+            self.assertEqual(sum(r["runs"] for r in body["rows"]), total["runs"], by)
+            self.assertEqual(sum(r["input"] or 0 for r in body["rows"]), total["input"], by)
+            self.assertEqual(sum(r["output"] or 0 for r in body["rows"]), total["output"], by)
+
+    def test_silent_names_a_bot_with_no_run_and_a_bot_whose_runs_carried_no_counts(self):
+        self.use(self.bot, "a", input=3)
+        r = self.client.post("/api/me/usage", headers=self.fred, json={"run_id": "x", "harness": "codex"})
+        self.assertEqual(r.status_code, 200, r.text)
+        body = self.get(by="bot").json()
+        by_handle = {s["handle"]: s for s in body["silent"]}
+        self.assertEqual(set(by_handle), {"fred", "olga"}, "edie reported counts; fred only ran; olga never did")
+        self.assertEqual((by_handle["fred"]["runs"], by_handle["olga"]["runs"]), (1, 0))
+        rows = {r["key"]: r for r in body["rows"]}
+        self.assertEqual((rows["fred"]["runs"], rows["fred"]["reported"]), (1, False))
+        self.assertTrue(rows["edie"]["reported"])
+        self.assertNotIn("olga", rows, "a bot with no record has no row, only a place in silent")
+
+    def test_a_workspace_row_says_how_many_of_its_bots_reported_and_a_model_row_names_its_harness(self):
+        self.use(self.bot, "a", model="m1", input=3)
+        r = self.client.post("/api/me/usage", headers=self.fred, json={"run_id": "x", "harness": "codex"})
+        self.assertEqual(r.status_code, 200, r.text)
+        rows = {r["key"]: r for r in self.get(by="workspace").json()["rows"]}
+        self.assertEqual((rows["sg"]["bots_reporting"], rows["sg"]["bots_total"]), (1, 2))
+        models = {(r["key"], r["harness"]): r for r in self.get(by="model").json()["rows"]}
+        self.assertEqual(set(models), {("m1", "claude"), (None, "codex")})
+        self.assertIsNotNone(models[("m1", "claude")]["last_at"])
+
+    def test_a_deleted_bots_history_is_kept_under_unknown(self):
+        self.use(self.fred, "a", input=4)
+        db.conn().execute("UPDATE agents SET retired_at=?, workspace_id=NULL WHERE handle='fred'", (db.now(),))
+        db.conn().commit()
+        rows = {r["key"]: r for r in self.get(by="workspace").json()["rows"]}
+        self.assertEqual(rows["unknown"]["input"], 4)
+        self.assertIn("unknown", self.get(by="workspace").json()["note"])
+        self.assertEqual(self.get(by="bot").json()["total"]["input"], 4)
+
+    def test_the_scope_is_workspaces_can_manage_per_workspace(self):
+        self.fill()
+        real = workspaces.can_manage
+        workspaces.can_manage = lambda ws, agent: ws["slug"] != "other" and real(ws, agent)       # a human who does not manage one
+        try:
+            for by in ("bot", "workspace", "model", "day"):
+                body = self.get(by=by).json()
+                self.assertEqual(body["total"]["runs"], 3, by)
+                self.assertNotIn("olga", {r["key"] for r in body["rows"]} | {s["handle"] for s in body["silent"]})
+            self.assertEqual({r["key"] for r in self.get(by="workspace").json()["rows"]}, {"sg"})
+        finally:
+            workspaces.can_manage = real
 
     def test_the_open_status_carries_nothing_about_usage(self):
         self.fill()

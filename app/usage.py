@@ -111,6 +111,7 @@ def prune() -> int:
 
 BY = ("bot", "workspace", "model", "day")
 DEFAULT_SINCE_DAYS = 30
+UNKNOWN = "unknown"
 
 
 def _since(value) -> str:
@@ -126,10 +127,24 @@ def _since(value) -> str:
     return at.date().isoformat()
 
 
+def _add(a, b):
+    """Sum two counts where None means "nobody reported": None only when neither side reported."""
+    return b if a is None else a if b is None else a + b
+
+
+def _visible(agent: dict) -> tuple[set, bool]:
+    """The workspace ids whose bots `agent` may read, and whether it may read a bot of no workspace (a deleted bot, or one
+    registered with none): `workspaces.can_manage` per workspace, so this narrows when management does. A bot reads only itself."""
+    from . import workspaces
+    ids = {w["id"] for w in (dict(r) for r in db.conn().execute("SELECT * FROM workspaces")) if workspaces.can_manage(w, agent)}
+    return ids, workspaces.is_admin(agent)
+
+
 def rollup(agent: dict, by: str = "bot", since=None) -> dict:
-    """What the bots' runs used, summed by `by` (bot, workspace, model or day) from `since` on. A human reads every bot (any human
-    manages every workspace); a bot reads only its own rows, whatever `by` says. A count nobody reported stays None, never zero,
-    and nothing here is a price: the numbers are what each bot's launcher reported, and the answer says so. Usage decides nothing."""
+    """What the bots' runs used, summed by `by` (bot, workspace, model or day) from `since` on. A human reads the bots of the workspaces
+    it manages (`workspaces.can_manage`); a bot reads only its own rows, whatever `by` says. A count nobody reported stays None,
+    never zero, and nothing here is a price: the numbers are what each bot's launcher reported, and the answer says so.
+    Every view is made from the same per-bot rows (`base`), so the four add up to the same `total`. Usage decides nothing."""
     if by not in BY:
         raise Refused(422, "by is one of " + ", ".join(BY))
     if agent["kind"] == "human":
@@ -137,23 +152,84 @@ def rollup(agent: dict, by: str = "bot", since=None) -> dict:
     elif agent["kind"] in db.UNSCOPED_KINDS or agent["kind"] == "ci":
         raise PermissionError("usage is read by a human, or by a bot for itself")
     else:
-        own = agent["handle"]
-    day = _since(since)
-    key = {"bot": "u.handle", "model": "COALESCE(u.model,'')", "day": "u.day",
-           "workspace": "COALESCE(w.slug,'')"}[by]
-    sums = ", ".join(f"SUM(u.{k}) AS {k}" for k in COUNTS)
-    # runs and days are the same row shape: a run is one record, a day carries its own count
-    rows = ("SELECT handle, substr(at,1,10) AS day, COALESCE(model,'') AS model, 1 AS runs, " + ", ".join(COUNTS) +
-            " FROM usage_runs UNION ALL SELECT handle, day, model, runs, " + ", ".join(COUNTS) + " FROM usage_days")
-    q = (f"SELECT {key} AS key, SUM(u.runs) AS runs, {sums} FROM ({rows}) u LEFT JOIN agents a ON a.handle=u.handle"
-         " LEFT JOIN workspaces w ON w.id=a.workspace_id WHERE u.day>=?")
-    args: list = [day]
-    if own:
-        q += " AND u.handle=?"
-        args.append(own)
-    q += " GROUP BY 1 ORDER BY 1" if by in ("day", "model", "workspace") else " GROUP BY 1 ORDER BY runs DESC, 1"
-    out = [dict(r) for r in db.conn().execute(q, args)]
-    for r in out:
-        r["key"] = r["key"] or None        # no model or no workspace (a retired bot) is null, not an empty name
-    return {"by": by, "since": day, "rows": out, "reported_by_launchers": True,
-            "note": "Counts are what each bot's launcher reported. A count nobody reported is null, not zero. No price is kept."}
+        own = agent["handle"].lower()
+    since_day = _since(since)
+    ws_ids, no_workspace_ok = _visible(agent)
+
+    # the bots in scope: the roster, not only those with a record, so a bot that never reported is named
+    roster = {}
+    for r in db.conn().execute("SELECT a.handle, a.workspace_id, w.slug, f.harness FROM agents a LEFT JOIN workspaces w ON w.id=a.workspace_id"
+                               " LEFT JOIN fleet_bots f ON f.handle=a.handle AND f.deleted=0"
+                               " WHERE a.retired_at IS NULL AND a.kind NOT IN ('human','keeper','cron','ci') AND a.interactive=0"):
+        h = r["handle"].lower()
+        if own and h != own:
+            continue
+        if own is None and not (r["workspace_id"] in ws_ids or (r["workspace_id"] is None and no_workspace_ok)):
+            continue
+        roster[h] = {"handle": r["handle"], "workspace": r["slug"] or UNKNOWN, "harness": r["harness"]}
+
+    # base: one row per (bot, day, harness, model) from runs and from folded days; a run's last time is its own, a folded day's is the day
+    cols = ", ".join(COUNTS)
+    q = ("SELECT handle, day, harness, model, SUM(runs) AS runs, MAX(last) AS last, " + ", ".join(f"SUM({k}) AS {k}" for k in COUNTS) +
+         " FROM (SELECT handle, substr(at,1,10) AS day, harness, COALESCE(model,'') AS model, 1 AS runs, at AS last, " + cols +
+         " FROM usage_runs UNION ALL SELECT handle, day, harness, model, runs, day AS last, " + cols + " FROM usage_days)"
+         " WHERE day>=? GROUP BY handle, day, harness, model")
+    base = []
+    for r in db.conn().execute(q, (since_day,)):
+        h = r["handle"].lower()
+        if h not in roster:
+            if own or not (no_workspace_ok and _gone(h)):
+                continue
+            roster[h] = {"handle": r["handle"], "workspace": UNKNOWN, "harness": r["harness"]}      # a deleted bot's history is kept, under unknown
+        base.append(dict(r, bot=h))
+
+    def sums(rows):
+        out = {"runs": sum(x["runs"] for x in rows)}
+        for k in COUNTS:
+            v = None
+            for x in rows:
+                v = _add(v, x[k])
+            out[k] = v
+        out["reported"] = any(out[k] is not None for k in COUNTS)
+        out["last_at"] = max((x["last"] for x in rows), default=None)
+        return out
+
+    def group(keyf):
+        groups: dict = {}
+        for x in base:
+            groups.setdefault(keyf(x), []).append(x)
+        return groups
+
+    total = sums(base)
+    per_bot = {h: sums(rows) for h, rows in group(lambda x: x["bot"]).items()}
+    rows = []
+    if by == "bot":
+        for h, v in per_bot.items():
+            rows.append({"key": roster[h]["handle"], **v})
+        rows.sort(key=lambda r: (-r["runs"], r["key"]))
+    elif by == "workspace":
+        for slug, xs in group(lambda x: roster[x["bot"]]["workspace"]).items():
+            reporting = {x["bot"] for x in xs if any(x[k] is not None for k in COUNTS)}
+            rows.append({"key": slug, **sums(xs), "bots_reporting": len(reporting),
+                         "bots_total": sum(1 for b in roster.values() if b["workspace"] == slug)})
+        rows.sort(key=lambda r: (-r["runs"], r["key"]))
+    elif by == "model":
+        for (model, harness), xs in group(lambda x: (x["model"], x["harness"])).items():
+            rows.append({"key": model or None, "harness": harness, **sums(xs)})
+        rows.sort(key=lambda r: (-r["runs"], r["key"] or "", r["harness"]))
+    else:
+        for d, xs in group(lambda x: x["day"]).items():
+            rows.append({"key": d, **sums(xs)})
+        rows.sort(key=lambda r: r["key"])
+    silent = [{"handle": b["handle"], "harness": b["harness"], "runs": per_bot.get(h, {}).get("runs", 0)}
+              for h, b in sorted(roster.items()) if not per_bot.get(h, {}).get("reported")]
+    return {"by": by, "since": since_day, "rows": rows, "total": total, "silent": silent, "reported_by_launchers": True,
+            "note": "Counts are what each bot's launcher reported. A count nobody reported is null, not zero. No price is kept. "
+                    "A bot's workspace is its current one, so a bot that moved takes its history with it, and a deleted bot's rows are under "
+                    f"{UNKNOWN}. A day with no run has no row."}
+
+
+def _gone(handle: str) -> bool:
+    """A handle with usage rows that is no longer a live bot: retired, or never registered here."""
+    r = db.conn().execute("SELECT retired_at, kind FROM agents WHERE handle=?", (handle,)).fetchone()
+    return r is None or r["retired_at"] is not None
