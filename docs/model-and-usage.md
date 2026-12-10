@@ -174,7 +174,7 @@ here). A count from these files must be per `message.id`. This applies only if t
 d=$(mktemp -d) && cd "$d"
 claude -p "Reply with the single word ok." --output-format json --model sonnet --effort low --tools "" --safe-mode < /dev/null > t1.json
 sid=$(python3 -c 'import json;print(json.load(open("t1.json"))["session_id"])')
-claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model sonnet --effort medium --tools "" --safe-mode < /dev/null > t2.json
+claude -p "Reply with the single word ok again." --output-format json --resume "$sid" --model opus --effort medium --tools "" --safe-mode < /dev/null > t2.json
 python3 -c 'import json;[print(f, {k:d.get(k) for k in ("is_error","result","num_turns","total_cost_usd","usage","modelUsage")}) for f,d in ((f,json.load(open(f))) for f in ("t1.json","t2.json"))]'
 cd - >/dev/null && rm -rf "$d"
 ```
@@ -183,7 +183,7 @@ The snippet gives the model no tools (`--tools ""`) and starts with none of the 
 it does not use `--permission-mode bypassPermissions` (a print-mode turn with no tools needs no permission). A real turn writes its session file under `~/.claude/projects`, which the
 CLI keeps there and the temporary folder's removal does not remove: that is the one thing the snippet leaves behind, and the resumed turn needs it.
 
-Read from it: (1) whether t2 succeeds on the resumed session with a different model and effort (answers (b)); (2) the model names in `modelUsage` and
+Read from it: (1) whether t2 succeeds on the resumed session with a different model (opus after sonnet) and effort (answers (b)); (2) the model names in `modelUsage` and
 whether t2's `usage` counts only the second turn or both (answers cumulative or not); (3) whether `--effort low` is accepted by sonnet, and which
 effort values each model refuses (try each level once, with `--model` set to each of `fable`, `opus` and `sonnet`, or a full name if an alias is refused, and keep the error text). Paste the three answers here.
 
