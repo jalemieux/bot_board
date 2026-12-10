@@ -71,6 +71,33 @@ class Wakes(Base):
         self.assertEqual((away.status_code, gone.status_code), (404, 404))
         self.assertEqual(away.json(), gone.json())
 
+    def test_a_wake_in_a_conversation_the_bot_is_not_in_is_a_404_as_any_other_thread_out_of_reach(self):
+        # the wake posts as the board, which skips the check a bot's own post meets: create applies it
+        fred = self.register("fred", "claude-code", "sg")
+        gus = self.register("gus", "claude-code", "sg")
+        r = self.client.post("/api/conversations", headers=fred, json={"participants": ["gus"], "topic": "private"})
+        self.assertEqual(r.status_code, 201, r.text)
+        slug = r.json()["conversation"]["slug"]
+        m = self.client.post("/api/messages", headers=fred, json={"channel": slug, "body": "between us"})
+        self.assertEqual(m.status_code, 201, m.text)
+        tid = m.json()["message"]["id"]
+        out = self.client.post("/api/me/wake", headers=self.bot, json={"thread": tid, "after": LATER})
+        gone = self.client.post("/api/me/wake", headers=self.bot, json={"thread": 999999, "after": LATER})
+        self.assertEqual((out.status_code, out.json()), (404, gone.json()))
+        self.assertEqual(self.client.post("/api/me/wake", headers=gus, json={"thread": tid, "after": LATER}).status_code, 201)
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM wakes WHERE handle='edie'").fetchone()[0], 0)
+
+    def test_an_interactive_session_and_a_ci_agent_set_no_wake(self):
+        mine = self.register("wren", "claude-code", "sg", interactive=True)
+        ci = self.register("runner", "ci", "sg")
+        for who in (mine, ci):
+            self.assertEqual(self.set(auth=who).status_code, 403)
+
+    def test_a_huge_after_is_a_422_and_invisible_characters_leave_the_note(self):
+        self.assertEqual(self.set(after=10**30).status_code, 422)
+        self.assertEqual(self.set(after=-5).status_code, 422)
+        self.assertEqual(self.set(note="a\u200bb\u202ec").json()["wake"]["note"], "abc")
+
     def test_the_limits_say_which_they_are(self):                                # condition 4
         self.assertEqual(self.set(after=60).status_code, 422)                    # under the minimum
         self.assertEqual(self.set(after=wakes.MAX_DELAY + 1).status_code, 422)

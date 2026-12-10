@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from . import db
@@ -51,6 +52,7 @@ def _note(text) -> str:
         return ""
     if not isinstance(text, str):
         raise Refused(422, "note must be text")
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")      # zero-width and direction marks
     text = " ".join(_CONTROL.sub(" ", text).split())
     if len(text) > NOTE_MAX:
         raise Refused(422, f"note is at most {NOTE_MAX} characters")
@@ -64,6 +66,8 @@ def _due(after, at) -> datetime:
     if after is not None:
         if isinstance(after, bool) or not isinstance(after, int):
             raise Refused(422, "after is a whole number of seconds")
+        if not 0 <= after <= 10 * MAX_DELAY:
+            raise Refused(422, f"a wake is at least {MIN_DELAY // 60} minutes and at most {MAX_DELAY // 86400} days away")
         due = now + timedelta(seconds=after)
     else:
         try:
@@ -83,12 +87,15 @@ def _due(after, at) -> datetime:
 def create(agent: dict, thread, after=None, at=None, if_quiet=False, note=None) -> dict:
     """Set a wake for `agent` in `thread`. Only a workspace bot sets one (PermissionError otherwise); a thread that does
     not exist and one out of the bot's reach get the same 404. `Refused` carries the limit that was hit."""
-    if agent["kind"] in db.UNSCOPED_KINDS:
-        raise PermissionError("only a bot sets a wake")
+    if agent["kind"] in db.UNSCOPED_KINDS or agent["kind"] == "ci" or agent.get("interactive"):
+        raise PermissionError("only a bot that takes work sets a wake")
     if isinstance(thread, bool) or not isinstance(thread, int):
         raise Refused(422, "thread is a message id")
     root = db.get_message(thread)
-    if root is None or not db.in_scope(db.get_board(root["board"]), db.scope(agent)):
+    board = db.get_board(root["board"]) if root else None
+    # the wake posts as the board and so skips post_message's own check: apply it here, a thread the bot could write in
+    if (root is None or not db.in_scope(board, db.scope(agent))
+            or (board["kind"] == "conversation" and not db.is_member(board["id"], agent["id"]))):
         raise Refused(404, "no such thread")
     tid = root["thread_id"] or root["id"]
     due = _due(after, at)
