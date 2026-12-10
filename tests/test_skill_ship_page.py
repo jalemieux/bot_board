@@ -56,7 +56,7 @@ class SkillShipPage(Base):
         html = self.page()
         self.assertIn('Changed on this board', html)
         self.assertIn('The shipped one has not changed since the edit was made.', html)
-        self.assertIn('data-ship="take">Go back to the shipped one</button>', html); self.assertNotIn('data-ship="keep"', html)
+        self.assertIn('data-ship="take">Take the shipped one</button>', html); self.assertNotIn('Go back to the shipped one', html); self.assertNotIn('data-ship="keep"', html)
         self.assertIn('Save as rev 2', html)
 
     def test_the_shipped_one_changed_shows_the_difference_and_both_decisions(self):
@@ -94,7 +94,7 @@ class SkillListChips(Base):
     def test_the_list_script_marks_the_two_states_that_need_a_decision_and_counts_them(self):
         from app import registry_web
         js = registry_web.SKILLS_SHELL_JS
-        self.assertIn("shipped one changed", js); self.assertIn("differs from the shipped one", js)
+        self.assertIn("newer shipped version", js); self.assertIn("title: why[s.shipped_state]", js); self.assertIn("differs from the shipped one", js)
         self.assertIn("a decision.", js); self.assertIn("this board\\u2019s own", js)
 
 
