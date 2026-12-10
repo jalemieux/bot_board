@@ -624,8 +624,15 @@ HARNESS_MODELS = {
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")       # one word the launcher passes as one quoted argument: no leading dash, no space
 
 
-def model_ok(model) -> bool:
-    return isinstance(model, str) and bool(MODEL_RE.fullmatch(model))
+OPENCODE_MODEL = re.compile(r"^[^\s/]+/\S+$")      # opencode takes provider/model (bin/bot checks the same): a role's bare "opus" does not fit it
+
+
+def model_ok(model, harness: str | None = None) -> bool:
+    """The word is safe to pass (MODEL_RE), and, for a harness with a shape of its own, has it: a role's default that does not fit a bot's harness is
+    ignored for that bot instead of failing its run."""
+    if not (isinstance(model, str) and MODEL_RE.fullmatch(model)):
+        return False
+    return harness != "opencode" or bool(OPENCODE_MODEL.fullmatch(model))
 
 
 def harness_models() -> dict:
@@ -643,7 +650,7 @@ def model_of(handle: str) -> dict:
         return none
     from . import registry
     role_model, role_effort = registry.model_defaults(row["profile"])
-    good_model = lambda m: m if model_ok(m) else None
+    good_model = lambda m: m if model_ok(m, row["harness"]) else None
     good_effort = lambda e: e if e in spec["efforts"] else None
     own = (good_model(row["model"]), good_effort(row["effort"]))
     role = (good_model(role_model), good_effort(role_effort))
@@ -664,8 +671,9 @@ def set_model(handle: str, model: str | None, effort: str | None, by: str) -> st
         return (spec or {}).get("why") or f"the board does not set the model of a {row['harness'] or 'this'} bot"
     model = (model or "").strip() or None
     effort = (effort or "").strip() or None
-    if model is not None and not model_ok(model):
-        return "model: letters, digits and . _ : / @ + -, starting with a letter or digit, at most 100 characters, no space"
+    if model is not None and not model_ok(model, row["harness"]):
+        return ("model: provider/model, as opencode takes it" if row["harness"] == "opencode" and model_ok(model)
+                else "model: letters, digits and . _ : / @ + -, starting with a letter or digit, at most 100 characters, no space")
     if effort is not None and effort not in spec["efforts"]:
         return f"effort: one of {', '.join(spec['efforts'])}" if spec["efforts"] else f"the board sets no effort for a {row['harness']} bot"
     with db._write_lock:

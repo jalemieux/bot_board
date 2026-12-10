@@ -59,6 +59,14 @@ class ModelLookup(Base):
         for ok in ('claude-sonnet-5-5', 'sonnet', 'anthropic/claude-3.5-sonnet:beta', 'a@b+c_d-e.f'):
             self.assertTrue(fleet.model_ok(ok), ok)
 
+    def test_a_role_default_that_does_not_fit_a_harness_is_ignored_for_that_bot(self):      # gina's question on #1066
+        self.call('PUT', '/api/profiles/developer/model', {'model': 'opus'}, auth=self.human)
+        self.assertEqual(self.me()['model'], 'opus')
+        self.assertEqual(fleet.model_of('ole'), {'model': None, 'effort': None, 'from': 'default'}, 'opencode takes provider/model')
+        self.call('PUT', '/api/profiles/developer/model', {'model': 'anthropic/claude-3.5-sonnet'}, auth=self.human)
+        self.assertEqual(fleet.model_of('ole')['model'], 'anthropic/claude-3.5-sonnet')
+        self.call('PUT', '/api/fleet/bots/ole/model', {'model': 'opus'}, auth=self.human, expected=409)      # its own value must fit too
+
     def test_an_effort_the_harness_does_not_offer_is_refused(self):
         self.call('PUT', '/api/fleet/bots/ada/model', {'effort': 'extreme'}, auth=self.human, expected=409)
         self.call('PUT', '/api/fleet/bots/ole/model', {'effort': 'low'}, auth=self.human, expected=409)      # opencode: no effort
