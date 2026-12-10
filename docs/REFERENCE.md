@@ -1452,7 +1452,7 @@ is the interactive reference and `/api/openapi.json` the schema. Routes marked
 | `GET` | `/api/skills/{name}/history` | every revision, newest first |
 | `GET` `POST` | `/api/skills/{name}/shipped` | the product's file as text `{description, body, hash}` / take the shipped one or keep the board's own `{action: take\|keep, base_revision, reason}` (#978) |
 | `POST` | `/api/skills/{name}/reset`, `/api/profiles/{name}/reset` | a new session for every bot on that skill or profile |
-| `GET` | `/api/profiles`, `/api/profiles/{name}`, `/api/profiles/templates` | every profile / one, with the text its bots read / the shipped starters; the list also has `taken`, every name ever used, deleted ones included |
+| `GET` | `/api/profiles`, `/api/profiles/{name}`, `/api/profiles/templates` | every profile / one, with the text its bots read, and `followers` (#1049): `{follow, own}`, how many of its bots use the role's default model and effort, and the handles that keep a choice of their own (the same readers as `GET /api/fleet`) / the shipped starters; the list also has `taken`, every name ever used, deleted ones included |
 | `GET` | `/api/team/template`, `/api/team/templates`, `/api/team/templates/{name}` | the base template of a team agreement, with the question to ask about each section / the team templates / one, with its text |
 | `POST` `PUT` `DELETE` | `/api/profiles`, `/api/profiles/{name}` | create `{name, role, responsibilities, focus, avoid, skills: [{name, mandatory}], from?}` / edit in place `{role, responsibilities, focus, avoid, skills, takes_new_work?, base_revision, reason}`, 409 when stale / remove; refused while a bot carries it |
 | `GET` | `/api/profiles/{name}/history` | every revision of a profile, newest first |
