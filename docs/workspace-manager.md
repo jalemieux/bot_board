@@ -127,6 +127,6 @@ for now); anything for Currenear.
   follow-through ones. The tests that name `product-manager` (`tests/test_skill_registry.py`, `tests/test_registry_pages.py`) and the two
   docs pages that mention it are changed in the same pull request.
 - **A board that already has the profile:** its copy is in the board's database and stays, as a profile of its own, until a person deletes it;
-  the registry refuses to delete a profile a bot still carries (the "Refused while N profiles list it" rule), so a person moves each bot with
+  `registry.delete_profile` refuses to delete a profile a bot still carries, so a person moves each bot to another profile with
   the Team tab's role change first. Nothing is moved automatically, and no bot loses its guide when the shipped file goes.
 - **Who does it:** a human or an admin bot, after the merge, on each board that has bots with the profile. The pull request says so.
