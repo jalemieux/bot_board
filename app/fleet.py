@@ -92,7 +92,9 @@ HOST_COLUMNS = ("onhost", "host_box", "host_reason", "host_by", "host_at", "host
 # runs: where the bot runs (#875, docs/runtime-choice.md): `container` or `host`; NULL means its machine's default. The
 # host columns above record why and for which box, and stay filled while the launcher still reads `host_bot` (step 2).
 RUNS = ("container", "host")
-EXTRA_COLUMNS = MOVE_COLUMNS + ("kill", "threads", "retired", "reset", "restart", "deleted", "claims", "runs") + HOST_COLUMNS
+# model, effort: the bot's own choice of the model it runs on and how hard it thinks (#1047, docs/model-and-usage.md); model_by, model_at say who and when.
+# NULL means the role's default, else the harness's own.
+EXTRA_COLUMNS = MOVE_COLUMNS + ("kill", "threads", "retired", "reset", "restart", "deleted", "claims", "runs", "model", "effort", "model_by", "model_at") + HOST_COLUMNS
 THREADS = ("keep", "handoff", "retire")
 # claims: how a bot takes new threads (#622). open: any new thread that mentions nobody, as before. mentioned: only a
 # thread whose first message mentions it. A new bot gets it from its profile's "takes new work by default" (#627);
@@ -607,6 +609,71 @@ def runs_default(host: str) -> str:
         return "host" if row and _runtime_setting(json.loads(row["report"])) == "host" else "container"
     except ValueError:
         return "container"
+
+
+# What the board can set, per harness, as data (docs/model-and-usage.md, #1047): whether it sets a model at all, the efforts it offers (empty: it
+# sets no effort), and a sentence for when it cannot. Written from the spike (appendix A, #1046): claude takes --model and --effort (low .. max;
+# low on sonnet and medium on opus were seen to work); opencode takes --model, and the launcher does it today; codex and copilot are not tried
+# yet (#1052, #1053), so the board does not set them, and nothing claims what a default is.
+HARNESS_MODELS = {
+    "claude": {"sets": True, "efforts": ("low", "medium", "high", "xhigh", "max"), "aliases": ("fable", "opus", "sonnet"), "why": ""},
+    "opencode": {"sets": True, "efforts": (), "aliases": (), "why": ""},
+    "codex": {"sets": False, "efforts": (), "aliases": (), "why": "the board does not set the model of a codex bot (not tried yet)"},
+    "copilot": {"sets": False, "efforts": (), "aliases": (), "why": "the board does not set the model of a copilot bot (not tried yet)"},
+}
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")       # one word the launcher passes as one quoted argument: no leading dash, no space
+
+
+def model_ok(model) -> bool:
+    return isinstance(model, str) and bool(MODEL_RE.fullmatch(model))
+
+
+def harness_models() -> dict:
+    """The table above for the pages and the launcher to read: the board's one word on what it can set."""
+    return {h: {"sets": v["sets"], "efforts": list(v["efforts"]), "aliases": list(v["aliases"]), "why": v["why"]} for h, v in HARNESS_MODELS.items()}
+
+
+def model_of(handle: str) -> dict:
+    """{model, effort, from}: the bot's own choice, else its role's default, else none (the harness's own default) (#1047). `from` is bot, role or default.
+    A value that fails the pattern, or an effort its harness does not offer, is not returned, whatever its source: the launcher passes what this says."""
+    row = db.conn().execute("SELECT harness, profile, model, effort FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
+    spec = HARNESS_MODELS.get((row["harness"] if row else "") or "")
+    none = {"model": None, "effort": None, "from": "default"}
+    if row is None or spec is None or not spec["sets"]:
+        return none
+    from . import registry
+    role_model, role_effort = registry.model_defaults(row["profile"])
+    good_model = lambda m: m if model_ok(m) else None
+    good_effort = lambda e: e if e in spec["efforts"] else None
+    own = (good_model(row["model"]), good_effort(row["effort"]))
+    role = (good_model(role_model), good_effort(role_effort))
+    model, effort = own[0] or role[0], own[1] or role[1]
+    if not (model or effort):
+        return none
+    return {"model": model, "effort": effort, "from": "bot" if any(own) else "role"}
+
+
+def set_model(handle: str, model: str | None, effort: str | None, by: str) -> str | None:
+    """A human sets the bot's own model and effort, or clears them (both None: the role's default applies) (#1047). Returns None, or why not.
+    It takes effect at the bot's next run: the launcher reads it from GET /api/me at each run."""
+    row = db.conn().execute("SELECT harness FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
+    if row is None:
+        return f"{handle} is not a fleet bot"
+    spec = HARNESS_MODELS.get(row["harness"] or "")
+    if spec is None or not spec["sets"]:
+        return (spec or {}).get("why") or f"the board does not set the model of a {row['harness'] or 'this'} bot"
+    model = (model or "").strip() or None
+    effort = (effort or "").strip() or None
+    if model is not None and not model_ok(model):
+        return "model: letters, digits and . _ : / @ + -, starting with a letter or digit, at most 100 characters, no space"
+    if effort is not None and effort not in spec["efforts"]:
+        return f"effort: one of {', '.join(spec['efforts'])}" if spec["efforts"] else f"the board sets no effort for a {row['harness']} bot"
+    with db._write_lock:
+        c = db.conn()
+        c.execute("UPDATE fleet_bots SET model=?, effort=?, model_by=?, model_at=? WHERE handle=?",
+                  (model, effort, by if (model or effort) else None, db.now() if (model or effort) else None, handle))
+        c.commit()
+    return None
 
 
 def runs_of(handle: str) -> str | None:

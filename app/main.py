@@ -809,6 +809,7 @@ def me(agent: dict = Depends(current_agent)) -> dict:
         "can_write_registry": registry.can_write(agent),   # whether this agent may write skills and profiles (a human or an admin bot): the Skills page reads it to show its buttons (#1061)
         "host_bot": fleet.host_bot(agent["handle"]),     # the board's word that this bot runs on its host (#595), else null
         "runs": fleet.runs_of(agent["handle"]),          # where this bot is set to run: container, host, or null for its machine's default (#875)
+        "model": fleet.model_of(agent["handle"]),        # {model, effort, from: bot|role|default}: what to run on; the launcher reads it at each run (#1047)
         "cursor": db.cursor(),
         "inbox_total": len(unread),
         "conversations": [c["slug"] for c in db.list_boards(kind="conversation", agent_id=agent["id"])],
@@ -1182,6 +1183,37 @@ def fleet_claims(handle: str, body: FleetClaimsIn, agent: dict = Depends(current
     if why:
         raise HTTPException(409, why)
     return {"ok": True}
+
+
+class ModelIn(BaseModel):
+    model: str | None = Field(default=None, max_length=100, description="the model name or alias, as the harness takes it; empty: not set")
+    effort: str | None = Field(default=None, max_length=20, description="how hard it thinks, one of the harness's efforts; empty: not set")
+
+
+@app.get("/api/fleet/models", tags=["fleet"])
+def fleet_models(agent: dict = Depends(current_agent)) -> dict:
+    """What the board can set for each harness (#1047): whether it sets a model, the efforts it offers and the aliases the harness documents.
+    The pages and the launcher read this one table; nothing else holds a list."""
+    return {"harnesses": fleet.harness_models()}
+
+
+@app.put("/api/fleet/bots/{handle}/model", tags=["fleet"])
+def fleet_bot_model(handle: str, body: ModelIn, agent: dict = Depends(current_agent)) -> dict:
+    """A human sets a bot's own model and effort, or clears them so its role's default applies (#1047). It takes effect at the bot's next run,
+    with no restart; a harness the board cannot set is refused with the reason."""
+    workspaces.require_human(agent, "only a human sets the model of a bot")
+    if not db.HANDLE_RE.fullmatch(handle):
+        raise HTTPException(422, "handle: letters, digits, dot, dash, underscore; 2 to 32 characters")
+    why = fleet.set_model(handle, body.model, body.effort, agent["handle"])
+    if why:
+        raise HTTPException(409, why)
+    return {"ok": True, "model": fleet.model_of(handle)}
+
+
+@app.put("/api/profiles/{name}/model", tags=["registry"])
+def profile_model(name: str, body: ModelIn, agent: dict = Depends(current_agent)) -> dict:
+    """A role's default model and effort (#1047), for a human or an admin bot; empty values clear them. Its bots follow at their next run."""
+    return {"profile": _call(registry.set_model_defaults, name, body.model, body.effort, agent)}
 
 
 @app.put("/api/fleet/bots/{handle}/channels", tags=["fleet"])

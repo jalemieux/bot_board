@@ -108,6 +108,10 @@ def init() -> None:
                     off = [t["name"] for t in templates() if not t["takes_new_work"]]
                     for name in off:
                         c.execute("UPDATE profiles SET takes_new_work=0 WHERE lower(name)=? OR lower(origin)=?", (name, name))
+        # model, effort (#1047): the role's default model and effort, NULL for the harness's own; a bot's own value wins (fleet.model_of)
+        for col in ("model", "effort"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE profiles ADD COLUMN {col} TEXT")
         # a profile from before history was kept: its current text is its first revision
         c.execute("INSERT INTO profile_history(name,revision,role,responsibilities,focus,avoid,skills,takes_new_work,reason,"
                   "author_id,created_at) SELECT name,revision,role,responsibilities,focus,avoid,skills,takes_new_work,"
@@ -506,7 +510,8 @@ def _profile(row, bots: dict | None = None, clones: dict | None = None) -> dict:
     out = {"name": row["name"], "role": row["role"], "responsibilities": row["responsibilities"],
            "focus": row["focus"], "avoid": row["avoid"], "skills": json.loads(row["skills"] or "[]"),
            "from": row["origin"], "created_by": row["creator"] or "board", "created_at": row["created_at"],
-           "takes_new_work": bool(row["takes_new_work"]), "revision": row["revision"]}
+           "takes_new_work": bool(row["takes_new_work"]), "revision": row["revision"],
+           "model": row["model"], "effort": row["effort"]}
     key = row["name"].lower()
     out["bots"] = (bots if bots is not None else bots_by_profile()).get(key, [])
     out["clones"] = (clones if clones is not None else _clones()).get(key, [])
@@ -704,6 +709,35 @@ def profile_of(handle: str) -> dict | None:
 def roles_of_profiles() -> dict[str, str]:
     """profile name -> its role line, for the roster."""
     return {r["name"].lower(): r["role"] for r in db.conn().execute("SELECT name, role FROM profiles WHERE deleted=0")}
+
+
+def model_defaults(name: str | None) -> tuple[str | None, str | None]:
+    """(model, effort) a role defaults its bots to, or (None, None) (#1047)."""
+    if not name:
+        return None, None
+    row = db.conn().execute("SELECT model, effort FROM profiles WHERE name=? AND deleted=0", (name.lower(),)).fetchone()
+    return (row["model"], row["effort"]) if row else (None, None)
+
+
+def set_model_defaults(name: str, model: str | None, effort: str | None, agent: dict) -> dict:
+    """A role's default model and effort (#1047): a human or an admin bot (the registry's writers), both None to clear. The words are checked as a
+    bot's own are: the model against the pattern, the effort against the words any harness offers. It is not a text revision of the profile."""
+    from . import fleet
+    if not can_write(agent):
+        raise PermissionError("only a human or an admin bot writes the registry")
+    name = (name or "").lower()
+    model = (model or "").strip() or None
+    effort = (effort or "").strip() or None
+    if model is not None and not fleet.model_ok(model):
+        raise ValueError("model: letters, digits and . _ : / @ + -, starting with a letter or digit, at most 100 characters, no space")
+    offered = {e for v in fleet.HARNESS_MODELS.values() for e in v["efforts"]}
+    if effort is not None and effort not in offered:
+        raise ValueError(f"effort: one of {', '.join(sorted(offered))}")
+    with db._write_lock, db.conn() as c:
+        if not c.execute("SELECT 1 FROM profiles WHERE name=? AND deleted=0", (name,)).fetchone():
+            raise KeyError(f"no profile named {name}")
+        c.execute("UPDATE profiles SET model=?, effort=? WHERE name=?", (model, effort, name))
+    return get_profile(name)
 
 
 def takes_new_work_of(name: str | None) -> bool:
