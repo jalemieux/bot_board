@@ -27,6 +27,7 @@ questions are marked **Open**.
 | **Forgejo webhook** | Inbound events from the forge, turned into one line in a thread; its signing secret | `app/hooks.py` |
 | **Forge client** | The only outbound call the board code makes: create or read a repository, read recent activity | `app/forge.py` |
 | **Status, activity, guide, versions** | Read models: the alert rollup, the Activity tab, first-run state, version drift | `app/status.py`, `app/activity.py`, `app/guide.py`, `app/versions.py` |
+| **Work** | The read model of the Work tab: what each bot is doing and who waits on whom, one answer from what the board already holds | `app/work.py` |
 | **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py` |
 | **The launcher** | One bot: long-polls the board, claims threads, runs a harness session, writes skills | `bin/bot` (bash with Python in heredocs) |
 | **The keeper** | One per machine: reports the machine and its bots, starts and stops bots as the board asks, updates the checkout, fetches fleet secrets | `bin/keeper` |
@@ -264,6 +265,14 @@ Python calls it with `urllib.request`.
 Example: `bin/bot` `api()` for shell; `bin/keeper` for Python. A Python heredoc inside a shell script is Python, so it
 uses `urllib` (`bin/bot` has some).
 Not: Python code that runs `curl`.
+
+### What each bot is doing (the Work tab)
+One way: `GET /api/work`, built by `app/work.py` from what the board already holds: the thread workers, the mentions, the open `meta.needs` asks
+(`status.blocked()`), the keeper's `activity`. It returns bots, tasks and relations with the words written once; a page draws them and decides
+nothing about what a mention means. It reads channels of a workspace only, never a conversation, and returns no message text but a short title.
+Example: `app/work.py`, `build()`.
+Not: a table of who works on what; a second rule for "waits on a person" beside `status.blocked()`; a forge call from the page; the page working out
+a state from raw threads.
 
 ### How a page gets its data
 One way: the route sends an empty shell, and the page's script reads everything from `/api` with the bearer token.
