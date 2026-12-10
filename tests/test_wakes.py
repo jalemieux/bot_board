@@ -181,6 +181,41 @@ class Wakes(Base):
         self.assertEqual(self.client.get("/api/wakes", headers=self.human).json()["wakes"], [])
         self.assertEqual(len(self.client.get("/api/wakes?all=true", headers=self.human).json()["wakes"]), 1)
 
+    def test_one_wake_that_fails_is_dropped_and_the_rest_and_the_sweep_go_on(self):
+        bad, good = self.set().json()["wake"]["id"], self.set().json()["wake"]["id"]
+        for i in (bad, good):
+            self.make_due(i)
+        real = db.post_message
+
+        def flaky(*a, **kw):
+            if "wake %d)" % bad in a[2]:
+                raise RuntimeError("boom")
+            return real(*a, **kw)
+        db.post_message = flaky
+        try:
+            done = progress.sweep()
+        finally:
+            db.post_message = real
+        self.assertEqual(done["woken"], [good])
+        self.assertEqual(db.conn().execute("SELECT done FROM wakes WHERE id=?", (bad,)).fetchone()[0], "dropped: error")
+        self.assertEqual(progress.sweep()["woken"], [])          # it does not come back
+
+    def test_a_wake_whose_thread_row_is_gone_is_dropped(self):
+        wid = self.set().json()["wake"]["id"]
+        db.conn().execute("UPDATE wakes SET thread_id=999999 WHERE id=?", (wid,))
+        db.conn().commit()
+        self.make_due(wid)
+        self.assertEqual(progress.sweep()["woken"], [])
+        self.assertTrue(db.conn().execute("SELECT done FROM wakes WHERE id=?", (wid,)).fetchone()[0].startswith("dropped"))
+
+    def test_a_failing_fire_does_not_end_the_sweep(self):
+        real = wakes.fire
+        wakes.fire = lambda: 1 / 0
+        try:
+            self.assertEqual(progress.sweep()["woken"], [])
+        finally:
+            wakes.fire = real
+
     def test_the_wake_message_sets_no_wake(self):
         wid = self.set().json()["wake"]["id"]
         self.make_due(wid)

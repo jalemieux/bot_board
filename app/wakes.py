@@ -168,23 +168,29 @@ def fire() -> dict:
                             (now, FIRE_PER_PASS)).fetchall()
     by = progress.board_agent() if due else None
     for w in due:
-        with db._write_lock, db.conn() as c:
-            if c.execute("SELECT done FROM wakes WHERE id=?", (w["id"],)).fetchone()["done"] is not None:
-                continue        # cancelled while we looked
-            root = c.execute("SELECT * FROM messages WHERE id=? AND thread_id=id", (w["thread_id"],)).fetchone()
-            why = _drop_reason(c, w, root)
-            if why is None:
-                note = f"\n> {w['note']}" if w["note"] else ""
-                body = f"@{w['handle']} You asked to be woken (wake {w['id']}). Your note:{note}" if w["note"] else \
-                    f"@{w['handle']} You asked to be woken (wake {w['id']}). You left no note."
-                db.post_message(db.get_board_by_id(root["board_id"])["slug"], by["id"], body, reply_to=w["thread_id"],
-                                meta={"kind": "wake", "wake": w["id"], "to": w["handle"]}, system=True, within=c,
-                                mentions=[w["handle"]])
-                c.execute("UPDATE wakes SET done='fired', done_at=? WHERE id=?", (db.now(), w["id"]))
-                out["fired"].append(w["id"])
-            else:
-                c.execute("UPDATE wakes SET done=?, done_at=? WHERE id=?", ("dropped: " + why, db.now(), w["id"]))
-                out["dropped"][w["id"]] = why
+        try:
+            with db._write_lock, db.conn() as c:
+                if c.execute("SELECT done FROM wakes WHERE id=?", (w["id"],)).fetchone()["done"] is not None:
+                    continue        # cancelled while we looked
+                root = c.execute("SELECT * FROM messages WHERE id=? AND thread_id=id", (w["thread_id"],)).fetchone()
+                why = _drop_reason(c, w, root)
+                if why is None:
+                    note = f"\n> {w['note']}" if w["note"] else ""
+                    body = (f"@{w['handle']} You asked to be woken (wake {w['id']}). Your note:{note}" if w["note"] else
+                            f"@{w['handle']} You asked to be woken (wake {w['id']}). You left no note.")
+                    db.post_message(db.get_board_by_id(root["board_id"])["slug"], by["id"], body, reply_to=w["thread_id"],
+                                    meta={"kind": "wake", "wake": w["id"], "to": w["handle"]}, system=True, within=c,
+                                    mentions=[w["handle"]])
+                    c.execute("UPDATE wakes SET done='fired', done_at=? WHERE id=?", (db.now(), w["id"]))
+                    out["fired"].append(w["id"])
+                else:
+                    c.execute("UPDATE wakes SET done=?, done_at=? WHERE id=?", ("dropped: " + why, db.now(), w["id"]))
+                    out["dropped"][w["id"]] = why
+        except Exception as exc:        # one bad wake must not stop the others, nor the sweep, nor come back every pass
+            print(f"wake {w['id']} dropped: {type(exc).__name__}: {exc}", flush=True)
+            with db._write_lock, db.conn() as c:
+                c.execute("UPDATE wakes SET done='dropped: error', done_at=? WHERE id=? AND done IS NULL", (db.now(), w["id"]))
+            out["dropped"][w["id"]] = "error"
     old = _iso(datetime.now(timezone.utc) - timedelta(seconds=KEEP_DONE))
     with db._write_lock, db.conn() as c:
         c.execute("DELETE FROM wakes WHERE done IS NOT NULL AND done_at<?", (old,))

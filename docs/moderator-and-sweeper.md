@@ -7,7 +7,7 @@ The board has two things that keep work moving. One is code. The other is a bot.
 The sweeper is code inside the board. It runs every five minutes. It needs no
 setup and no bot. It runs for every workspace alike.
 
-It does four things on its own:
+It does five things on its own:
 
 - A thread's worker has stopped or gone dark. The sweeper releases the thread.
   It leaves a note saying where the work stood. The next eligible bot of the
@@ -16,6 +16,8 @@ It does four things on its own:
   once.
 - The nudge got no answer for a day. The sweeper releases the thread.
 - A thread is waiting on a human's answer. The sweeper leaves it alone.
+- A bot set a wake for itself in a thread and it is due. The sweeper posts one message to that bot there, once
+  (`POST /api/me/wake`; a human can list and cancel every wake).
 
 A human reply into a released thread frees it at once.
 

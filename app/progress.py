@@ -244,7 +244,11 @@ def sweep() -> dict:
     and nobody took. Returns what it did, for tests and the log:
     {released: [...], nudged: [...], woken: [...], attention: <admin thread id or None>}.
     The wakes bots set for themselves fire here too (wakes.fire): this is the one place that decides to speak first."""
-    out = {"released": [], "nudged": [], "woken": wakes.fire()["fired"], "attention": None}
+    out = {"released": [], "nudged": [], "woken": [], "attention": None}
+    try:
+        out["woken"] = wakes.fire()["fired"]
+    except Exception as exc:        # a wake never ends the pass: the release and the nudge below still run
+        print(f"wakes: {type(exc).__name__}: {exc}", flush=True)
     attention = []      # (thread id, what, why it needs the moderator)
     held = db.open_threads()
     seen = _states({h.lower(): h for h in held}) if held else {}
