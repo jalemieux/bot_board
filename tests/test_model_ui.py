@@ -42,6 +42,15 @@ class ModelView(Base):
         self.assertIn('copilot', v['why'])
         self.assertNotIn('model', v, 'nothing reads as if the board knew the harness default')
 
+    def test_the_hint_and_whether_an_effort_is_offered_come_from_the_table(self):
+        self.assertEqual(fleet.harness_models()['opencode']['model_hint'], 'provider/model')
+        self.assertTrue(fleet.model_view('ada')['efforts_offered'])
+        self.assertFalse(fleet.model_view('ed')['efforts_offered'])
+
+    def test_the_profile_read_carries_who_follows_it(self):
+        self.call('PUT', '/api/fleet/bots/bea/model', {'model': 'opus'}, auth=self.human)
+        self.assertEqual(self.call('GET', '/api/profiles/developer', auth=self.human)['profile']['followers'], {'follow': 3, 'own': ['bea']})
+
     def test_an_unknown_bot_has_nothing(self):
         self.assertEqual(fleet.model_view('nobody')['sets'], False)
 
@@ -69,7 +78,7 @@ class DrawerFacts(unittest.TestCase):
         self.assertEqual(self.facts({'harness': 'claude', 'model': m})[:2], ['opus · set for this bot', 'medium · from the role developer-4'], 'per field, not per bot')
 
     def test_a_value_nobody_set_is_the_harness_default_and_nothing_more(self):
-        m = {'sets': True, 'model': None, 'effort': None, 'role': 'developer-4'}
+        m = {'sets': True, 'model': None, 'effort': None, 'role': 'developer-4', 'efforts_offered': True}
         self.assertEqual(self.facts({'harness': 'claude', 'model': m})[:2], ['harness default', 'harness default'])
 
     def test_a_harness_the_board_does_not_set_says_so_by_name(self):
@@ -83,17 +92,15 @@ class DrawerFacts(unittest.TestCase):
 
 
 class RolePage(unittest.TestCase):
-    def html(self, profile, bots, table):
+    def html(self, profile, table):
         js = registry_web.PROFILE_PAGE_JS
         stubs = "global.localStorage={getItem:()=>null};global.document={body:{classList:{add(){}}},getElementById:()=>null};global.location={pathname:'/',search:''};"
-        return node(stubs + js + f"\nconsole.log(JSON.stringify(modelDefaultHtml({json.dumps(profile)}, {json.dumps(bots)}, {json.dumps(table)})));")
+        return node(stubs + js + f"\nconsole.log(JSON.stringify(modelDefaultHtml({json.dumps(profile)}, {json.dumps(table)})));")
 
     TABLE = {'claude': {'sets': True, 'efforts': ['low', 'medium'], 'aliases': ['opus', 'sonnet']}, 'copilot': {'sets': False, 'efforts': [], 'aliases': []}}
 
     def test_it_counts_who_follows_and_names_who_keeps_a_choice_of_their_own(self):
-        bots = [{'handle': 'ada', 'model': {'sets': True}}, {'handle': 'bea', 'model': {'sets': True}},
-                {'handle': 'mace', 'model': {'sets': True, 'own_model': 'opus'}}, {'handle': 'dot', 'model': {'sets': False}}]
-        out = self.html({'name': 'developer-4', 'model': 'sonnet', 'effort': 'medium'}, bots, self.TABLE)
+        out = self.html({'name': 'developer-4', 'model': 'sonnet', 'effort': 'medium', 'followers': {'follow': 2, 'own': ['mace']}}, self.TABLE)
         self.assertIn('2 bots of this role use this default from their next run.', out)
         self.assertIn('1 bot has a choice of its own and keeps it: @mace.', out)
         self.assertIn('value="sonnet"', out)
@@ -101,7 +108,7 @@ class RolePage(unittest.TestCase):
         self.assertIn('<option value="opus"></option>', out)
 
     def test_a_role_nobody_of_whom_the_board_sets_says_so(self):
-        out = self.html({'name': 'x'}, [{'handle': 'dot', 'model': {'sets': False}}], self.TABLE)
+        out = self.html({'name': 'x', 'followers': {'follow': 0, 'own': []}}, self.TABLE)
         self.assertIn('nothing follows it yet', out)
 
 

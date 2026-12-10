@@ -1737,7 +1737,7 @@ def profile_history(name: str, _: dict | None = Depends(optional_agent)) -> dict
 @app.get("/api/profiles/{name}", tags=["profiles"])
 def profile_get(name: str, request: Request, _: dict | None = Depends(optional_agent)) -> dict:
     profile = _call(registry.get_profile, name)
-    return {"profile": {**profile, "base_skills": registry.also_has(profile),
+    return {"profile": {**profile, "base_skills": registry.also_has(profile), "followers": fleet.role_followers(profile["name"]),
                         "text": registry.profile_text(profile, str(request.base_url))}}
 
 

@@ -540,14 +540,13 @@ var NAME = null; try { NAME = decodeURIComponent(location.pathname.split('/').po
 // D: {profile (with base_skills, text), history, skills, bots, profiles, templates}
 // The role's default model and effort (#1049): not a revision of the profile, so its own form and its own save. The counts come from the bots
 // list, which carries each bot's model facts (a bot with a choice of its own keeps it when the default changes).
-function modelDefaultHtml(profile, bots, table) {
+function modelDefaultHtml(profile, table) {
   var hs = table || {}, aliases = [], efforts = [];
   Object.keys(hs).forEach(function (k) { (hs[k].aliases || []).forEach(function (a) { if (aliases.indexOf(a) < 0) aliases.push(a); }); (hs[k].efforts || []).forEach(function (e) { if (efforts.indexOf(e) < 0) efforts.push(e); }); });
-  var set = bots.filter(function (b) { return b.model && b.model.sets; }), mine = set.filter(function (b) { return b.model.own_model || b.model.own_effort; });
-  var follow = set.length - mine.length, s = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
-  var who = set.length ? s(follow, 'bot') + ' of this role ' + (follow === 1 ? 'uses' : 'use') + ' this default from ' + (follow === 1 ? 'its' : 'their') + ' next run.'
+  var f = profile.followers || {follow: 0, own: []}, follow = f.follow, mine = f.own, s = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
+  var who = follow + mine.length ? s(follow, 'bot') + ' of this role ' + (follow === 1 ? 'uses' : 'use') + ' this default from ' + (follow === 1 ? 'its' : 'their') + ' next run.'
       + (mine.length ? ' ' + s(mine.length, 'bot') + ' ' + (mine.length === 1 ? 'has a choice' : 'have a choice') + ' of ' + (mine.length === 1 ? 'its' : 'their') + ' own and keep' + (mine.length === 1 ? 's' : '') + ' it: '
-        + mine.map(function (b) { return '@' + esc(b.handle); }).join(', ') + '.' : '')
+        + mine.map(function (h) { return '@' + esc(h); }).join(', ') + '.' : '')
     : 'No bot of this role runs on a harness the board sets, so nothing follows it yet.';
   return '<form class="card reg-form" id="model-default" style="gap:12px"><h2>Default model and effort</h2>'
     + '<p class="sub">What a bot of this role runs on, unless it has a choice of its own. Empty: the harness&#39;s own default. A harness the board does not set ignores it.</p>'
@@ -615,7 +614,7 @@ function profileHtml(D) {
     + '<label class="fld"><span>Reason for this change <small>· required, as in a knowledge write; it shows in History</small></span><input name="reason" required maxlength="500" placeholder="what changed, and why" autocomplete="off"></label>'
     + '<div class="row needs-me"><button type="submit" class="addbot-go">Save as rev ' + (profile.revision + 1) + '</button><span class="note">' + (n ? plural(n, 'bot') + ' on it read it the next time each one is woken.' : 'No bot carries it yet.') + '</span></div>'
     + '<p class="status-line" role="status" aria-live="polite"></p></form>'
-    + modelDefaultHtml(profile, bots, D.models)
+    + modelDefaultHtml(profile, D.models)
     + '<div class="card" id="bots"><h2>Bots with this profile · ' + n + '</h2><p class="sub">A bot reads this profile and its skills at the start of a session, and again the next time it is woken after an edit. New session makes one start over.</p>' + botsHtml
     + (n ? '<button type="button" class="act needs-me" id="reset-all" style="margin-top:8px">New session for all ' + plural(n, 'bot') + '</button><p class="status-line" id="reset-note" role="status" aria-live="polite"></p>' : '') + '</div>'
     + '</div><div><div class="card" id="gets"><h2>What a bot gets</h2><p class="sub">The text <code>GET /api/me/profile</code> returns to a bot of this profile.</p><pre class="what">' + esc(profile.text) + '</pre></div>'

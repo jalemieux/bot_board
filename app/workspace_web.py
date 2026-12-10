@@ -991,7 +991,7 @@ var MODELS = null;
 function harnessModels() { return MODELS ? Promise.resolve(MODELS) : api('GET', '/api/fleet/models').then(function (r) { MODELS = r.harnesses || {}; return MODELS; }); }
 function modelFact(b, which) {
   var m = b.model || {}, own = which === 'model' ? m.own_model : m.own_effort, v = m[which];
-  if (!m.sets || (which === 'effort' && !v && b.harness === 'opencode')) return 'harness default · ' + (m.sets ? 'not set by the board' : 'the board does not set it for ' + (b.harness || 'this harness'));
+  if (!m.sets || (which === 'effort' && !v && !m.efforts_offered)) return 'harness default · ' + (m.sets ? 'not set by the board' : 'the board does not set it for ' + (b.harness || 'this harness'));
   if (!v) return 'harness default';
   return v + ' · ' + (own && own === v ? 'set for this bot' : 'from the role ' + (m.role || ''));
 }
@@ -999,7 +999,7 @@ function modelFact(b, which) {
 // spec: the harness's row of the table. It returns the node and values() ({model, effort}, null for "not set").
 function modelPick(spec, harness, model, effort) {
   var listId = 'models-' + harness + Math.random().toString(36).slice(2, 6);
-  var mi = h('input', {type: 'text', maxlength: '100', list: listId, 'aria-label': 'model', autocomplete: 'off', placeholder: harness === 'opencode' ? 'provider/model' : 'harness default'});
+  var mi = h('input', {type: 'text', maxlength: '100', list: listId, 'aria-label': 'model', autocomplete: 'off', placeholder: spec.model_hint || 'harness default'});
   mi.value = model || '';
   var dl = h('datalist', {id: listId}, (spec.aliases || []).map(function (x) { return h('option', {value: x}); }));
   var node = h('div', {'class': 'form'}, h('label', null, 'Model ', mi), dl), ef = null;

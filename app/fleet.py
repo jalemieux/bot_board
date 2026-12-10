@@ -617,7 +617,7 @@ def runs_default(host: str) -> str:
 # yet (#1052, #1053), so the board does not set them, and nothing claims what a default is.
 HARNESS_MODELS = {
     "claude": {"sets": True, "efforts": ("low", "medium", "high", "xhigh", "max"), "aliases": ("fable", "opus", "sonnet"), "why": ""},
-    "opencode": {"sets": True, "efforts": (), "aliases": (), "why": ""},
+    "opencode": {"sets": True, "efforts": (), "aliases": (), "why": "", "model_hint": "provider/model"},
     "codex": {"sets": False, "efforts": (), "aliases": (), "why": "the board does not set the model of a codex bot (not tried yet)"},
     "copilot": {"sets": False, "efforts": (), "aliases": (), "why": "the board does not set the model of a copilot bot (not tried yet)"},
 }
@@ -637,7 +637,8 @@ def model_ok(model, harness: str | None = None) -> bool:
 
 def harness_models() -> dict:
     """The table above for the pages and the launcher to read: the board's one word on what it can set."""
-    return {h: {"sets": v["sets"], "efforts": list(v["efforts"]), "aliases": list(v["aliases"]), "why": v["why"]} for h, v in HARNESS_MODELS.items()}
+    return {h: {"sets": v["sets"], "efforts": list(v["efforts"]), "aliases": list(v["aliases"]), "why": v["why"],
+                "model_hint": v.get("model_hint", "")} for h, v in HARNESS_MODELS.items()}
 
 
 def model_of(handle: str) -> dict:
@@ -660,9 +661,10 @@ def model_of(handle: str) -> dict:
     return {"model": model, "effort": effort, "from": "bot" if any(own) else "role"}
 
 
-def model_view(handle: str) -> dict:
+def model_view(handle: str, followers: dict | None = None) -> dict:
     """What the Team tab shows for one bot (#1049): the value in force (model_of), the bot's own choice apart from its role's default, and whether the
-    board sets this harness at all, with its sentence when it does not. The lists come from harness_models, not from here."""
+    board sets this harness at all, with its sentence when it does not. The lists come from harness_models, not from here. `followers` is
+    role_followers(profile) when the caller has it already (hosts() asks once per profile)."""
     from . import registry
     row = db.conn().execute("SELECT harness, profile, model, effort FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
     if row is None:
@@ -670,10 +672,10 @@ def model_view(handle: str) -> dict:
     spec = HARNESS_MODELS.get(row["harness"] or "") or {"sets": False, "why": f"the board does not set the model of a {row['harness'] or 'this'} bot"}
     rm, re_ = registry.model_defaults(row["profile"])
     out = {"sets": spec["sets"], "why": spec["why"], "role": row["profile"], "own_model": row["model"], "own_effort": row["effort"],
-           "role_model": rm, "role_effort": re_, "follows": 0}
+           "role_model": rm, "role_effort": re_, "follows": 0, "efforts_offered": bool(spec.get("efforts"))}
     if spec["sets"]:
         out.update(model_of(handle))
-        out["follows"] = role_followers(row["profile"])["follow"]
+        out["follows"] = (followers if followers is not None else role_followers(row["profile"]))["follow"]
     return out
 
 
@@ -1454,6 +1456,8 @@ def hosts(private: bool = False) -> list[dict]:
     holding = db.open_threads()     # each bot's claimed, not completed threads (#167)
     retired = {r[0].lower() for r in db.conn().execute("SELECT handle FROM agents WHERE retired_at IS NOT NULL")}
     out = []
+    _followers = {}
+    follow_of = lambda profile: _followers.setdefault(profile, role_followers(profile))     # once per role, not once per bot
     clears = {r["handle"].lower(): dict(r) for r in db.conn().execute("SELECT * FROM fleet_alert_clears")}
     for r in rows:
         secs = db.seconds_since(r["reported_at"])
@@ -1489,7 +1493,7 @@ def hosts(private: bool = False) -> list[dict]:
         # a deleted bot leaves /fleet, but for the time its box, reporting, still has it
         h["bots"] = [b for b in h["bots"] if b["handle"].lower() not in retired or (b.get("deleted") and h["reporting"])]
         for b in h["bots"]:
-            b["model"] = model_view(b["handle"])       # the Team tab's model and effort facts (#1049)
+            b["model"] = model_view(b["handle"], follow_of(b.get("profile")))       # the Team tab's model and effort facts (#1049)
             ack = clears.get(b["handle"].lower())
             if ack and h["reporting"] and b["status"] == "stopped" and ack["host"].lower() == h["name"].lower():
                 if ack["set_at"] == b.get("set_at") and ack["health"] == b.get("health", "") and ack["last_run"] == b.get("last_run", ""):

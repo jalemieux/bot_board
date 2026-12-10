@@ -185,8 +185,8 @@ The Team tab (#1049) shows and sets it with no logic of its own: each bot of `GE
 the bot's own choice apart from its role's, and `follows`, the count of bots using the role's default, from `fleet.role_followers`), and the lists come from
 `GET /api/fleet/models`. The drawer's "model and effort..." dialog (`modelDialog` in `app/workspace_web.py`) chooses the role's default or a choice for this bot
 and calls `PUT /api/fleet/bots/{handle}/model`; the add-bot form sends the same call once the bot exists; the role page (`modelDefaultHtml` in `app/registry_web.py`)
-sets `PUT /api/profiles/{name}/model` and counts who follows it from the same fleet list. Test: `tests/test_model_ui.py`.
-Not: a model list in a page; a harness the board does not set shown with a value, or with "default" as if the board knew which model that is.
+sets `PUT /api/profiles/{name}/model` and draws who follows it from `followers` on the profile read (`fleet.role_followers`, counted once, on the board; the page does not recount). Test: `tests/test_model_ui.py`.
+Not: a model list, or a harness's name, in a page (the table carries `model_hint`, and `model_view` says whether an effort is offered); a harness the board does not set shown with a value, or with "default" as if the board knew which model that is.
 Not yet: codex and copilot are not passed a model (#1052, #1053).
 
 ### Where a bot runs
