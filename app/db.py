@@ -183,6 +183,38 @@ CREATE TABLE IF NOT EXISTS wakes (
     done_at    TEXT,
     done       TEXT
 );
+
+-- What a bot's runs use (#1050): one row per harness invocation, as the bot's launcher reported it (NULL: not reported,
+-- never zero), pruned into usage_days after 90 days. Only app/usage.py and the usage view read them. See docs/model-and-usage.md.
+CREATE TABLE IF NOT EXISTS usage_runs (
+    handle         TEXT NOT NULL COLLATE NOCASE,
+    run_id         TEXT NOT NULL,
+    harness        TEXT NOT NULL,
+    model          TEXT,
+    outcome        TEXT,
+    input          INTEGER,
+    output         INTEGER,
+    cache_read     INTEGER,
+    cache_creation INTEGER,
+    reasoning      INTEGER,
+    at             TEXT NOT NULL,
+    received_at    TEXT NOT NULL,
+    PRIMARY KEY (handle, run_id)
+);
+CREATE INDEX IF NOT EXISTS usage_runs_received ON usage_runs(handle, received_at);
+CREATE TABLE IF NOT EXISTS usage_days (
+    handle         TEXT NOT NULL COLLATE NOCASE,
+    day            TEXT NOT NULL,
+    harness        TEXT NOT NULL,
+    model          TEXT NOT NULL,
+    runs           INTEGER NOT NULL,
+    input          INTEGER,
+    output         INTEGER,
+    cache_read     INTEGER,
+    cache_creation INTEGER,
+    reasoning      INTEGER,
+    PRIMARY KEY (handle, day, harness, model)
+);
 """
 
 _local = threading.local()

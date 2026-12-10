@@ -176,6 +176,17 @@ Design: `docs/model-and-usage.md`. Example: `app/fleet.py`, `model_of`.
 Not: a model list or an effort list kept in a page or in the launcher; a model read from a file or a column other than through `model_of`.
 Not yet: the launcher passes it (#1048), the Team tab sets and shows it (#1049).
 
+### What a bot's runs use (usage)
+One way: the launcher makes a `run_id` for each harness invocation, writes it into `runs.jsonl` with the usage it read off the result it already
+classifies (`classify_run`), and posts one record to `POST /api/me/usage` (`app/usage.py`, #1050). The board keeps it in `usage_runs`, keyed by
+`(handle, run_id)` so a repeat is ignored, and folds records older than 90 days into `usage_days` in `progress.sweep()`. A count the harness did not report is
+`NULL`, "not reported", never zero; there is no price and no cost column (claude's `total_cost_usd` is cumulative over a resumed session). A post that
+fails stays in `$STATE/usage.spool` (`0600`, capped, oldest dropped) and is sent at the next run; a refusal (4xx: an older board, a cap) drops the record.
+Usage decides nothing: only `app/usage.py` and the usage view read the two tables (`tests/test_usage.py` fails otherwise). Claude's tokens are the sum of the
+`iterations` of the result, else its `usage`; codex, opencode and copilot report none yet (the spike, #1046).
+Design: `docs/model-and-usage.md`. Example: `app/usage.py`, `record()`; `bin/bot`, `post_usage`.
+Not: a price table, a bot's usage read to decide a claim or a stop, a sum of `total_cost_usd` or `modelUsage` across runs of one session.
+
 ### Where a bot runs
 One way: a bot has `runs`, `container` or `host`, in `fleet_bots`; unset means its machine's setting (`BOT_RUNTIME`). The rule
 is `fleet._runs_problem`: any operating system, a new bot or an existing one; `container` needs a container runtime on the
