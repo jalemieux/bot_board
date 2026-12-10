@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 os.environ["BOT_BOARD_PROGRESS"] = "0"
-from app import db, workspaces
+from app import db, usage, workspaces
 from test_progress import Base
 
 
@@ -145,6 +145,19 @@ class Rollup(Base):
             self.assertEqual({r["key"] for r in self.get(by="workspace").json()["rows"]}, {"sg"})
         finally:
             workspaces.can_manage = real
+
+    def test_a_long_answer_is_cut_and_says_so_and_the_total_still_counts_everything(self):
+        for i in range(usage.MAX_ROWS + 50):
+            db.conn().execute("INSERT INTO usage_runs(handle, run_id, harness, model, input, at, received_at) VALUES ('edie',?,?,?,1,?,?)",
+                              ("r%d" % i, "claude", "model-%d" % i, db.now(), db.now()))
+        db.conn().commit()
+        body = self.get(by="model").json()
+        self.assertEqual((len(body["rows"]), body["truncated"], body["total"]["runs"]), (usage.MAX_ROWS, True, usage.MAX_ROWS + 50))
+        self.assertFalse(self.get(by="bot").json()["truncated"])
+
+    def test_a_since_that_overflows_is_a_422_not_a_500(self):
+        for since in ("0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00", "0000-00-00"):
+            self.assertEqual(self.get(since=since).status_code, 422, since)
 
     def test_the_open_status_carries_nothing_about_usage(self):
         self.fill()

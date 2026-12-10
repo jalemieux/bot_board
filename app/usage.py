@@ -111,6 +111,7 @@ def prune() -> int:
 
 BY = ("bot", "workspace", "model", "day")
 DEFAULT_SINCE_DAYS = 30
+MAX_ROWS = 200      # rows one answer carries; a bot can make a distinct valid model per record, so by=model is unbounded otherwise
 UNKNOWN = "unknown"
 
 
@@ -120,11 +121,11 @@ def _since(value) -> str:
         return _iso(datetime.now(timezone.utc) - timedelta(days=DEFAULT_SINCE_DAYS))[:10]
     try:
         at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
+        if at.tzinfo is not None:
+            at = at.astimezone(timezone.utc)
+        return at.date().isoformat()
+    except (ValueError, OverflowError):
         raise Refused(422, "since is a UTC date such as 2026-12-01") from None
-    if at.tzinfo is not None:
-        at = at.astimezone(timezone.utc)
-    return at.date().isoformat()
 
 
 def _add(a, b):
@@ -223,7 +224,8 @@ def rollup(agent: dict, by: str = "bot", since=None) -> dict:
         rows.sort(key=lambda r: r["key"])
     silent = [{"handle": b["handle"], "harness": b["harness"], "runs": per_bot.get(h, {}).get("runs", 0)}
               for h, b in sorted(roster.items()) if not per_bot.get(h, {}).get("reported")]
-    return {"by": by, "since": since_day, "rows": rows, "total": total, "silent": silent, "reported_by_launchers": True,
+    truncated = len(rows) > MAX_ROWS
+    return {"by": by, "since": since_day, "rows": rows[:MAX_ROWS], "truncated": truncated, "total": total, "silent": silent, "reported_by_launchers": True,
             "note": "Counts are what each bot's launcher reported. A count nobody reported is null, not zero. No price is kept. "
                     "A bot's workspace is its current one, so a bot that moved takes its history with it, and a deleted bot's rows are under "
                     f"{UNKNOWN}. A day with no run has no row."}
