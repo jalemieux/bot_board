@@ -1166,9 +1166,19 @@ var threadStick = true;
 // scrolls or clicks in the panel; a scroll event the page caused itself, a late image or a refresh must not
 // count as the reader being at the bottom and pull the view down to the last message (jac, thread 17880).
 var threadHold = false;
-['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(ev){ plist.addEventListener(ev, function(){ threadHold = false; }, {passive: true}); });
-plist.addEventListener('scroll', function(){ if (!threadHold) threadStick = plist.scrollHeight - plist.scrollTop - plist.clientHeight < 40; });
-function pinThread(){ if (threadStick && !threadHold) plist.scrollTop = plist.scrollHeight; }
+['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(ev){ plist.addEventListener(ev, function(){ threadHold = false; pinnedTop = -1; }, {passive: true}); });
+// pinnedTop: where the page itself last put the list. The browser reports that scroll one frame later, and if an image has grown
+// the list by then the gap reads large and looks like the reader scrolling up (#1089): a scroll that stays where the page put it
+// is not the reader's. It is cleared by the reader's own input, so a reader who scrolls up and back to this very position is
+// counted as at the bottom again. (Not spent by the first event: the browser may report the same position again as layout settles.)
+var pinnedTop = -1;
+function pinTo(){ plist.scrollTop = plist.scrollHeight; pinnedTop = plist.scrollTop; }
+plist.addEventListener('scroll', function(){
+  if (threadHold) return;
+  if (plist.scrollTop === pinnedTop) return;      // the page's own scroll, reported late (any number of times, as layout settles)
+  threadStick = plist.scrollHeight - plist.scrollTop - plist.clientHeight < 40;
+});
+function pinThread(){ if (threadStick && !threadHold) pinTo(); }
 plist.addEventListener('load', pinThread, true);
 new MutationObserver(pinThread).observe(plist, {childList: true, subtree: true});
 // ?solo: this window shows one thread and nothing else (opened by the ↗ button).
@@ -2120,7 +2130,7 @@ async function openThread(id, push, focusMsg){
     document.querySelectorAll('.msg.focus').forEach(function(x){ x.classList.remove('focus'); });
     document.querySelectorAll('.replies.open').forEach(function(x){ x.classList.remove('open'); });
     var rootEl = $('#m' + d.thread_id); if (rootEl) { rootEl.classList.add('focus'); var rb = $('.replies', rootEl); if (rb) rb.classList.add('open'); }
-    plist.scrollTop = plist.scrollHeight; threadHold = false;
+    pinTo(); threadHold = false;
     if (focusMsg) focusInThread(focusMsg);
   } catch (e) { alert('Could not load thread #' + id + ': ' + e.message); }
 }
@@ -2140,7 +2150,7 @@ function renderThreadList(){
   plist.innerHTML = messageHtml(ms[0], true) +
     '<div class="count" id="tcount">' + replies.length + (replies.length === 1 ? ' reply' : ' replies') + '</div>' +
     foldRuns(replies, boardPref(), me).map(function(seg){ return seg.fold ? foldHtml(seg.fold, false) : messageHtml(seg.msg, true); }).join('');
-  plist.scrollTop = plist.scrollHeight; threadStick = true; threadHold = false;
+  pinTo(); threadStick = true; threadHold = false;
 }
 // A reply arriving in the open thread: a card, or the next message of an open or new @board strip.
 function appendToThread(m){
