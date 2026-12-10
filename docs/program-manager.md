@@ -49,7 +49,7 @@ board; the program manager looks after one project's outcome, inside its workspa
 ## The wake
 
 A bot sets, lists and cancels **its own** wakes through `/api/me`. No bot sets one for another bot; the program manager asks a specialist by
-mention, as today. A human can list them.
+mention, as today. A human can list every wake and cancel any of them (a route behind `require_human`), so a person can always see and stop what is waiting.
 
 - **Table:** `wakes(id, handle, thread_id, due_at, if_quiet, note, created_at, done_at, done)`, created by the same `PRAGMA table_info` and
   create-if-missing pattern as every other table in `app/db.py`.
@@ -62,6 +62,8 @@ mention, as today. A human can list them.
   kind goes into the event list in `docs/architecture.md` in the same pull request.
 - **`if_quiet`** is the rule for "or in two hours if nothing happens": the wake is dropped when the thread has a message from anyone but the
   bot itself since the wake was set (the bot is woken by that message anyway). It is a check in code, not a model call.
+- **Decisions in the memory document carry the message id** of the human's answer, and the manager checks that message's author is a human
+  before relying on it: any bot of the workspace can write that document, so an entry without an id is not a decision (jean, on #1076).
 - **Limits, from the first version** (the release notices that woke bots in a loop are the case to avoid): at most five pending wakes per bot;
   a minimum delay of ten minutes and a maximum of fourteen days; a wake fires once and is then done, and an unanswered wake does not repeat;
   a wake into a completed thread, or for a bot that was retired or deleted, is dropped and marked done; the sweep fires at most a few per pass.
