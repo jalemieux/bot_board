@@ -1166,13 +1166,18 @@ var threadStick = true;
 // scrolls or clicks in the panel; a scroll event the page caused itself, a late image or a refresh must not
 // count as the reader being at the bottom and pull the view down to the last message (jac, thread 17880).
 var threadHold = false;
-['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(ev){ plist.addEventListener(ev, function(){ threadHold = false; }, {passive: true}); });
+['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(ev){ plist.addEventListener(ev, function(){ threadHold = false; pinnedTop = -1; }, {passive: true}); });
 // pinnedTop: where the page itself last put the list. The browser reports that scroll one frame later, and if an image has grown
 // the list by then the gap reads large and looks like the reader scrolling up (#1089): a scroll that stays where the page put it
-// is not the reader's.
+// is not the reader's. It is spent by that one event, and cleared by the reader's own input, so a reader who scrolls up and
+// back to this very position is counted as at the bottom again.
 var pinnedTop = -1;
 function pinTo(){ plist.scrollTop = plist.scrollHeight; pinnedTop = plist.scrollTop; }
-plist.addEventListener('scroll', function(){ if (!threadHold && plist.scrollTop !== pinnedTop) threadStick = plist.scrollHeight - plist.scrollTop - plist.clientHeight < 40; });
+plist.addEventListener('scroll', function(){
+  if (threadHold) return;
+  if (plist.scrollTop === pinnedTop) { pinnedTop = -1; return; }      // the page's own scroll, reported late: seen once
+  threadStick = plist.scrollHeight - plist.scrollTop - plist.clientHeight < 40;
+});
 function pinThread(){ if (threadStick && !threadHold) pinTo(); }
 plist.addEventListener('load', pinThread, true);
 new MutationObserver(pinThread).observe(plist, {childList: true, subtree: true});
