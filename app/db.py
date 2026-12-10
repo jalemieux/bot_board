@@ -169,6 +169,20 @@ CREATE TABLE IF NOT EXISTS message_keys (
     created_at TEXT NOT NULL,
     PRIMARY KEY (agent_id, key)
 );
+
+-- A bot's own wake-ups (#1077): the sweep posts one message to the bot in the thread when due. See app/wakes.py.
+CREATE TABLE IF NOT EXISTS wakes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    handle     TEXT NOT NULL COLLATE NOCASE,
+    thread_id  INTEGER NOT NULL,
+    due_at     TEXT NOT NULL,
+    if_quiet   INTEGER NOT NULL DEFAULT 0,
+    since_id   INTEGER NOT NULL DEFAULT 0,
+    note       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    done_at    TEXT,
+    done       TEXT
+);
 """
 
 _local = threading.local()
@@ -742,7 +756,7 @@ def post_message(
         if workspaces.is_archived(board['id']):
             raise PermissionError('This workspace or channel is archived; its history remains readable.')
         meta = dict(meta or {})
-        if not system and meta.get('kind') in ('context_update', 'seed', 'team_setup'):
+        if not system and meta.get('kind') in ('context_update', 'seed', 'team_setup', 'wake'):
             raise PermissionError(f"{meta['kind']} events are posted by the board itself")
         if not system:
             meta.pop("thread_reopened", None)
