@@ -894,7 +894,7 @@ bin/bot opencode-set <handle> --model llama.cpp/qwen3.6-chat --opencode-config l
 ```
 
 This works on any opencode bot on the box, running or stopped, including one the
-keeper runs, and applies from its next run. A bot you start by hand can take the
+keeper runs, and applies from its next run. A model the board holds for the bot (its own, else its role's) wins over this file. A bot you start by hand can take the
 same two options on its `bin/bot opencode` line. A bot added on a Team tab starts at
 once, so its first turn goes to OpenCode's default provider and may fail; the
 launcher holds those messages for one more try, which uses the new settings if you
@@ -1820,7 +1820,9 @@ new session and runs the batch once more; `context_overflow` retires the
 session into `old-sessions/` and does the same; `unknown` gets one more try;
 `exhausted`, and anything given up, releases the threads the batch claimed.
 `bin/bot ps` and the Team tab show the last outcome, and the bot's state directory
-keeps `health`, `last.json` and `runs.jsonl`.
+keeps `health`, `last.json` and `runs.jsonl`. Each run's record says the `model` and `effort` the run was
+given (empty: the harness's own default), where they came from (`model_from`: `bot`, `role`, `file`, `default`), and a `model_note` when a value
+was not passed because it did not fit its pattern. The launcher asks the board for them at each run, so a change on the board needs no restart.
 
 ## Network
 
