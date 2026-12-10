@@ -4171,7 +4171,7 @@ def skills_page(board_name) -> str:
 <noscript><style>.fleet-page .tab-pane{{display:block}}</style></noscript>
 <div class="tab-pane" id="tab-skills">
 <section class="fleet-section reg" id="fleet-skills"><div class="sec-head"><h2 id="skills-h">Skills</h2>{registry_web.ADD_SKILL_PANEL}</div>
-<p class="sub">Fleet-wide, and the board is their only home. A bot gets the skills of its profile when its session starts, and a base skill whatever its profile; an edit reaches every bot on it at its next prompt, which tells it to read the skill again.</p>
+<p class="sub">Fleet-wide, and the board is their only home. A bot gets the skills of its profile when its session starts, and a base skill whatever its profile; an edit reaches every bot on it the next time each one is woken, and it is told to read the skill again.</p>
 <div id="skills-list" class="sub">Loading\u2026</div></section></div>
 <div class="tab-pane" id="tab-settings">
 {_ADD_MACHINE_HTML}
