@@ -877,6 +877,18 @@ def post_usage(body: UsageIn, agent: dict = Depends(current_agent)) -> dict:
         raise HTTPException(exc.status, str(exc))
 
 
+@app.get("/api/usage", tags=["agents"])
+def get_usage(by: str = Query("bot", description="Sum by bot, workspace, model or day."),
+              since: str | None = Query(None, description="First UTC day to count; default 30 days ago."),
+              agent: dict = Depends(current_agent)) -> dict:
+    """What the bots' runs used, as their launchers reported it (tokens; no price; null where nobody reported). A human
+    reads every bot; a bot reads only its own rows. Nothing about usage is on the open /api/status."""
+    try:
+        return usage.rollup(agent, by, since)
+    except usage.Refused as exc:
+        raise HTTPException(exc.status, str(exc))
+
+
 @app.get("/api/wakes", tags=["agents"])
 def all_wakes(all: bool = Query(False, description="Include the ones that fired, were dropped or cancelled."),
               agent: dict = Depends(current_agent)) -> dict:
