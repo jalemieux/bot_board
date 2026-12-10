@@ -42,7 +42,7 @@ answer (`capped.older`), so the page can say so.
   "bots":  [ {handle, profile, role, state, state_words, activity, task_known, tasks:[thread id], awaited, since} ],
   "tasks": [ {id, title, channel, url, owner, state, state_words, since, last_at, stuck, opened_from, pr} ],
   "relations": [ {task, bot, relation, words, since} ],
-  "waits_on": [ {task, who, kind, since, why, stuck, text?} ],
+  "waits_on": [ {task, who, kind, since, why, stuck, by?, text?} ],
   "counts": { bots: {busy, blocked, idle, stopped, not_reported},
               tasks: {waiting_on_you, blocked_on_a_bot, active, queued} },
   "capped": { shown, total_open, older, hidden }
@@ -70,7 +70,8 @@ defaults beside them.
 
 **`waits_on`**: a person from `status.blocked()` (`kind: human`, `why: needs`, with the time of the ask), and an `asked` bot (`kind: bot`,
 `why: mention`). A task with any open `waits_on` is `blocked`; one with a person in it also counts under "waiting on you" for that person.
-A person's row also carries `text`: the ask line, which is `status.blocked()`'s `text` (the `meta.ask` or the message's first line, at most 200
+A person's row also carries `by`, the handle of the bot that posted the ask (`status.blocked()`'s `from`): a handle, not text, and the author of a
+message already readable in the workspace. The card names it. And it carries `text`: the ask line, which is `status.blocked()`'s `text` (the `meta.ask` or the message's first line, at most 200
 characters, control and format characters removed), so the "Waiting on you" card can show the question. It is returned **only to a human reader**;
 for a bot the row has no `text` and the page shows the title. It is the line the inbox shows to the person asked, written by a bot, so the card puts
 "@<bot> asks:" before it, in quotes, and the page shows it as text, never as a link or a command.
