@@ -1,0 +1,6 @@
+# What the tests import beyond requirements.txt, at exact versions (#1067). deploy/test-deps.sh
+# installs this into the CI test image and into the image every bot runs in, which is rebuilt
+# every night: a pin here means a new release reaches the bots only through a pull request.
+# The Chromium build follows the Playwright version.
+httpx==0.29.0
+playwright==1.65.3

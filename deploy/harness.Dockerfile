@@ -29,10 +29,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # outside /home/bot, which is a volume, and is readable by any uid, since the launcher runs the
 # container as the host's. This layer comes before the harness so the four images share it on disk.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
-COPY requirements.txt deploy/test-deps.sh /tmp/
+COPY requirements.txt requirements-test.txt deploy/test-deps.sh /tmp/
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-venv python-is-python3 bsdextrautils procps libatomic1 \
- && PIP_BREAK_SYSTEM_PACKAGES=1 sh /tmp/test-deps.sh /tmp/requirements.txt --only-shell \
- && chmod -R a+rX /opt/ms-playwright && rm -f /tmp/requirements.txt /tmp/test-deps.sh
+ && PIP_BREAK_SYSTEM_PACKAGES=1 sh /tmp/test-deps.sh /tmp --only-shell \
+ && chmod -R a+rX /opt/ms-playwright && rm -f /tmp/requirements.txt /tmp/requirements-test.txt /tmp/test-deps.sh
 
 # The harness, pinned when HARNESS_VERSION is set (e.g. 2.1.89). Installs are non-interactive;
 # auth is a run-time env var the launcher passes in, never baked into the image.

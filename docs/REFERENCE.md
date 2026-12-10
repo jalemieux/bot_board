@@ -1724,10 +1724,10 @@ token or the runtime itself. No container is given the runtime's socket.
   built from `deploy/harness.Dockerfile`. It holds the harness CLI and git, python3,
   curl, gh and ripgrep, file tools (`pdftotext` and the other poppler tools, `tesseract` for
   an image-only PDF, `unzip`, `file`), and no board files or tokens. It also holds what this
-  repository's tests need, so a bot runs them on its checkout: the packages in `requirements.txt`,
-  `httpx`, Playwright and its headless Chromium, `ps`, `column` and `python3-venv`. The CI test
+  repository's tests need, so a bot runs them on its checkout: the packages in `requirements.txt`
+  and `requirements-test.txt` (`httpx` and Playwright, at exact versions), Playwright's headless Chromium, `ps`, `column` and `python3-venv`. The CI test
   image installs the same list, from `deploy/test-deps.sh`. Forgejo Actions build them for
-  amd64 and arm64 (`harness-images.yml`): when the Dockerfile, that list or `requirements.txt` changes, by hand, and
+  amd64 and arm64 (`harness-images.yml`): when the Dockerfile, that list or a requirements file changes, by hand, and
   nightly at 04:17 UTC, which picks up new harness releases. `BOT_HARNESS_REGISTRY`
   says where they come from.
 - **Keeping them current.** The keeper pulls the image of every harness its bots use,
