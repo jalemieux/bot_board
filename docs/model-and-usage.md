@@ -200,7 +200,7 @@ Two turns through the snippet above: a first turn on `--model sonnet --effort lo
   `canonicalModel`, `provider` `firstParty` and `costBasis` `list`). The run reports the name it used; the board's "model" for a claude run is that name.
 - **Efforts:** `low` (on sonnet) and `medium` (on opus) were accepted. `high`, `xhigh`, `max`, and each level on each model, are not tried: still unit 2's
   to treat as a run outcome if refused.
-- **`usage` is this invocation's, not the session's.** On the resumed turn it showed `input_tokens` 2, `output_tokens` 4, `cache_creation_input_tokens`
+- **On a one-call turn, `usage` was this invocation's and not the session's.** On the resumed turn it showed `input_tokens` 2, `output_tokens` 4, `cache_creation_input_tokens`
   1721, `cache_read_input_tokens` 649: this turn's own, not the two turns added. It also carries `iterations` (one entry per API call in the invocation,
   each with its own four counts), `output_tokens_details.thinking_tokens` (inside `output_tokens`), `cache_creation.ephemeral_1h_input_tokens` and
   `ephemeral_5m_input_tokens`, and `service_tier`.
@@ -209,5 +209,6 @@ Two turns through the snippet above: a first turn on `--model sonnet --effort lo
   (0.0067128 and 0.0139858). **A sum of `total_cost_usd` or of `modelUsage` across runs of one session counts the earlier runs again.** Unit 4 takes the
   tokens from `usage` (per invocation) and, for the model, the keys of `modelUsage` that are new since the last run, or the model the launcher passed;
   it takes no cost from the result (the plan keeps no price table).
-- **Not yet seen:** a result with `iterations` of more than one call (a turn that used tools), the shape when a model is refused, and a haiku run.
+- **Not yet seen:** whether `usage` sums the `iterations` of a turn or is the last call's (a turn that used tools has more than one; until one is seen,
+  unit 4 takes the sum of the `iterations` if it wants a total); a result with `iterations` of more than one call, the shape when a model is refused, and a haiku run.
 
