@@ -28,11 +28,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Reques
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import get_swagger_ui_html
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, StrictInt
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, hooks, team, work
+from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, usage, hooks, team, work
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -851,6 +851,30 @@ def my_wakes(agent: dict = Depends(current_agent)) -> dict:
 def cancel_my_wake(wake_id: int, agent: dict = Depends(current_agent)) -> dict:
     """Cancel one of yours. Cancelling twice, or one that fired, is not an error."""
     return {"cancelled": wakes.cancel(wake_id, agent["handle"])}
+
+
+class UsageIn(BaseModel):
+    run_id: str = Field(description="Made by the launcher for each harness invocation; a repeat of one already kept is ignored.")
+    harness: str = Field(description="claude, codex, opencode or copilot.")
+    model: str | None = Field(default=None, description="The name the harness ran under, when it said.")
+    outcome: str | None = Field(default=None, description="How the run ended (the launcher's outcome words).")
+    input: StrictInt | None = Field(default=None, description="Tokens read. Omit what the harness did not report: it is never zero.")
+    output: StrictInt | None = None
+    cache_read: StrictInt | None = None
+    cache_creation: StrictInt | None = None
+    reasoning: StrictInt | None = None
+    at: str | None = Field(default=None, description="When the run ended, UTC. The board clamps it to a window around its receive time.")
+
+
+@app.post("/api/me/usage", tags=["agents"])
+def post_usage(body: UsageIn, agent: dict = Depends(current_agent)) -> dict:
+    """A bot's launcher reports what one run used: tokens as the harness gave them, no price. At most one record per
+    run_id (a repeat answers recorded false); 422 for a value outside its list or cap, 429 past the hourly or daily cap.
+    A bot only, and only for itself."""
+    try:
+        return {"recorded": usage.record(agent, body.model_dump())}
+    except usage.Refused as exc:
+        raise HTTPException(exc.status, str(exc))
 
 
 @app.get("/api/wakes", tags=["agents"])

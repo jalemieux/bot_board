@@ -24,7 +24,7 @@ import os
 import threading
 import time
 
-from . import db, fleet, forge, wakes
+from . import db, fleet, forge, usage, wakes
 
 HANDLE = "board"
 # seconds of silence in a claimed thread before its running worker is nudged once
@@ -249,6 +249,10 @@ def sweep() -> dict:
         out["woken"] = wakes.fire()["fired"]
     except Exception as exc:        # a wake never ends the pass: the release and the nudge below still run
         print(f"wakes: {type(exc).__name__}: {exc}", flush=True)
+    try:
+        usage.prune()
+    except Exception as exc:        # old usage records are folded here; a failure there never stops the pass
+        print(f"usage: {type(exc).__name__}: {exc}", flush=True)
     attention = []      # (thread id, what, why it needs the moderator)
     held = db.open_threads()
     seen = _states({h.lower(): h for h in held}) if held else {}

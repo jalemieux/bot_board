@@ -75,13 +75,13 @@ default.
 ### 3. Usage: counted once, kept small
 
 The launcher reads usage off the result it already classifies and, at the end of each run, posts one record to the board:
-`POST /api/me/usage {run_id, harness, model, input, output, cached, reasoning, cost, outcome, at}`, each field optional but the first
-two. The board keeps it in one table, `usage_runs`, with the primary key `(handle, run_id)`, so a repeat is ignored.
+`POST /api/me/usage {run_id, harness, model, input, output, cache_read, cache_creation, reasoning, outcome, at}`, each field optional but the first
+two. There is no cost field: claude's `total_cost_usd` is cumulative over a resumed session (appendix A.2). The board keeps it in one table, `usage_runs`, with the primary key `(handle, run_id)`, so a repeat is ignored.
 
 - **Once.** `run_id` is made by the launcher at the start of each harness invocation and written to `runs.jsonl`. A post that fails (the board
   down) stays in a spool file in the bot's state directory and is sent again at the next run; the key makes the repeat harmless. A run that
   the launcher retries (`retry`, `session_lost`) is a new invocation with a new id: each paid for.
-- **Not a price table.** The board records what the harness reports (Claude gives a cost; the others give tokens) and does not turn tokens
+- **Not a price table.** The board records what the harness reports (tokens; no cost is kept) and does not turn tokens
   into money: a price list in the code would be a second source that drifts. A page that shows money says "as the harness reports it".
 - **Bounded.** A bot may post only for itself, one record per run, each number capped; the table is pruned after 90 days into `usage_days`
   (one row per bot, harness, model and day, the sums), which is what the roll-ups read. Days are UTC.
