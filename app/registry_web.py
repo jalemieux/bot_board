@@ -199,11 +199,11 @@ body.out .fleet-page .needs-me,body.out .fleet-page details#addskill{display:non
 .fleet-page .card ul.hist .reason{flex:1;min-width:12em}
 .fleet-page .card.danger{border-color:var(--accent)}
 .fleet-page .card.danger p{margin:4px 0 0;font-size:13px;color:var(--dim)}
-.fleet-page pre.what{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;font-size:12.5px;max-height:28em;overflow:auto}
+.fleet-page pre.what{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;max-height:28em;overflow:auto}
 .fleet-page .md h3,.fleet-page .md h4,.fleet-page .md h5{margin:14px 0 6px}.fleet-page .md p{margin:6px 0}
 .fleet-page .md pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow:auto}
 .fleet-page .two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px}
-@media(max-width:900px){.fleet-page .two{grid-template-columns:1fr}}
+@media(max-width:900px){.fleet-page .two{grid-template-columns:minmax(0,1fr)}}      /* 1fr alone lets a long unbroken line in a card widen the column past the phone (#1096) */
 .fleet-page .skill-group{margin:16px 0 6px;font-size:13px}
 .fleet-page .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;align-self:flex-start;width:fit-content}
 .fleet-page .seg label{display:block;white-space:nowrap;padding:6px 12px;font-size:13px;cursor:pointer;margin:0}
