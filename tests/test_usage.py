@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 os.environ["BOT_BOARD_PROGRESS"] = "0"
-from app import db, progress, usage
+from app import db, fleet, progress, usage
 from fakes import harness as fh
 import test_run_classify as trc
 from test_progress import Base
@@ -90,6 +90,20 @@ class Board(Base):
         (day,) = [dict(r) for r in db.conn().execute("SELECT * FROM usage_days")]
         self.assertEqual((day["runs"], day["input"], day["output"]), (4, 15, 2))
 
+    def test_every_outcome_the_launcher_emits_is_one_the_board_accepts(self):     # a 4xx drops the record without a trace
+        src = (ROOT / "bin/bot").read_text()
+        body = src[src.index("classify_run() {"):src.index("# ---- where a message")]
+        emitted = set(re.findall(r'\bo, d = "(\w+)"', body)) | set(re.findall(r"^#   (\w+) +\S", body, re.M)) | {"ok"}
+        self.assertGreaterEqual(len(emitted), 10, emitted)
+        self.assertEqual(emitted - set(usage.OUTCOMES), set(), "usage.OUTCOMES lacks an outcome classify_run emits")
+
+    def test_the_launchers_model_pattern_is_the_boards(self):
+        src = (ROOT / "bin/bot").read_text()
+        (lit,) = re.findall(r're\.fullmatch\(r"(\^\[A-Za-z0-9\][^"]*)", model\)', src)
+        self.assertEqual(lit, fleet.MODEL_RE.pattern)
+        for v in ("claude-sonnet-5-5", "anthropic/claude-3.5:x@1+2", "-flag", "a b", "m" * 101, "", "a\n"):
+            self.assertEqual(bool(re.fullmatch(lit, v)), bool(fleet.MODEL_RE.fullmatch(v)), v)
+
     def test_nothing_else_reads_the_usage_tables(self):         # usage decides nothing
         allowed = {"app/usage.py", "app/db.py"}                  # db.py holds the schema
         for path in list((ROOT / "app").glob("*.py")) + [ROOT / "bin" / n for n in ("bot", "keeper", "routines")]:
@@ -147,7 +161,8 @@ class Launcher(unittest.TestCase):
         self.assertNotIn("cost", json.dumps(rec).lower(), "no cost: total_cost_usd is cumulative over a resumed session")
         self.assertNotIn("reasoning", rec, "the thinking tokens of a turn of two calls are not known")
         last = json.loads((state / "last.json").read_text())
-        self.assertEqual((last["run_id"], last["usage"]["input"], last["model"]), (rec["run_id"], 3, "claude-sonnet-5-5"))
+        self.assertNotIn("model", last, "`model` is what the run was asked to use (#1086); this is what it reported")
+        self.assertEqual((last["run_id"], last["usage"]["input"], last["model_ran"]), (rec["run_id"], 3, "claude-sonnet-5-5"))
         self.assertEqual(stat.S_IMODE((state / "usage.spool").stat().st_mode), 0o600)
 
     def test_one_call_uses_usage_and_its_thinking_tokens(self):

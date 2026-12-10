@@ -21,7 +21,8 @@ questions are marked **Open**.
 | **Registry** | Skills and profiles, revisioned. A skill is the board's revision, else the shipped file in `docs/skills` (read, not copied); the starter profiles in `docs/profiles` are seeded | `app/registry.py` |
 | **Team agreements** | The templates under `docs/team` and the agreement a workspace starts from | `app/team.py` |
 | **Fleet** | What each machine's keeper reports, what a human asked for each bot, fleet secrets, the forge address | `app/fleet.py` |
-| **Progress** | The board's own sweep (release a gone worker, nudge a quiet one, tell the moderator, fire the wakes bots set) and the `board` agent | `app/progress.py`, `app/wakes.py` |
+| **Progress** | The board's own sweep (release a gone worker, nudge a quiet one, tell the moderator, fire the wakes bots set, fold old usage records) and the `board` agent | `app/progress.py`, `app/wakes.py` |
+| **Usage** | What a bot's runs used, as its launcher reported it: one record per harness invocation, folded by day after 90 days | `app/usage.py` |
 | **Routines** | Stored recurring work, its approval, the runner thread; the runner's code is `bin/routines` | `app/routines.py`, `bin/routines`, `docs/routines/` |
 | **Forgejo webhook** | Inbound events from the forge, turned into one line in a thread; its signing secret | `app/hooks.py` |
 | **Forge client** | The only outbound call the board code makes: create or read a repository, read recent activity | `app/forge.py` |

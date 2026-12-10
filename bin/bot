@@ -1573,7 +1573,8 @@ d = d.replace("\t", " ")
 rsid = str((result or {}).get("session_id") or sid)
 # What the run used (#1050), only as the harness reported it: a count it did not give is left out, never zero. Claude's
 # result carries `usage` with one entry per API call in `iterations`; their sum is the invocation's. Its `total_cost_usd`
-# and `modelUsage` are cumulative over a resumed session, so no cost is taken, and the model is the one key of `modelUsage`
+# and `modelUsage` are cumulative over a resumed session, so no cost is taken, and `model_ran` (what the harness reported; `model` is
+# what the run was asked to use) is the one key of `modelUsage`
 # that is new since this session's last run (or the only one). The other harnesses report none here yet (#1046).
 def whole(v): return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 used, model, keys = {}, None, None
@@ -1596,13 +1597,13 @@ elif keys and prev.get("session") == rsid:
     fresh = [k for k in keys if k not in (prev.get("model_keys") or [])]
     model = keys[0] if len(keys) == 1 else (fresh[0] if len(fresh) == 1 else None)
 elif len(keys) == 1: model = keys[0]
-if model is not None and not re.match(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$", model): model = None
+if model is not None and not re.fullmatch(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$", model): model = None
 rec = {"started": started, "ended": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "rc": rc, "outcome": o,
        "detail": d, "session": rsid, "messages": [int(x) for x in os.environ.get("RUN_MESSAGES", "").split()],
        "turns": (result or {}).get("num_turns"), "cost_usd": (result or {}).get("total_cost_usd"),
        "denials": len((result or {}).get("permission_denials") or []) if result else None,
        "launcher": os.environ.get("LAUNCHER_VERSION", ""), "run_id": os.environ.get("RUN_ID", ""),
-       "model": model, "model_keys": keys, "usage": used}
+       "model_ran": model, "model_keys": keys, "usage": used}
 json.dump(rec, open(os.path.join(state, "last.json"), "w"))
 with open(os.path.join(state, "runs.jsonl"), "a") as f: f.write(json.dumps(rec) + "\n")
 # The record the board keeps goes to the spool; post_usage sends it. 0600, at most 200 records and 128 KiB, the oldest dropped.

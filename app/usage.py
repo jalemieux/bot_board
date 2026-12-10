@@ -11,13 +11,12 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from . import db
+from .fleet import HARNESSES, MODEL_RE
 
-HARNESSES = ("claude", "codex", "opencode", "copilot")
 OUTCOMES = ("ok", "retry", "limited", "capacity", "logged_out", "session_lost", "context_overflow", "bad_invocation",
             "exhausted", "unknown")
 COUNTS = ("input", "output", "cache_read", "cache_creation", "reasoning")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
-MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")     # the pattern of docs/model-and-usage.md, for every source
 MAX_COUNT = 10 ** 10            # tokens in one run
 MAX_PER_HOUR = int(os.environ.get("USAGE_MAX_PER_HOUR", 120))
 MAX_PER_DAY = int(os.environ.get("USAGE_MAX_PER_DAY", 1000))
@@ -74,7 +73,7 @@ def record(agent: dict, body: dict) -> bool:
     if outcome is not None and outcome not in OUTCOMES:
         raise Refused(422, "outcome is one of " + ", ".join(OUTCOMES))
     model = body.get("model")
-    if model is not None and not (isinstance(model, str) and MODEL.match(model)):
+    if model is not None and not (isinstance(model, str) and MODEL_RE.fullmatch(model)):
         raise Refused(422, "model is a name of letters, digits and . _ : / @ + -, up to 100")
     counts = {k: _count(k, body.get(k)) for k in COUNTS}
     received = datetime.now(timezone.utc)
