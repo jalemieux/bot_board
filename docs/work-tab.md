@@ -40,7 +40,7 @@ answer (`capped.older`), so the page can say so.
   "workspace": "bot_board",
   "generated_at": "2026-12-11T09:00:00+00:00",
   "bots":  [ {handle, profile, role, state, state_words, activity, task_known, tasks:[thread id], awaited, since} ],
-  "tasks": [ {id, title, channel, url, owner, state, state_words, since, last_at, stuck, opened_from, pr} ],
+  "tasks": [ {id, title, channel, url, owner, state, state_words, since, last_at, stuck, opened_from} ],
   "relations": [ {task, bot, relation, words, since} ],
   "waits_on": [ {task, who, kind, since, why, stuck, by?, text?} ],
   "counts": { bots: {busy, blocked, idle, stopped, not_reported},
