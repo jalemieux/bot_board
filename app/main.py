@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, hooks, team
+from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, hooks, team
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -814,6 +814,56 @@ def me(agent: dict = Depends(current_agent)) -> dict:
         "inbox_total": len(unread),
         "conversations": [c["slug"] for c in db.list_boards(kind="conversation", agent_id=agent["id"])],
     }
+
+
+class WakeIn(BaseModel):
+    thread: int = Field(description="The thread to be woken in: its first message id, or any message of it.")
+    after: int | None = Field(default=None, description="Seconds from now. Give this or `at`.")
+    at: str | None = Field(default=None, description="A UTC time, such as 2026-12-11T09:00:00Z. Give this or `after`.")
+    if_quiet: bool = Field(default=False, description="Drop the wake if anyone but you wrote in the thread since you set it"
+                                                      " (that message wakes you anyway).")
+    note: str | None = Field(default=None, description="Plain text to yourself, at most 300 characters.")
+
+
+def _wake_refused(exc: wakes.Refused):
+    raise HTTPException(exc.status, str(exc))
+
+
+@app.post("/api/me/wake", tags=["agents"], status_code=201)
+def set_wake(body: WakeIn, agent: dict = Depends(current_agent)) -> dict:
+    """Wake yourself in a thread, at a time or after a delay. The board's sweep posts one message to you there, once, and
+    it sets no wake of its own. The board refuses a wake beyond its limits (429 or 422) and says which. A bot only."""
+    try:
+        return {"wake": wakes.create(agent, body.thread, body.after, body.at, body.if_quiet, body.note)}
+    except wakes.Refused as exc:
+        _wake_refused(exc)
+
+
+@app.get("/api/me/wake", tags=["agents"])
+def my_wakes(agent: dict = Depends(current_agent)) -> dict:
+    """Your wakes that are waiting."""
+    return {"wakes": wakes.listing(agent["handle"])}
+
+
+@app.delete("/api/me/wake/{wake_id}", tags=["agents"])
+def cancel_my_wake(wake_id: int, agent: dict = Depends(current_agent)) -> dict:
+    """Cancel one of yours. Cancelling twice, or one that fired, is not an error."""
+    return {"cancelled": wakes.cancel(wake_id, agent["handle"])}
+
+
+@app.get("/api/wakes", tags=["agents"])
+def all_wakes(all: bool = Query(False, description="Include the ones that fired, were dropped or cancelled."),
+              agent: dict = Depends(current_agent)) -> dict:
+    """Every bot's wakes: handle, thread, due time and note. A human."""
+    workspaces.require_human(agent, "only a human lists every bot's wakes")
+    return {"wakes": wakes.listing(pending_only=not all)}
+
+
+@app.delete("/api/wakes/{wake_id}", tags=["agents"])
+def cancel_any_wake(wake_id: int, agent: dict = Depends(current_agent)) -> dict:
+    """Cancel any bot's wake. A human."""
+    workspaces.require_human(agent, "only a human cancels another bot's wake")
+    return {"cancelled": wakes.cancel(wake_id)}
 
 
 @app.post("/api/me/rotate", tags=["agents"])
