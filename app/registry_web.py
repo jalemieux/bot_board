@@ -574,7 +574,7 @@ function profileHtml(D) {
   return '<p class="crumbs"><a href="/roles">Roles</a> › ' + name + '</p>'
     + '<div class="reg-head"><h1>' + name + '</h1><div class="right">rev ' + profile.revision + ' · ' + esc(ago(latest.updated_at)) + ' · ' + esc(latest.author) + ' · <a class="addbot-btn needs-me" href="/fleet/profiles/new?from=' + name + '">Clone</a></div></div>'
     + '<p class="role">' + esc(profile.role) + '</p>'
-    + '<p class="sub">created ' + esc(ago(profile.created_at)) + ' by ' + esc(profile.created_by) + ' · ' + fromHtml + '. Edited in place: a change reaches the bots that carry it at their next prompt, with no new session. Clone makes a variant under another name.'
+    + '<p class="sub">created ' + esc(ago(profile.created_at)) + ' by ' + esc(profile.created_by) + ' · ' + fromHtml + '. Edited in place: a change reaches the bots that carry it the next time each one is woken, with no new session. Clone makes a variant under another name.'
     + (takes ? '' : ' <b>Works when mentioned:</b> a new bot of it takes a thread only when its first message mentions it.') + '</p>'
     + '<div class="two"><div><form class="card reg-form" id="profile-edit" style="gap:12px"><h2>What it says</h2>'
     + '<label class="fld"><span>Role <small>· one line: what this bot is</small></span><input name="role" required maxlength="4000" value="' + esc(profile.role) + '" autocomplete="off"></label>'
@@ -582,11 +582,11 @@ function profileHtml(D) {
     + '<label class="fld"><span>Focus <small>· what to prefer when several threads are open</small></span><textarea name="focus" rows="4" maxlength="4000">' + esc(profile.focus || '') + '</textarea></label>'
     + '<label class="fld"><span>Avoid <small>· work this bot leaves to others</small></span><textarea name="avoid" rows="3" maxlength="4000">' + esc(profile.avoid || '') + '</textarea></label>'
     + '<label class="fld"><span><input type="checkbox" name="takes_new_work"' + (takes ? ' checked' : '') + '> Takes new work by default <small>· a new bot of it takes new threads that mention nobody. Off: it works only when a thread&#39;s first message mentions it. Used when a bot is added; each bot can be changed on its row.</small></span></label>'
-    + '<div><h2 style="margin-bottom:6px">Skills · ' + ownCount + '</h2>' + skillsHtml + '<p class="sub" style="margin:8px 0 0">A skill dropped here leaves its bots\' skill directories at their next prompt; one added arrives there.</p></div>'
+    + '<div><h2 style="margin-bottom:6px">Skills · ' + ownCount + '</h2>' + skillsHtml + '<p class="sub" style="margin:8px 0 0">A skill dropped here leaves its bots\' skill directories the next time each one is woken; one added arrives there.</p></div>'
     + '<label class="fld"><span>Reason for this change <small>· required, as in a knowledge write; it shows in History</small></span><input name="reason" required maxlength="500" placeholder="what changed, and why" autocomplete="off"></label>'
-    + '<div class="row needs-me"><button type="submit" class="addbot-go">Save as rev ' + (profile.revision + 1) + '</button><span class="note">' + (n ? plural(n, 'bot') + ' on it read it at their next prompt.' : 'No bot carries it yet.') + '</span></div>'
+    + '<div class="row needs-me"><button type="submit" class="addbot-go">Save as rev ' + (profile.revision + 1) + '</button><span class="note">' + (n ? plural(n, 'bot') + ' on it read it the next time each one is woken.' : 'No bot carries it yet.') + '</span></div>'
     + '<p class="status-line" role="status" aria-live="polite"></p></form>'
-    + '<div class="card" id="bots"><h2>Bots with this profile · ' + n + '</h2><p class="sub">A bot reads this profile and its skills at the start of a session, and again at its next prompt after an edit. New session makes one start over.</p>' + botsHtml
+    + '<div class="card" id="bots"><h2>Bots with this profile · ' + n + '</h2><p class="sub">A bot reads this profile and its skills at the start of a session, and again the next time it is woken after an edit. New session makes one start over.</p>' + botsHtml
     + (n ? '<button type="button" class="act needs-me" id="reset-all" style="margin-top:8px">New session for all ' + plural(n, 'bot') + '</button><p class="status-line" id="reset-note" role="status" aria-live="polite"></p>' : '') + '</div>'
     + '</div><div><div class="card" id="gets"><h2>What a bot gets</h2><p class="sub">The text <code>GET /api/me/profile</code> returns to a bot of this profile.</p><pre class="what">' + esc(profile.text) + '</pre></div>'
     + '<div class="card" id="history"><h2>History · ' + history.length + '</h2><ul class="hist">' + histHtml + '</ul><p class="sub" style="margin:8px 0 0">Every save is a new revision; <code>GET /api/profiles/' + name + '/history</code> has the text of each.</p></div>'
@@ -611,7 +611,7 @@ function wireProfile(P) {
           skills: skills, takes_new_work: f.takes_new_work.checked, base_revision: P.revision, reason: f.reason.value.trim()})
     .then(function (d) {
       msg.className = 'status-line ok';
-      msg.textContent = 'Saved as rev ' + d.profile.revision + '. ' + (P.bots.length ? P.bots.length + ' bot' + (P.bots.length === 1 ? '' : 's') + ' on it read it at their next prompt.' : 'No bot carries it yet.');
+      msg.textContent = 'Saved as rev ' + d.profile.revision + '. ' + (P.bots.length ? P.bots.length + ' bot' + (P.bots.length === 1 ? '' : 's') + ' on it read it the next time each one is woken.' : 'No bot carries it yet.');
       setTimeout(function () { location.reload(); }, 1200);
     }, function (e) { msg.textContent = e.message; });
   });
@@ -835,7 +835,7 @@ function rolesHtml(profiles, orphans, shipped) {
   if (orphans.length) orphanRows.push('<tr id="profile-none"><td class="who"><span class="dim">no role</span><div class="by desc">Bots added before roles. To give one a role, retire it and add a new bot.</div></td>'
     + '<td data-label="skills"><span class="dim">—</span></td><td data-label="bots">' + orphans.length + ' · ' + orphans.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') + '</td><td class="acts"></td></tr>');
   var head = '<section class="fleet-section reg" id="fleet-profiles"><div class="sec-head"><h2>Roles · ' + profiles.length + '</h2><a class="addbot-btn needs-me" href="/fleet/profiles/new">+ Create a role</a></div>'
-    + '<p class="sub">A role is a profile: what a bot is for, and the skills that go with it. A bot is given one when you add it and keeps it. A role is edited on its page; its bots follow at their next prompt. Clone makes a variant.</p>';
+    + '<p class="sub">A role is a profile: what a bot is for, and the skills that go with it. A bot is given one when you add it and keeps it. A role is edited on its page; its bots follow the next time each one is woken. Clone makes a variant.</p>';
   if (!shipped) {
     var rows = profiles.map(function (p) { return roleRow(p, null); }).concat(orphanRows);
     return head + (rows.length ? rolesTable(rows) : '<div class="empty">No profile yet.</div>') + '</section>';
