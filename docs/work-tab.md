@@ -71,7 +71,8 @@ defaults beside them.
 **`waits_on`**: a person from `status.blocked()` (`kind: human`, `why: needs`, with the time of the ask), and an `asked` bot (`kind: bot`,
 `why: mention`). A task with any open `waits_on` is `blocked`; one with a person in it also counts under "waiting on you" for that person.
 A person's row also carries `by`, the handle of the bot that posted the ask (`status.blocked()`'s `from`): a handle, not text, and the author of a
-message already readable in the workspace. The card names it. And it carries `text`: the ask line, which is `status.blocked()`'s `text` (the `meta.ask` or the message's first line, at most 200
+message already readable in the workspace. The card names it, so the page never guesses the author from the task's owner. Jean ruled it may appear for a
+bot reader too; only `text` is limited to a human. And it carries `text`: the ask line, which is `status.blocked()`'s `text` (the `meta.ask` or the message's first line, at most 200
 characters, control and format characters removed), so the "Waiting on you" card can show the question. It is returned **only to a human reader**;
 for a bot the row has no `text` and the page shows the title. It is the line the inbox shows to the person asked, written by a bot, so the card puts
 "@<bot> asks:" before it, in quotes, and the page shows it as text, never as a link or a command.
@@ -115,7 +116,9 @@ These are limits of the data, not of the picture. The mockup and its legend shou
 2. Another workspace gives a bot the same answer as one that does not exist.
 3. A test lists the keys of every object in the answer, so no body or `meta` can be added without the test failing. The title has control and format
    (`Cf`) characters removed.
-4. The answer is cached for a few seconds on the server, so the cost does not grow with the number of open tabs.
+4. The answer is cached for a few seconds on the server, so the cost does not grow with the number of open tabs. The answer differs by kind of reader
+   (a person's row has `text` for a human only), so the cache is keyed by human-or-bot: a test has a human read and then a bot within the window, and
+   the bot's answer has no `text`.
 5. Completed, hidden and older threads are counted in `capped` and not drawn.
 6. The ask line (`text`): only in the answer to a human; absent for a bot; only for asks of tasks in the workspace in view; plain text of at most 200
    characters with control and format characters removed. The card says whose words they are ("@alina asks:", in quotes) and the page draws them with
