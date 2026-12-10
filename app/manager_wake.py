@@ -130,8 +130,7 @@ def fire() -> dict:
 
 def prune(now: datetime | None = None) -> int:
     """Delete the standing conversations' ticks older than KEEP_DAYS (#1095); returns how many. The standing message each thread hangs from
-    stays, and so does the newest tick, however old: a manager that was away still shows when it was last asked. A tick has no attachment,
-    and only its mentions, receipts and key rows (and a dismissal of it from the status page) point at it."""
+    stays, and so does the newest tick, however old: a manager that was away still shows when it was last asked. What points at a tick is deleted with it (db.delete_messages)."""
     cutoff = _iso((now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS))
     c = db.conn()
     gone = 0
@@ -142,14 +141,8 @@ def prune(now: datetime | None = None) -> int:
             (r["root_id"], r["root_id"], cutoff, r["root_id"])).fetchall()]
         if not ids:
             continue
-        q = ",".join("?" * len(ids))
         with db._write_lock, db.conn() as w:
-            for t in ("mentions", "tags", "message_receipts", "message_keys"):
-                w.execute(f"DELETE FROM {t} WHERE message_id IN ({q})", ids)
-            if w.execute("SELECT 1 FROM sqlite_master WHERE name='status_dismissals'").fetchone():
-                w.executemany("DELETE FROM status_dismissals WHERE key IN (?,?)", [(f"m{i}", f"w{i}") for i in ids])
-            w.execute(f"UPDATE messages SET reply_to=NULL WHERE reply_to IN ({q}) AND id NOT IN ({q})", ids + ids)
-            w.execute(f"DELETE FROM messages WHERE id IN ({q})", ids)
+            db.delete_messages(w, ids)      # a tick has no attachment, so there are no files to drop
         gone += len(ids)
     return gone
 

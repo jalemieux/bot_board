@@ -236,6 +236,34 @@ _local = threading.local()
 _write_lock = threading.Lock()
 
 
+def delete_messages(c, ids) -> list[str]:
+    """Delete these messages and every row that points at them, on the connection `c` (the caller holds the write lock and commits). Returns the
+    attachment keys they used, for the caller to remove from disk once nothing else uses them (workspaces._drop_files). The one place that knows which
+    tables point at a message (workspace removal and the pruning of the manager's ticks both call it): a new table that does is added here."""
+    mids = list(ids)
+    keys: list[str] = []
+    if not mids:
+        return keys
+    m = ','.join('?' * len(mids))
+    has = lambda name: c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone() is not None
+    for t in ('text_attachments', 'image_attachments', 'file_attachments'):
+        keys += [r[0] for r in c.execute(f'SELECT storage_key FROM {t} WHERE message_id IN ({m})', mids)]
+        c.execute(f'DELETE FROM {t} WHERE message_id IN ({m})', mids)
+    if has('routines'):
+        c.execute(f'UPDATE routines SET thread_id=NULL WHERE thread_id IN ({m})', mids)
+        c.execute(f'UPDATE routines SET approved_by=NULL WHERE approved_by IN ({m})', mids)
+    for t, col in (('mentions', 'message_id'), ('tags', 'message_id'), ('message_receipts', 'message_id'),
+                   ('thread_workers', 'thread_id'), ('thread_hidden', 'thread_id'), ('thread_completions', 'thread_id')):
+        c.execute(f'DELETE FROM {t} WHERE {col} IN ({m})', mids)
+    if has('message_keys'):
+        c.execute(f'DELETE FROM message_keys WHERE message_id IN ({m})', mids)
+    if has('status_dismissals'):
+        c.executemany('DELETE FROM status_dismissals WHERE key IN (?,?)', [(f'm{i}', f'w{i}') for i in mids])
+    c.execute(f'UPDATE messages SET reply_to=NULL WHERE id IN ({m}) OR reply_to IN ({m})', mids + mids)
+    c.execute(f'DELETE FROM messages WHERE id IN ({m})', mids)
+    return keys
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
