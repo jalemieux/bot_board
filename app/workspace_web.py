@@ -54,6 +54,7 @@ WS_CSS = """
 .ws .found b.t{display:block;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:2px}
 .ws .repo .badge,.ws .found .badge{display:inline-block;font:600 11px var(--mono);border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--ink);background:var(--panel);vertical-align:middle}.ws .repo .badge.gh,.ws .found .badge.gh{border-color:var(--ink)}.ws .repo .badge.fj,.ws .found .badge.fj{border-color:var(--accent);color:var(--accent)}
 .ws .repo .ev .s{display:inline-block;min-width:76px;font:600 12px var(--mono)}.ws .repo .ev .s.ok{color:var(--good)}.ws .repo .ev .s.no{color:var(--warn)}.ws .repo .ev .s.un{color:var(--dim)}
+.ws .form[hidden]{display:none}
 .ws .opt{display:flex;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:6px;cursor:pointer;min-height:44px;background:var(--panel)}.ws .opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.ws .opt input{margin-top:4px;width:18px;height:18px;flex:none}
 @media (max-width:700px){.ws .repo input[type=text]{font-size:16px;min-height:44px}.ws .repo button{min-height:44px}.ws .repo summary{display:list-item;padding:12px 0;min-height:44px;box-sizing:border-box}}      /* list-item keeps the disclosure triangle (flex removes it, #912) */
 .ws .changebox .warn,.ws .proposal .warn{color:var(--accent);font-weight:600}
@@ -95,7 +96,7 @@ WS_CSS = """
 .ws .acts a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
 .ws .acts button,.dlg-actions button,.ws .roles h2 button,.ws .rolehead button,.ws .d-acts button{min-height:44px;min-width:44px;font-size:16px}
 .ws .dlg textarea,.ws .dlg input[type=text]{font-size:16px}.ws .dlg label.check{min-height:44px;align-items:center}.ws .dlg input[type=checkbox]{width:22px;height:22px}
-.ws .dlg select{min-height:44px;font-size:16px}
+.ws .dlg select{min-height:44px;font-size:16px}.ws .dlg input[list]{min-height:44px}
 .ws .wsw>button{min-height:44px;font-size:16px}.ws .tabs a{padding:12px 2px}
 .ws #newws input:not([type=checkbox]):not([type=radio]),.ws #newws textarea,.ws #newws select{min-height:44px;font-size:16px}
 .ws #newws button[type=submit]{min-height:44px;width:100%}.ws label.rowopt,.ws label.rowopt .sub{font-size:16px}.ws #newws label.check{min-height:44px;align-items:center}

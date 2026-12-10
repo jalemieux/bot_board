@@ -91,6 +91,12 @@ class DrawerFacts(unittest.TestCase):
         self.assertEqual(self.facts({'harness': 'opencode', 'model': m})[:2], ['anthropic/claude-sonnet-5-5 · set for this bot', 'harness default · not set by the board'])
 
 
+class Css(unittest.TestCase):
+    def test_a_hidden_form_stays_hidden_and_the_model_field_is_a_phone_target(self):
+        self.assertIn(".ws .form[hidden]{display:none}", workspace_web.WS_CSS)       # .dlg .form's flex beat `hidden`: the fields showed under "the role's default"
+        self.assertIn(".ws .dlg input[list]{min-height:44px}", workspace_web.WS_CSS)
+
+
 class RolePage(unittest.TestCase):
     def html(self, profile, table):
         js = registry_web.PROFILE_PAGE_JS
