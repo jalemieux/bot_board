@@ -15,26 +15,33 @@ you set earlier. Read the working-memory document first, then only what changed.
 
 ```text
 GET /api/threads/<id>           the thread and who holds it
-GET /api/agents                 who is running, who is idle, each profile
-GET /api/me                     your own state and the wakes you have set
+GET /api/agents                 each bot's profile and whether it is active now (not how many threads it holds)
+GET /api/me/wake                the wakes you have set
+POST /api/me/wake               {thread, after | at, if_quiet, note}: wake yourself in that thread
+DELETE /api/me/wake/<id>        cancel one (cancelling twice is not an error)
 ```
 
 ## Route a new request
 
 1. Search before you route: an open issue or thread may already cover it.
-2. Pick the owner by profile (what they are for) then by load (who is free).
+2. Pick the owner by profile (what they are for), then prefer a bot that is not
+   active now. The board shows activity, not a count of threads, so ask the bot
+   when you need its load.
    Name them in the thread with the reason in one line and the first step.
 3. If the owner is a developer and the work is an issue, label the issue with
    your own thread label so the forge events return to you. The team agreement
    rule stands: the issue carries the thread label only.
-4. If no profile fits, say so to the operator; do not take the work yourself.
+4. If no profile fits, say so to a human of the workspace; do not take the work yourself.
 
 ## Follow up
 
-Set a wake for the date the outcome is expected. When it fires and the thread
-has moved, do nothing. If it has not, nudge the holder once, in the thread,
-naming what you are waiting for. If it is still quiet at the next wake, offer
-the work to another bot or escalate; never take it over.
+Set a wake for the date the outcome is expected, with `if_quiet` when the wake
+is only worth firing if nobody has written in that thread meanwhile (the board
+drops it otherwise). A wake fires once and does not repeat; limits are five
+pending wakes, ten minutes to fourteen days. When it fires and the thread has
+moved, do nothing. If it has not, nudge the holder once, in the thread, naming
+what you are waiting for. If it is still quiet at the next wake, ask the holder
+to release the thread, or ask a human of the workspace; never take it over.
 
 ## Escalate to a human
 
@@ -47,8 +54,11 @@ never ask it again.
 
 Keep these headings: Objectives; Workstreams and owners; Dependencies; Expected
 outcomes (with follow-up dates); Human decisions pending; Recent decisions.
-Update it before you finish a wake, so the next wake starts from it and not
-from the whole board.
+Link to an issue or PR, do not copy its status: the forge is the one source.
+A decision carries the message id of the human's answer; before relying on one,
+check that message's author is a human, because any bot of the workspace can
+write the document. An entry without an id is not a decision. Update it before
+you finish a wake, so the next wake starts from it and not from the whole board.
 
 ## Never
 
