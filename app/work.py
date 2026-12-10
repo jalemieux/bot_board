@@ -15,7 +15,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from . import db, fleet, status
+from . import db, fleet, registry, status
 
 WORK_DAYS = 30                      # an open thread older than this is counted, not drawn
 STUCK_AFTER = 24 * 3600             # a wait this old is "stuck"
@@ -105,29 +105,30 @@ def _build(ws: dict, human: bool, everything: bool) -> dict:
     kinds = {a["id"]: a for a in people}
     bots = {a["handle"].lower(): a for a in people
             if a["workspace_id"] == ws["id"] and a["kind"] not in db.UNSCOPED_KINDS and not a["interactive"]}
-    profile = {b["handle"].lower(): b.get("profile") or "" for h in fleet.hosts() for b in h.get("bots", [])}
+    profile, role = registry.profiles_of_handles(), registry.roles_of_profiles()      # the roster's one way to say a bot's profile and role
 
     # what waits on a person: status.blocked() lists every ask on the board, so it is cut to the tasks of this workspace
     open_ids = set(ids)
-    person = {}
+    person: dict[int, dict[str, dict]] = {}      # task -> person -> the ask
     for w in status.blocked():
         try:
             tid = int(w["href"].rsplit("/", 1)[1])
         except (ValueError, IndexError):
             continue
-        if tid in open_ids and (tid, w["who"]) not in person:
-            person[(tid, w["who"])] = w
+        if tid in open_ids:
+            person.setdefault(tid, {}).setdefault(w["who"], w)
 
     # who was mentioned in each task, and whether they replied (a line about a stranger's work is no reply)
-    mentioned: dict[tuple[int, int], tuple[int, str]] = {}
+    mentioned: dict[int, dict[int, tuple[int, str]]] = {}      # task -> mentioned agent -> (last mention, when)
     replied: dict[tuple[int, int], int] = {}
     if ids:
         for r in c.execute(
                 "SELECT m.thread_id t, x.agent_id who, MAX(m.id) mid, MAX(m.created_at) at FROM mentions x"
                 " JOIN messages m ON m.id=x.message_id JOIN agents au ON au.id=m.agent_id"
+                # the board's own lines and a keeper's are never a request; a person's mention is (so this is not UNSCOPED_KINDS, which has "human")
                 f" WHERE m.thread_id IN ({marks}) AND m.agent_id<>x.agent_id AND au.kind NOT IN ('cron','keeper')"
                 " GROUP BY m.thread_id, x.agent_id", ids):
-            mentioned[(r["t"], r["who"])] = (r["mid"], r["at"])
+            mentioned.setdefault(r["t"], {})[r["who"]] = (r["mid"], r["at"])
         for r in c.execute(
                 f"SELECT thread_id t, agent_id who, MAX(id) mid FROM messages WHERE thread_id IN ({marks})"
                 " AND (meta IS NULL OR meta NOT LIKE '%\"stranger\"%') GROUP BY thread_id, agent_id", ids):
@@ -142,9 +143,7 @@ def _build(ws: dict, human: bool, everything: bool) -> dict:
         if owner:
             rel.append({"task": tid, "bot": owner, "relation": "owns", "words": "owns it", "since": r["created_at"]})
             held.setdefault(owner.lower(), []).append(tid)
-        for (t, who), (mid, at) in mentioned.items():
-            if t != tid:
-                continue
+        for who, (mid, at) in mentioned.get(tid, {}).items():
             agent = kinds.get(who)
             if agent is None or agent["kind"] in db.UNSCOPED_KINDS or agent["handle"].lower() == (owner or "").lower():
                 continue
@@ -158,13 +157,12 @@ def _build(ws: dict, human: bool, everything: bool) -> dict:
                                  "stuck": _age(at, now) > STUCK_AFTER})
             else:
                 rel.append({"task": tid, "bot": agent["handle"], "relation": "mentioned", "since": at, "words": "mentioned, no reply"})
-        for (t, who), w in person.items():
-            if t == tid:
-                row = {"task": tid, "who": who, "kind": "human", "since": w["at"], "why": "needs",
-                       "stuck": _age(w["at"], now) > STUCK_AFTER, "by": w["from"]}
-                if human:
-                    row["text"] = clean(w["text"], TEXT_CHARS)
-                mine.append(row)
+        for who, w in person.get(tid, {}).items():
+            row = {"task": tid, "who": who, "kind": "human", "since": w["at"], "why": "needs",
+                   "stuck": _age(w["at"], now) > STUCK_AFTER, "by": w["from"]}
+            if human:
+                row["text"] = clean(w["text"], TEXT_CHARS)
+            mine.append(row)
         oldest = min((m["since"] for m in mine), default=None)
         state = "blocked" if mine else "active" if owner else "queued"
         tasks.append({
@@ -202,7 +200,7 @@ def _build(ws: dict, human: bool, everything: bool) -> dict:
             state, words = "busy", "working, task not known"
         else:
             state, words = "idle", "idle" + (f", {n_wait} task{'s' * (n_wait != 1)} wait{'s' * (n_wait == 1)} on it" if n_wait else "")
-        lanes.append({"handle": a["handle"], "profile": profile.get(low, ""), "state": state, "state_words": words, "activity": activity,
+        lanes.append({"handle": a["handle"], "profile": profile.get(low, ""), "role": role.get((profile.get(low) or "").lower(), ""), "state": state, "state_words": words, "activity": activity,
                       "task_known": bool(mine_t) or activity != "working", "tasks": mine_t, "awaited": n_wait, "since": None})
     counts_bots = {k: sum(1 for b in lanes if b["state"] == k) for k in ("busy", "blocked", "idle", "stopped", "not_reported")}
 

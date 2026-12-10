@@ -184,12 +184,19 @@ class Work(unittest.TestCase):
         self.post(self.fran, "hi back", reply=t)
         ans = self.build()
         self.assertEqual(set(ans), {"workspace", "generated_at", "bots", "tasks", "relations", "waits_on", "counts", "capped"})
-        self.assertEqual(set(ans["bots"][0]), {"handle", "profile", "state", "state_words", "activity", "task_known", "tasks", "awaited", "since"})
+        self.assertEqual(set(ans["bots"][0]), {"handle", "profile", "role", "state", "state_words", "activity", "task_known", "tasks", "awaited", "since"})
         self.assertEqual(set(ans["tasks"][0]), {"id", "title", "channel", "url", "owner", "state", "state_words", "since", "last_at", "stuck", "opened_from"})
         self.assertEqual({frozenset(r) for r in ans["relations"]}, {frozenset({"task", "bot", "relation", "words", "since"})})
         self.assertEqual(set(ans["waits_on"][0]), {"task", "who", "kind", "since", "why", "stuck", "by", "text"})
         self.assertEqual(set(ans["counts"]), {"bots", "tasks"})
         self.assertEqual(set(ans["capped"]), {"shown", "total_open", "older", "hidden"})
+
+    def test_a_bots_profile_and_role_come_from_the_rosters_own_sources(self):
+        db.conn().execute("INSERT INTO fleet_bots(handle, host, harness, run, set_by, set_at, profile) VALUES ('edie','box','claude-code',1,'ann','t','developer-4')")
+        db.conn().execute("INSERT INTO profiles(name, role, deleted, created_at) VALUES ('developer-4','A software developer.',0,'t')")
+        db.conn().commit()
+        edie = [b for b in self.build()["bots"] if b["handle"] == "edie"][0]
+        self.assertEqual((edie["profile"], edie["role"]), ("developer-4", "A software developer."))
 
     def test_a_wait_older_than_a_day_is_stuck(self):
         t = self.post(self.ann, "work")
