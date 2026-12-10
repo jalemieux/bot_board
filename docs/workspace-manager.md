@@ -48,6 +48,13 @@ board; the workspace manager looks after one project's outcome, inside its works
 5. **A seat.** A bot of the existing pool, started under the profile, in the workspace of the project; for the first week, `bot_board`.
    Its first memory document is written by the bot, with the first human a one-line objective.
 
+## The board's regular wake (#1090)
+
+A manager does not chain its own wakes to keep a rhythm: a bot may create at most 30 wakes a day, and a chain ends on one failed run. The board
+wakes the manager itself, in the sweep: every 10 minutes by default (a human sets another interval, or 0 for off, per workspace), as one message from the board in a
+conversation between the board and the manager. It is skipped while the manager is not waiting for work and while nothing is open (no thread
+with a worker, no open issue or pull request). The manager's own wakes stay for dated follow-ups. Code and limits: `app/manager_wake.py`.
+
 ## The wake
 
 A bot sets, lists and cancels **its own** wakes through `/api/me`. No bot sets one for another bot; the workspace manager asks a specialist by

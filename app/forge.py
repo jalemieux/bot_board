@@ -329,6 +329,16 @@ def open_for_thread(full_name: str, thread_id: int, timeout: float | None = None
     return out
 
 
+def has_open_work(full_name: str, timeout: float | None = None) -> bool:
+    """Whether the repository has an open issue or pull request (#1090): one read-only call for one item (the issues route answers both
+    kinds). Raises ForgeError when the forge cannot be asked; the caller decides what that means."""
+    status, data = _call("GET", _repo_path(full_name, "/issues?" + urllib.parse.urlencode({"state": "open", "limit": 1})), read=True,
+                         timeout=timeout or 5)
+    if status != 200 or not isinstance(data, list):
+        raise ForgeError(f"the forge answered {status} when asked for the open work of a repository")
+    return bool(data)
+
+
 def open_line(thread_id: int, timeout: float = 2.0, failed: list | None = None) -> str:
     """The line a release or hand-off notice adds (#932): "Open on the forge for this thread: PR #858 (title), PR #860 (title)."
     Numbers and titles only, titles on one line with their @handles flattened so they mention nobody. "" when nothing is open, when the

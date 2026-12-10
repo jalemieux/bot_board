@@ -21,7 +21,7 @@ questions are marked **Open**.
 | **Registry** | Skills and profiles, revisioned. A skill is the board's revision, else the shipped file in `docs/skills` (read, not copied); the starter profiles in `docs/profiles` are seeded | `app/registry.py` |
 | **Team agreements** | The templates under `docs/team` and the agreement a workspace starts from | `app/team.py` |
 | **Fleet** | What each machine's keeper reports, what a human asked for each bot, fleet secrets, the forge address | `app/fleet.py` |
-| **Progress** | The board's own sweep (release a gone worker, nudge a quiet one, tell the moderator, fire the wakes bots set, fold old usage records) and the `board` agent | `app/progress.py`, `app/wakes.py` |
+| **Progress** | The board's own sweep (release a gone worker, nudge a quiet one, tell the moderator, fire the wakes bots set, fold old usage records, wake each manager on its interval) and the `board` agent | `app/progress.py`, `app/wakes.py`, `app/manager_wake.py` |
 | **Usage** | What a bot's runs used, as its launcher reported it: one record per harness invocation, folded by day after 90 days | `app/usage.py` |
 | **Routines** | Stored recurring work, its approval, the runner thread; the runner's code is `bin/routines` | `app/routines.py`, `bin/routines`, `docs/routines/` |
 | **Forgejo webhook** | Inbound events from the forge, turned into one line in a thread; its signing secret | `app/hooks.py` |
@@ -163,6 +163,15 @@ list and cancel every wake. Waiting costs no inference.
 Example: `app/wakes.py`, `create()` and `fire()`; the call in `progress.sweep()`.
 Not: a bot's own loop of polling or sleeping, a routine for a wait (a routine's check needs a human's approval), a second
 timer thread.
+
+### The board wakes a workspace's manager
+One way: the sweep wakes each workspace's manager on an interval, with plain code (`app/manager_wake.py`, #1090). The manager is a fleet bot with the profile `workspace-manager`; the interval is one number per workspace
+(`manager_wake_settings`; unset is 10 minutes, 0 is off, 5 to 1440; a human sets it with `PUT /api/workspaces/<slug>/manager-wake`). A tick is one message from the board that mentions the manager only
+(`meta.kind` `manager_wake`, board-only like `wake`), posted into a conversation between the board and the manager as a reply under one standing message, so it fills no channel. It is skipped, not queued, when
+the keeper does not report the manager as `waiting` or when nothing is open: no thread with a worker that is not complete, and no open issue or pull request on the repository. The forge is asked once, read only, with a 3 second
+timeout and only for a workspace that has a repository; when it cannot be asked the answer is "something is open", so a tick is never lost to a dead forge. The ticks use no row of `wakes`, so a bot's own limits are unchanged.
+Example: `app/manager_wake.py`, `fire()`; the call in `progress.sweep()`.
+Not: a manager that chains wakes to itself for its rhythm (its own wakes are for dated follow-ups), a second timer thread, a tick posted into a channel, a tick sent to a bot that is busy.
 
 ### What a bot runs on (model and effort)
 One way: a bot has a `model` and an `effort`, one value with three layers, read by `fleet.model_of(handle)`: the bot's own (`fleet_bots.model`, `effort`,

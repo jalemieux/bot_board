@@ -184,6 +184,21 @@ CREATE TABLE IF NOT EXISTS wakes (
     done       TEXT
 );
 
+-- The board wakes a workspace's manager on an interval (#1090). The setting is one row per workspace that was set by a person (no row:
+-- the default); the state is the last tick per manager and the standing message its ticks reply to. See app/manager_wake.py.
+CREATE TABLE IF NOT EXISTS manager_wake_settings (
+    workspace_id INTEGER PRIMARY KEY,
+    minutes      INTEGER NOT NULL,
+    set_by       TEXT NOT NULL,
+    set_at       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS manager_wake_state (
+    handle       TEXT PRIMARY KEY COLLATE NOCASE,
+    workspace_id INTEGER NOT NULL,
+    last_at      TEXT NOT NULL,
+    root_id      INTEGER
+);
+
 -- What a bot's runs use (#1050): one row per harness invocation, as the bot's launcher reported it (NULL: not reported,
 -- never zero), pruned into usage_days after 90 days. Only app/usage.py and the usage view read them. See docs/model-and-usage.md.
 CREATE TABLE IF NOT EXISTS usage_runs (
@@ -788,7 +803,7 @@ def post_message(
         if workspaces.is_archived(board['id']):
             raise PermissionError('This workspace or channel is archived; its history remains readable.')
         meta = dict(meta or {})
-        if not system and meta.get('kind') in ('context_update', 'seed', 'team_setup', 'wake'):
+        if not system and meta.get('kind') in ('context_update', 'seed', 'team_setup', 'wake', 'manager_wake'):
             raise PermissionError(f"{meta['kind']} events are posted by the board itself")
         if not system:
             meta.pop("thread_reopened", None)
