@@ -114,6 +114,40 @@ class LauncherModel(unittest.TestCase):
                 out, _ = resolve(me)
                 self.assertNotIn("<--model>", out); self.assertNotIn("<opus>", out)
 
+    CORPUS = ["opus", "sonnet", "fable", "claude-opus-4-5", "o3", "a", "A1", "llama.cpp/qwen3.6-chat", "p/m", "a/b/c", "x:y@z+w", "a_b", "-x", "--model", "/x", "x/", "/",
+              "a b", "a\tb", " a", "a ", "", "x" * 100, "x" * 101, "$(id)", "a;b", "a`b`", "a'b", 'a"b', "a|b", "a&b", "a>b", "a<b", "a*b", "a?b", "a\\b", "é", "a=b", "a,b", ".x", "_x", "x\u00a0y"]
+
+    def test_the_launchers_pattern_and_the_boards_check_agree(self):
+        """The same values through bin/bot's patterns and through fleet.model_ok, for each harness the board sets: the two copies cannot drift apart."""
+        for harness in ("claude", "opencode"):
+            for v in self.CORPUS:
+                with self.subTest(harness=harness, value=v):
+                    r = subprocess.run(["bash", "-c", FUNCS + 'harness_model_args "$1" "$2" ""; printf "%s" "$MODEL_USED"', "x", harness, v], capture_output=True, text=True, timeout=30)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(r.stdout == v and v != "", fleet.model_ok(v, harness), "launcher passes %r: %r; the board accepts it: %r" % (v, r.stdout == v and v != "", fleet.model_ok(v, harness)))
+
+    def test_the_harness_refusing_the_model_is_a_held_run_not_unknown(self):
+        """The board set a model and the harness refused it: bad_invocation (held, retried, named in the health line), not `unknown` (one retry, then released)."""
+        from test_run_classify import PRELUDE
+        cases = [("claude", "There's an issue with the selected model (opuss). It may not exist or you may not have access to it.", "opuss"),
+                 ("claude", "error: invalid value 'ultra' for --effort", "ultra"),
+                 ("opencode", "ProviderModelNotFoundError: model not found: p/none", "p/none"),
+                 ("codex", "unexpected status 400: The model `gpt-9` does not exist", "gpt-9")]
+        for harness, said, model in cases:
+            for passed in (True, False):
+                with self.subTest(harness=harness, passed=passed), tempfile.TemporaryDirectory() as d:
+                    state = Path(d); (state / "run.out").write_text(""); (state / "run.err").write_text(said + "\n")
+                    env = {"TEST_STATE": d, "HARNESS": harness, "PATH": "/usr/bin:/bin", "RUN_MODEL": model if passed else "", "RUN_EFFORT": "", "HOME": d}
+                    r = subprocess.run(["bash", "-c", PRELUDE + "\nHARNESS=%s\nclassify_run 1 0 sid 2026-01-01T00:00:00Z\necho \"$OUTCOME|$DETAIL\"" % harness],
+                                       env=env, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    got = r.stdout.strip().splitlines()[-1]
+                    if passed:
+                        self.assertTrue(got.startswith("bad_invocation|the model or effort the board set (%s" % model), got)
+                        self.assertIn("was refused", got)
+                    else:
+                        self.assertFalse(got.startswith("bad_invocation|the model or effort the board set"), "no model was passed, so it is not this: " + got)
+
     def test_the_run_wiring(self):
         """run_harness reads the board before it builds the command, claude gets MODEL_ARGS on a first run and on a resume, opencode_run uses them
         and not the file directly, and the record says what the run used."""

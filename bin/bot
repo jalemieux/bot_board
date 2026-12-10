@@ -1562,6 +1562,7 @@ status = result.get("api_error_status") if result else None
 subtype = (result or {}).get("subtype") or ""
 LIMIT = os.environ.get("LIMIT_RE") or r"usage limit|rate.?limit|limit reached|too many requests|exceeded.*(quota|limit)"; CAP = r"at capacity|overloaded"
 CONTEXT = r"context (size|length|window) (has been )?exceeded|maximum context length|prompt is too long|input length .* exceeds|context_length_exceeded|exceeds? the context window|exceeds? the available context size|exceed_context_size_error|ran out of room in the model.s context window"
+MODEL_REFUSED = r"issue with the selected model|selected model .*(may not exist|not have access)|model .{0,100}(not found|does not exist|not available|not supported|is invalid)|(invalid|unknown|unsupported) (model|effort)|model_not_found|invalid value .*--effort|--effort.*(invalid|not (valid|supported))|ProviderModelNotFoundError"
 def m(rx, s=None): return re.search(rx, text if s is None else s, re.I)
 def last(rx=None, s=None):
     ls = [l.strip() for l in (text if s is None else s).splitlines() if l.strip() and (rx is None or re.search(rx, l, re.I))]
@@ -1572,6 +1573,10 @@ elif m(CONTEXT) and (rc != 0 or (result and result.get("is_error"))):
     # a failed run only: a reply can quote the words, and a run can report an overflow, recover and finish.
     # codex exits 1 on a failed turn; its error event with exit 0 is one it went on to retry (#329)
     o, d = "context_overflow", last(CONTEXT)
+elif (os.environ.get("RUN_MODEL") or os.environ.get("RUN_EFFORT")) and (rc != 0 or (result and result.get("is_error"))) and m(MODEL_REFUSED):
+    # the board set a model or effort and the harness refused it (a name that has the right shape but does not exist, or one this account cannot use):
+    # held and retried like a bad invocation, with the board's value named, not a retry-once-and-release `unknown` (#1048)
+    o, d = "bad_invocation", "the model or effort the board set (%s%s) was refused: %s" % (os.environ.get("RUN_MODEL") or "default model", " / " + os.environ["RUN_EFFORT"] if os.environ.get("RUN_EFFORT") else "", last(MODEL_REFUSED))
 elif rc == 127 or m(r"command not found|unknown option|unrecognized (option|subcommand|argument)|unexpected argument|Unknown argument|error: (option|missing|too many|invalid value)|is not installed|^usage: (claude|codex|copilot|opencode)"):
     o, d = "bad_invocation", last()
 elif sandbox_blocked:

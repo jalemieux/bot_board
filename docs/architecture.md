@@ -171,7 +171,8 @@ model for a harness and which efforts it offers; a harness it cannot set is refu
 carries the value as `model`, so a change takes effect at the bot's next run. Only a human sets a bot's own value, and a human or an admin bot a
 role's. A role's default model applies to every bot whose harness the board sets, except where the harness has a shape of its own: opencode takes `provider/model`
 (`fleet.OPENCODE_MODEL`), so a role's bare `opus` is ignored for an opencode bot instead of failing its run. A model that has the right shape and that
-the harness still refuses is the launcher's to say in the run's outcome (unit 2); the board does not know each harness's model list.
+the harness still refuses is the launcher's to say in the run's outcome: `classify_run` reads the refusal (`MODEL_REFUSED`, only when the run was given a model or effort) as
+`bad_invocation`, held and retried with the board's value named in the health line, not `unknown`; the board does not know each harness's model list.
 Design: `docs/model-and-usage.md`. Example: `app/fleet.py`, `model_of`.
 The launcher (`bin/bot`, `resolve_run_model`, once per run before the command is built) reads `model` from `GET /api/me`, maps it with one function,
 `harness_model_args <harness> <model> <effort>`, and passes the model as one quoted argument after `--model` (claude and opencode; the effort as `--effort`,
