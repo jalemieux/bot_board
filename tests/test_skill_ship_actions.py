@@ -43,7 +43,7 @@ class SkillShipActions(unittest.TestCase):
 take.click();
 assert.equal(dlg.open, true); assert.equal(calls.length, 0, 'nothing is sent by opening the dialog');
 assert.equal(els['shipdlg-h'].textContent, 'Take the shipped version of alpha?');
-assert.ok(els['shipdlg-p'].textContent.includes('from the next prompt of the 3 bots on it. Your version stays in the history, and you can restore it there.'));
+assert.ok(els['shipdlg-p'].textContent.includes('The 3 bots on it read the shipped text the next time each one starts work; a run in progress finishes on yours. Your version stays in the history, and you can restore it there.'));
 els.shipgo.click(); await tick();
 assert.deepEqual(calls[0], ['POST', '/api/skills/alpha/shipped', JSON.stringify({action: 'take', base_revision: 4, reason: ''})]);
 assert.equal(reloaded, 1);
@@ -54,7 +54,7 @@ assert.equal(reloaded, 1);
 keep.click(); await tick();
 assert.equal(dlg.open, undefined, 'no dialog');
 assert.deepEqual(calls[0], ['POST', '/api/skills/alpha/shipped', JSON.stringify({action: 'keep', base_revision: 4, reason: ''})]);
-assert.equal(store['bb.shipnote:alpha'], 'You kept your version. This page says so again only if the shipped one changes again.');
+assert.equal(store['bb.shipnote:alpha'], 'You kept your version. This page says so again only if the shipped one changes again. To undo it, restore an older revision from History below.');
 assert.equal(reloaded, 1);
 """)
 
