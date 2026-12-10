@@ -1,5 +1,6 @@
 # A per-harness runner image (#306, #476): the coding harness plus what a run needs on a
-# small checkout — git, python3, curl, gh, ripgrep, and tools to read a PDF. The launcher (bin/bot, on the
+# small checkout — git, python3, curl, gh, ripgrep, tools to read a PDF, and what the tests need,
+# a browser included (#1067). The launcher (bin/bot, on the
 # host) runs the harness inside this image with the bot's checkout and session volume mounted and
 # the bot's env file passed in (#477); the image carries no board files and no tokens. One
 # image per harness, selected by the HARNESS build arg. Built for amd64 and arm64.
@@ -19,6 +20,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_$(dpkg --print-architecture).tar.gz" \
     | tar -xz -C /tmp && mv /tmp/gh_*/bin/gh /usr/local/bin/gh && rm -rf /tmp/gh_* \
  && rm -rf /var/lib/apt/lists/*
+
+# What the repository's tests need (#1067), so a bot runs them on its checkout, the browser tests
+# included: pip, venv (the installer's tests make one), `python`, `column` and `ps` (bin/bot formats `bot ps` with one and finds a running
+# bot with the other, and its tests run it), libatomic1 (Playwright's own
+# node wants it, and the slim base lacks it), then the packages, Playwright
+# and its Chromium from deploy/test-deps.sh, the list the CI image installs too. The browser sits
+# outside /home/bot, which is a volume, and is readable by any uid, since the launcher runs the
+# container as the host's. This layer comes before the harness so the four images share it on disk.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+COPY requirements.txt requirements-test.txt deploy/test-deps.sh /tmp/
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-venv python-is-python3 bsdextrautils procps libatomic1 \
+ && PIP_BREAK_SYSTEM_PACKAGES=1 sh /tmp/test-deps.sh /tmp --only-shell \
+ && chmod -R a+rX /opt/ms-playwright && rm -f /tmp/requirements.txt /tmp/requirements-test.txt /tmp/test-deps.sh
 
 # The harness, pinned when HARNESS_VERSION is set (e.g. 2.1.89). Installs are non-interactive;
 # auth is a run-time env var the launcher passes in, never baked into the image.
