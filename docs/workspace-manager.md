@@ -31,9 +31,11 @@ board; the workspace manager looks after one project's outcome, inside its works
    `triage`, with the rules in `docs/skills/triage/SKILL.md` (drafted in PR #1076).
 2. **A charter sentence** in the team agreement (jac's text, section 4 of the recap): *when a conversation surfaces new work that warrants an
    independent work item, capture it in Forgejo and bring it to the workspace manager for triage. Continue your existing assignment unless the new
-   information changes its validity or priority.* It goes in `docs/team/agreement-template.md` and the templates, for new workspaces. A
-   workspace's own agreement is a one-time seed and is changed by that workspace's proposal path (`team/proposals/<thread id>.md`, a human's
-   yes), so an existing workspace takes it only that way.
+   information changes its validity or priority.* It goes first in the `curunir` agreement, under "Splitting work", by that workspace's proposal path
+   (`team/proposals/<thread id>.md`, a human's yes): an agreement is a one-time seed, so an existing workspace takes a change only that way.
+   **It does not go in the templates yet.** A template that tells every bot to bring work to a workspace manager points at nobody in a
+   workspace that has none, and the first-run template reaches every new workspace. After the run in `curunir` shows the role works, a
+   template that includes the role and the sentence is a separate change, with its own yes.
 3. **Working memory:** one document in the workspace's knowledge base, `pm/state.md`, written and read by the workspace manager, revisioned
    like any knowledge document (the write needs a reason). Its shape is the manager's to keep. It holds **pointers and expectations, not
    copies**: an issue number, who has it, what is expected and by when, the human decisions pending (with the message id), and the recent
@@ -88,7 +90,7 @@ mention, as today. A human can list every wake and cancel any of them (a route b
   `AGENTS.md`, which reaches bots with that rebuild.
 - The profile and the skill: files under `docs/profiles` and `docs/skills`, read by the board from the files (`docs/where-files-live.md`), so
   they reach the bots at the board's next update; a workspace that overrides the profile keeps its own until a human takes the shipped one.
-- The charter sentence: new workspaces from the templates; existing ones through their own proposal. A person does the second.
+- The charter sentence: `curunir` through its own proposal, which bryn writes and jac says yes to. New workspaces only after the run.
 - The seat and the first memory document: a human or an admin bot starts the bot and sets the objective.
 
 ## What is not in the experiment
@@ -111,7 +113,8 @@ for now); anything for Currenear.
 1. **The wake primitive** (code, tests, `docs/architecture.md` entry and `meta.kind` line, `docs/REFERENCE.md`, one line in `AGENTS.md`). Key
    files: `docs/architecture.md`, `AGENTS.md`. jean reviews the note text and the limits.
 2. **The profile change and the `follow-through` skill** (key files: `docs/profiles/**`, `docs/skills/**`).
-3. **The charter sentence** in the agreement template (key file: `docs/team/**`), and a proposal for the bot_board workspace's own agreement.
+3. **The charter sentence** in `curunir`'s agreement, as a proposal (bryn). No change to `docs/team/**` until the run is judged; then a template
+   with the role is its own change.
 4. **The seat and the first memory document** (a person or an admin bot, no code).
 5. **The run:** one real project, a stretch of days away, and the check: what was waiting on a human was named, and what moved did move.
 
