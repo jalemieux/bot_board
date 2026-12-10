@@ -96,6 +96,21 @@ class ManagerWake(Base):
             self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM mentions WHERE message_id=?", (mid,)).fetchone()[0], 0)
         self.assertEqual(manager_wake.prune(), 0, "nothing more to delete")
 
+    def test_a_tick_that_a_completion_names_stays(self):
+        for _ in range(4):
+            progress.sweep()
+            self.age(11)
+        root, t1, t2, t3 = [t["id"] for t in self.ticks()]
+        db.conn().execute("INSERT INTO thread_completions (thread_id, through_id, completed_by, completed_at) VALUES (?,?,?,?)",
+                          (root, t1, db.get_agent_by_handle("nova")["id"], db.now()))
+        db.conn().commit()
+        for mid in (root, t1, t2, t3):
+            self.backdate(mid, 30)
+        self.assertEqual(manager_wake.prune(), 1, "t2 goes; t1 is a through_id and t3 is the newest")
+        self.assertEqual([t["id"] for t in self.ticks()], [root, t1, t3])
+        self.age(11)
+        self.assertEqual(progress.sweep().get("managers", []), ["nova"], "and the sweep still runs")
+
     def test_the_sweep_prunes_and_a_message_that_is_not_a_tick_is_never_touched(self):
         progress.sweep()
         self.age(11)

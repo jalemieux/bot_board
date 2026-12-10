@@ -239,7 +239,10 @@ _write_lock = threading.Lock()
 def delete_messages(c, ids) -> list[str]:
     """Delete these messages and every row that points at them, on the connection `c` (the caller holds the write lock and commits). Returns the
     attachment keys they used, for the caller to remove from disk once nothing else uses them (workspaces._drop_files). The one place that knows which
-    tables point at a message (workspace removal and the pruning of the manager's ticks both call it): a new table that does is added here."""
+    tables point at a message (workspace removal and the pruning of the manager's ticks both call it): a new table that does is added here.
+    It deletes messages whose dependents are all in the same set or in the tables listed here. `thread_completions.through_id` is the one reference it
+    does not clear: a caller that deletes single messages leaves out any that a completion names (manager_wake.prune does); workspace removal deletes
+    whole boards, so the completion goes with its thread."""
     mids = list(ids)
     keys: list[str] = []
     if not mids:

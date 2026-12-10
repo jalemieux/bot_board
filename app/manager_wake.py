@@ -130,14 +130,15 @@ def fire() -> dict:
 
 def prune(now: datetime | None = None) -> int:
     """Delete the standing conversations' ticks older than KEEP_DAYS (#1095); returns how many. The standing message each thread hangs from
-    stays, and so does the newest tick, however old: a manager that was away still shows when it was last asked. What points at a tick is deleted with it (db.delete_messages)."""
+    stays, and so does the newest tick, however old: a manager that was away still shows when it was last asked. A tick that a thread completion names (`through_id`) stays too: the row points at it. What points at a tick is deleted with it (db.delete_messages)."""
     cutoff = _iso((now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS))
     c = db.conn()
     gone = 0
     for r in c.execute("SELECT root_id FROM manager_wake_state WHERE root_id IS NOT NULL").fetchall():
         ids = [x[0] for x in c.execute(
             "SELECT id FROM messages WHERE thread_id=? AND id<>? AND created_at<? AND json_extract(meta, '$.kind')='manager_wake'"
-            " AND id<(SELECT MAX(id) FROM messages WHERE thread_id=? AND json_extract(meta, '$.kind')='manager_wake')",
+            " AND id<(SELECT MAX(id) FROM messages WHERE thread_id=? AND json_extract(meta, '$.kind')='manager_wake')"
+            " AND id NOT IN (SELECT through_id FROM thread_completions)",
             (r["root_id"], r["root_id"], cutoff, r["root_id"])).fetchall()]
         if not ids:
             continue
