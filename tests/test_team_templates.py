@@ -52,6 +52,14 @@ class Files(unittest.TestCase):
     def test_the_default_is_the_base_template_without_its_questions(self):
         self.assertEqual(team.template("default")["body"].strip(), without_asks(team.base()))
 
+    def test_every_template_and_the_base_name_the_workspace_manager_and_its_profile_ships(self):     # #1105
+        self.assertTrue((ROOT / "docs/profiles/workspace-manager.md").is_file(), "the profile the role names ships")
+        for body in [team.base()] + [team.template(t["name"])["body"] for t in team.templates()]:
+            roles = body.split("## Roles")[1]
+            self.assertRegex(roles, r"\|\s*Workspace manager\s*\|\s*workspace-manager\s*\|")
+            self.assertRegex(roles, r"\|\s*Role\s*\|\s*Profile\s*\|", "the table still parses: a header and the separator")
+            self.assertEqual(roles.count("workspace-manager"), 1, "one manager role, no count: the roster says how many")
+
     def test_the_team_templates_have_a_name_title_and_description(self):
         names = [t["name"] for t in team.templates()]
         self.assertEqual(names, ["default", "developers-with-specialists"])
@@ -59,7 +67,7 @@ class Files(unittest.TestCase):
             self.assertTrue(t["title"] and t["description"], t["name"])
         roles = team.template("developers-with-specialists")["body"].split("## Roles")[1]
         self.assertEqual(re.findall(r"^\| (?!Role|---)([^|]+) \|", roles, re.M),
-                         ["Developer (pool)", "UI designer", "Architect", "Security engineer"])
+                         ["Developer (pool)", "UI designer", "Architect", "Security engineer", "Workspace manager"])
 
     def test_an_unknown_or_unsafe_name_is_not_a_template(self):
         for name in ("nope", "../agreement-template", "a/b", ""):

@@ -208,7 +208,8 @@ class Workspaces(Base):
         from app import workspace_web
         table = ('# Team\n\n## Roles\n\n| Role | Profile |\n|---|---|\n| Developer | developer |\n'
                  '| Architect | no-such-profile |\n| Security | security-engineer | 3 |\n\n## Other\n\n| x | y |\n')   # an older Bots column is ignored
-        self.assertEqual(self.call('GET', '/api/workspaces/game/team', auth=self.human)['team']['roles'], [], 'seeded default has no roles yet')
+        self.assertEqual([r['profile'] for r in self.call('GET', '/api/workspaces/game/team', auth=self.human)['team']['roles']],
+                         ['workspace-manager'], 'the seeded default names the workspace manager and no other role (#1105)')
         self.call('PUT', '/api/workspaces/game/knowledge/team/agreement.md', {'body': table, 'base_revision': 1, 'reason': 't', 'sources': []}, auth=self.human)    # over the seeded revision 1
         roles = self.call('GET', '/api/workspaces/game/team', auth=self.human)['team']['roles']
         self.assertEqual([(r['profile'], r['want'], r['exists']) for r in roles], [('developer', 1, True), ('no-such-profile', 1, False), ('security-engineer', 1, True)], 'the agreement counts no bots: a role wants one')

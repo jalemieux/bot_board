@@ -66,7 +66,9 @@ both options laid out.
 
 ## Roles
 
-No roles yet.
+| Role | Profile |
+|---|---|
+| Workspace manager | workspace-manager |
 
 > Ask: Which roles does the team need, and which profile fills each? Which roles take new asks, and
 > which work only when mentioned? Write the table as `| Role | Profile |`. The agreement describes

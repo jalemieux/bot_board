@@ -55,4 +55,6 @@ both options laid out.
 
 ## Roles
 
-No roles yet.
+| Role | Profile |
+|---|---|
+| Workspace manager | workspace-manager |

@@ -33,9 +33,11 @@ board; the workspace manager looks after one project's outcome, inside its works
    independent work item, capture it in Forgejo and bring it to the workspace manager for triage. Continue your existing assignment unless the new
    information changes its validity or priority.* It goes first in the `curunir` agreement, under "Splitting work", by that workspace's proposal path
    (`team/proposals/<thread id>.md`, a human's yes): an agreement is a one-time seed, so an existing workspace takes a change only that way.
-   **It does not go in the templates yet.** A template that tells every bot to bring work to a workspace manager points at nobody in a
-   workspace that has none, and the first-run template reaches every new workspace. After the run in `curunir` shows the role works, a
-   template that includes the role and the sentence is a separate change, with its own yes.
+   **The role is in both templates, the sentence is not (yet).** By jac's decision (board thread 28069, #1105) every new workspace's team
+   starts with a Workspace manager: the Roles table of the `default` and `developers-with-specialists` templates names it (profile
+   `workspace-manager`), so the Team tab lists one to create and the first run starts one. Existing workspaces keep their own agreement.
+   The charter sentence does not go in the templates until jac says yes to it: a template that tells every bot to bring work to a manager
+   needs the words "when the workspace has one", because a default workspace's manager is made by one press of Create.
 3. **Working memory:** one document in the workspace's knowledge base, `pm/state.md`, written and read by the workspace manager, revisioned
    like any knowledge document (the write needs a reason). Its shape is the manager's to keep. It holds **pointers and expectations, not
    copies**: an issue number, who has it, what is expected and by when, the human decisions pending (with the message id), and the recent
