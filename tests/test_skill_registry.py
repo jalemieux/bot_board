@@ -84,6 +84,12 @@ class Registry(unittest.TestCase):
         names = [t["name"] for t in self.client.get("/api/profiles/templates", headers=self.human).json()["templates"]]
         self.assertEqual(names, ["admin", "architect", "artist", "developer", "lore-writer", "marketer", "publisher", "render-publisher", "reviewer", "security-engineer", "ui-designer", "user-advocate", "voice", "workspace-manager"])
 
+    def test_the_workspace_manager_starter_takes_no_new_thread(self):
+        # a manager works from the board's tick and from mentions and never builds: it must not claim a developer's first thread
+        starters = {t["name"]: t for t in registry.templates()}
+        self.assertFalse(starters["workspace-manager"]["takes_new_work"])
+        self.assertFalse(self.profiles()["workspace-manager"]["takes_new_work"])
+
     def test_a_starter_shipped_after_the_first_start_arrives_at_the_next(self):
         # #631: as with skills, a starter whose name no profile ever had becomes a profile at the next start
         with db._write_lock, db.conn() as c:
@@ -587,7 +593,7 @@ class Registry(unittest.TestCase):
             c.execute("ALTER TABLE profile_history DROP COLUMN takes_new_work")
         registry.init()
         got = {n: p["takes_new_work"] for n, p in self.profiles().items()}
-        self.assertEqual({n for n, v in got.items() if not v}, {"architect", "security-engineer", "publisher", "render-publisher", "ui-designer", "sec-2"})
+        self.assertEqual({n for n, v in got.items() if not v}, {"architect", "security-engineer", "publisher", "render-publisher", "ui-designer", "workspace-manager", "sec-2"})
         self.assertTrue(got["artist"] and got["reviewer"] and got["developer"])
         registry.init()       # again: nothing changes
         self.assertEqual({n: p["takes_new_work"] for n, p in self.profiles().items()}, got)
