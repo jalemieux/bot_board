@@ -1195,9 +1195,11 @@ function botsTable(bots, ctx) {
     h('tbody', null, botRows(bots, ctx)));
 }
 // One press adds the workspace's manager (#1107): a note with the button above the roles while no bot of the profile exists, in any
-// state (a stopped manager is a row in the bots list). It says where the bot starts, because one click starts it: the first machine that
-// reports, with claude, the harness the role's Create button offers first; the model comes from the role's default. With no machine
-// the note stays and the button goes. `ctx` is rolesView's: canAct, said, again, add.
+// state (a stopped manager is a row in the bots list). It says where the bot starts, because one click starts it: the first reporting machine
+// with a container runtime, else the first reporting one (managerMachine), with claude, the harness the role's Create button offers first; the
+// model comes from the role's default. With no machine the note stays and the button goes. After an answer that asked for the bot the button
+// stays off, on purpose: the note goes by itself once the bot's row exists, and a second press before then would ask for a second manager; if the
+// keeper never starts it, the person reloads. `ctx` is rolesView's: canAct, said, again, add.
 var MANAGER = 'workspace-manager';
 var mgrLine = null;      // the last answer to the press, kept across the section's refresh: {text, ok}
 // The one call that asks the board for a bot, and the one sentence that says so: the Add dialog and the manager note both use them.
@@ -1226,14 +1228,14 @@ function managerNote(w, mine, reporting, ctx, roles) {
   var go = h('button', {type: 'button', text: 'Add workspace manager', disabled: ctx.canAct && !(mgrLine && mgrLine.ok) ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
   go.addEventListener('click', function () {
     // the answer shows once, beside the button (not also in the section's status line)
-    var show = function (text, ok) { mgrLine = {text: text, ok: ok}; why.setAttribute('class', ok ? 'msg-ok' : 'msg-err'); why.textContent = text; };
+    var show = function (text, ok) { mgrLine = {text: text, ok: ok}; note(why, text, ok); };
     go.disabled = true; why.textContent = '';
     askBot(w, box1, 'claude', MANAGER)
       .then(function () { show(askedLine(MANAGER, box1), true); ctx.again(); })
       .catch(function (e) { go.disabled = false; show(e.message, false); });
   });
-  box.appendChild(h('p', {'class': 'sub'}, h('b', {text: 'This workspace has no workspace manager.'}), ' Starts on ' + box1 +
-    (bare ? ', on the machine itself, because ' + box1 + ' has no container runtime,' : '') + ' with claude.'));
+  box.appendChild(h('p', {'class': 'sub'}, h('b', {text: 'This workspace has no workspace manager.'}), ' Starts on ' + box1 + ' with claude.' +
+    (bare ? ' ' + box1 + ' has no container runtime, so the bot runs on the machine itself.' : '')));
   box.appendChild(go);
   if (!ctx.canAct) box.appendChild(h('p', {'class': 'sub', text: 'Only a manager of this workspace, signed in on the board page, can add one.'}));
   if (reporting.length > 1 && ctx.canAct) {
