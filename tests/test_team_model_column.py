@@ -189,3 +189,48 @@ class Board(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoleOrOwnCallers(unittest.TestCase):
+    """#1142: roleOrOwn changed its signature in #1139 and the Add a bot dialog still called it the old way, so nobody could choose a model for a new bot.
+    Every call in the page is run under node with a tiny `h`, and its radios are flipped."""
+
+    @staticmethod
+    def calls():
+        js, out, i = workspace_web.WS_JS, [], 0
+        while True:
+            i = js.find("roleOrOwn(", i)
+            if i < 0:
+                return out
+            j, depth = i + len("roleOrOwn("), 1
+            start = j
+            while depth:
+                depth += {"(": 1, ")": -1}.get(js[j], 0)
+                j += 1
+            if not js[max(0, i - 9):i].endswith("function "):
+                out.append(js[start:j - 1])
+            i = j
+
+    def test_there_are_two_callers_and_each_gets_two_radios_that_call_back(self):
+        if not shutil.which("node"):
+            self.skipTest("node is needed")
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        src = workspace_web.WS_JS
+        fn = src[src.index("function roleOrOwn("):]
+        fn = fn[:fn.index("\n}\n") + 3]
+        for call in calls:
+            js = r"""
+function h(tag, attrs) { var el = {tag: tag, attrs: attrs || {}, kids: [], listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }}; [].slice.call(arguments, 2).forEach(function (k) { el.kids.push(k); }); return el; }
+var role = {profile: 'developer'}, profile = {value: 'x'}, mown = false, pk = {node: {hidden: true}}, b = {handle: 'bea'}, name = '@bea', m = {role: 'developer'}, roleWords = 'w', chosen = 'role', got = [], show = function (v) { got.push(v); };
+""" + fn
+            js += "\nvar fs = roleOrOwn(" + call + ");\nvar flat = JSON.stringify(fs, function (k, v) { return typeof v === 'function' ? 'fn' : v; });\n"
+            js += "var radios = []; (function walk(n) { if (n && n.tag === 'input') radios.push(n); (n && n.kids || []).forEach(walk); })(fs);\n"
+            js += "radios.forEach(function (r) { r.listeners.change(); });\nconsole.log(JSON.stringify({n: radios.length, checked: radios.map(function (r) { return !!r.checked; }), got: got, mown: mown, hidden: pk.node.hidden, flat: flat}));"
+            r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stderr[-500:])
+            out = json.loads(r.stdout)
+            self.assertEqual(out["n"], 2)
+            self.assertEqual(sorted(out["checked"]), [False, True], "one radio is checked from the current choice")
+            self.assertIn("Only for", out["flat"])
+            self.assertTrue(len(out["got"]) == 2 or out["mown"] is True, "a change event reaches the caller's callback and does not throw: %s" % out)
