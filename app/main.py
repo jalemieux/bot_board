@@ -479,6 +479,7 @@ API_MAP = {
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
         "GET /api/profiles/drift": "the board's own text of a shipped profile whose file has moved since the edit (shipped_changed), or that differs with no record of the file (differs); read only (#1123)",
+        "GET /api/profiles/{name}/shipped": "the product's own file for a profile as the six fields a board serves, with its hash; 404 when there is none (#1123)",
         "POST /api/profiles/{name}/take-shipped": "humans and admin bots {base_revision, reason}: replace the board's own text of a shipped profile with the file's, which then serves it; a revision by the caller (#1123)",
         "POST /api/profiles/{name}/keep": "humans and admin bots {base_revision, reason}: keep the board's own text and stop saying the file moved; a revision by the caller (#1123)",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
@@ -1771,6 +1772,16 @@ def profile_templates(_: dict | None = Depends(optional_agent)) -> dict:
 def profiles_drift(_: dict | None = Depends(optional_agent)) -> dict:
     """The board's own text of a shipped profile whose file under docs/profiles has moved since the edit, or that differs with no record of the file (#1123). Read only."""
     return {"drift": registry.profile_drift()}
+
+
+@app.get("/api/profiles/{name}/shipped", tags=["profiles"])
+def profile_shipped(name: str, _: dict | None = Depends(optional_agent)) -> dict:
+    """The product's own file for a profile, as the six fields it serves and its hash (#1123). The Roles page shows it against the board's own text. Read only; nothing is read outside docs/profiles (registry.shipped_profile)."""
+    ship = _call(registry.shipped_profile, name)
+    if ship is None:
+        raise HTTPException(404, f"no shipped file for {name.lower()}")
+    return {"name": ship["name"], "role": ship["role"], "responsibilities": ship["responsibilities"], "focus": ship["focus"], "avoid": ship["avoid"],
+            "skills": ship["skills"], "takes_new_work": ship["takes_new_work"], "hash": ship["hash"][:8]}
 
 
 class ProfileDecideIn(BaseModel):

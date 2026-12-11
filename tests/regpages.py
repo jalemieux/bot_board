@@ -46,7 +46,8 @@ def profile_html(client, name, headers=None):
     url = "/api/profiles/" + quote(name)
     parts = [_get(client, url, headers).json(), _get(client, url + "/history", headers).json(), _get(client, "/api/skills", headers).json(),
              _get(client, "/api/fleet", headers).json(), _get(client, "/api/profiles", headers).json(),
-             _get(client, "/api/profiles/templates", headers).json(), _get(client, "/api/fleet/models", headers).json()]
+             _get(client, "/api/profiles/templates", headers).json(), _get(client, "/api/fleet/models", headers).json(),
+             _get(client, url + "/shipped", headers).json() if _get(client, url, headers).json()["profile"].get("source") == "override" else None]
     return _run(registry_web.PROFILE_PAGE_JS, "profileHtml(composeProfile(JSON.parse(require('fs').readFileSync(0, 'utf8'))))", parts)
 
 

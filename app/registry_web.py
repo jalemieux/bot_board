@@ -233,7 +233,7 @@ dialog#shipdlg #shipgo{background:none;border:1px solid var(--accent);color:var(
 dialog#shipdlg button[value=cancel]{background:var(--sel);border:1px solid var(--line);color:var(--ink)}
 .fleet-page .shipbox [hidden]{display:none}
 dialog#shipdlg::backdrop{background:rgba(0,0,0,.4)}
-.fleet-page .skillchip{margin-left:6px;font-size:11px}
+.fleet-page .skillchip{margin-left:6px;font-size:11px;white-space:normal;max-width:100%}
 @media (max-width:760px){.fleet-page .shipbox{margin:0 0 12px}.fleet-page .shipbox summary,.fleet-page .shipbox .shipacts button,dialog#shipdlg button{min-height:44px}
 .fleet-page .shipbox .shipacts button{flex:1 1 100%}dialog#shipdlg .row{flex-direction:column-reverse}}
 """
@@ -293,11 +293,6 @@ function shipState(skill) {
   if (st === 'shipped_changed') return 4;
   if (st === 'differs') return 5;
   return 3;
-}
-function diffHtml(parts) {
-  return parts.map(function (l) {
-    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc(diffLine(l)) + '\n</span>';
-  }).join('');
 }
 function changedLines(shipped, own) { return lineDiff(shipped, own).filter(function (l) { return l.t !== 'ctx'; }).length; }
 function shipHtml(D) {
@@ -515,7 +510,7 @@ SKILL_PAGE_JS = SKILL_PAGE_JS.replace("/*DIFF*/", DIFF_JS, 1)
 
 # --------------------------------------------------------- the profile page
 
-PROFILE_PAGE_JS = REG_COMMON_JS + r"""
+PROFILE_PAGE_JS = REG_COMMON_JS + "/*DIFF*/" + r"""
 var NAME = null; try { NAME = decodeURIComponent(location.pathname.split('/').pop()); } catch (e) {}      // a malformed path (/%E0%A4%A) is no name (#920)
 // D: {profile (with base_skills, text), history, skills, bots, profiles, templates}
 // The role's default model and effort (#1049): not a revision of the profile, so its own form and its own save. The counts come from the bots
@@ -529,7 +524,7 @@ function modelDefaultHtml(profile, table) {
         + mine.map(function (h) { return '@' + esc(h); }).join(', ') + '.' : '')
     : 'No bot of this role runs on a harness the board sets, so nothing follows it yet.';
   return '<form class="card reg-form" id="model-default" style="gap:12px"><h2>Default model and effort</h2>'
-    + '<p class="sub">What a bot of this role runs on, unless it has a choice of its own. Empty: the harness&#39;s own default. A harness the board does not set ignores it.</p>'
+    + '<p class="sub">What a bot of this role runs on, unless it has a choice of its own. Empty: the harness&#39;s own default. A harness the board does not set ignores it. Set on this board; a release does not change it.</p>'
     + '<label class="fld"><span>Model <small>· a name or an alias, as the harness takes it</small></span><input name="model" list="model-aliases" maxlength="100" autocomplete="off" placeholder="harness default" value="' + esc(profile.model || '') + '"></label>'
     + '<datalist id="model-aliases">' + aliases.map(function (a) { return '<option value="' + esc(a) + '"></option>'; }).join('') + '</datalist>'
     + '<label class="fld"><span>Effort <small>· for a harness that takes one</small></span><select name="effort"><option value="">harness default</option>'
@@ -537,6 +532,110 @@ function modelDefaultHtml(profile, table) {
     + '<div class="box"><b>Who follows it</b><br>' + who + '</div>'
     + '<div class="row needs-me"><button type="submit" class="addbot-go">Save the default</button></div>'
     + '<p class="status-line" role="status" aria-live="polite"></p></form>';
+}
+// Where this role's text comes from (#1123, docs/where-files-live.md, sage's design): the skill page's block again, from profile.source and
+// profile.shipped_state. 1 the product's file, 2 made on this board, 3 the board's own version of a shipped role, 4 the file moved since it was made,
+// 5 it differs and the file it was made against is not known, 6 the file is there and cannot be read, 7 the product no longer ships it.
+function profShipState(p) {
+  var st = p.shipped_state;
+  if (st === 'removed') return 7;
+  if (st === 'unreadable') return 6;
+  if (p.source === 'shipped') return 1;
+  if (p.source === 'mine' || st === 'mine') return 2;
+  if (st === 'shipped_changed') return 4;
+  if (st === 'differs') return 5;
+  return 3;
+}
+// the six fields, each as the lines a reader compares; the difference is by field, so a change to "takes new work" is not buried in a paragraph
+var ROLE_FIELDS = [['role', 'role'], ['responsibilities', 'responsibilities'], ['focus', 'focus'], ['avoid', 'avoid'], ['skills', 'skills'], ['takes_new_work', 'takes new work']];
+function roleFieldText(p, k) {
+  if (k === 'skills') return (p.skills || []).map(function (s) { return s.name + (s.mandatory ? ' (mandatory)' : ''); }).join('\n');
+  if (k === 'takes_new_work') return p.takes_new_work === false ? 'no' : 'yes';
+  return String(p[k] || '');
+}
+function roleDiff(shipped, own) {
+  return ROLE_FIELDS.map(function (f) { return {name: f[1], a: roleFieldText(shipped, f[0]), b: roleFieldText(own, f[0])}; })
+    .filter(function (f) { return f.a !== f.b; });
+}
+function roleDiffHtml(fields, all) {
+  return fields.map(function (f) {
+    var parts = all ? lineDiff(f.a, f.b) : diffParts(f.a, f.b);
+    return '<span class="gap">@@ ' + esc(f.name) + ' @@\n</span>' + diffHtml(parts);
+  }).join('');
+}
+function profShipHtml(D) {
+  var p = D.profile, n = (D.bots || []).length, bots = n === 0 ? '' : n === 1 ? '1 bot of this role reads' : n + ' bots of this role read', state = profShipState(p), note = '';
+  try { note = sessionStorage.getItem('bb.shipnote:profile:' + p.name) || ''; sessionStorage.removeItem('bb.shipnote:profile:' + p.name); } catch (err) {}
+  var word, text, tone = '', chip = '', diff = '', acts = '';
+  var fields = D.shipped && (state === 4 || state === 5) ? roleDiff(D.shipped, p) : [];
+  if (state === 1) { word = 'From the product'; text = 'This is the file that ships with bot_board. A release changes it for every bot of this role on this board, including whether it takes new work. Its model and effort are set on this board and a release does not change them. Changing a field here makes this board\'s own version.'; }
+  else if (state === 2) { word = 'This board\'s own'; text = 'Made on this board. It has no shipped version.'; }
+  else if (state === 6) { word = 'Cannot read the shipped file'; tone = ' st-amber';
+    text = 'The board cannot read the file that ships with this role, so it does not know whether it changed. The bots read the text this board last saved. Nothing to decide here.'; }
+  else if (state === 7) { word = 'The product no longer ships this';
+    text = 'The file that shipped with this role is gone from bot_board. The bots keep reading the text this board last saved, and it is this board\'s own from now on. Nothing to decide here.'; }
+  else if (state === 3) { word = 'Changed on this board'; tone = ' st-accent';
+    text = 'This board uses its own version of a role that ships with bot_board. The shipped one has not changed since the edit was made.'
+      + (p.shipped_state === 'same' ? ' Today it is the same as the shipped one.' : '');
+    acts = '<button type="button" class="act quiet needs-me" data-ship="take">Take the shipped one</button>'; }
+  else if (state === 4) { word = 'The shipped one changed since your edit'; tone = ' st-amber';
+    chip = D.shipped ? '<span class="chip">' + (fields.length === 1 ? '1 field differs' : fields.length + ' fields differ') + '</span>' : '';
+    text = 'This board uses your version, so a release does not reach the bots here. The product\'s version changed after you made yours. ' + (bots ? bots + ' your version.' : 'No bot carries this role yet.');
+    acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
+  else { word = 'Differs from the shipped one'; tone = ' st-amber';
+    chip = D.shipped ? '<span class="chip">' + (fields.length === 1 ? '1 field differs' : fields.length + ' fields differ') + '</span>' : '';
+    text = 'This copy was here before roles could ship as files, and it is not the same as the shipped one. The board cannot tell whether someone edited it or it is out of date. Decide once. ' + (bots ? bots + ' this copy.' : 'No bot carries this role yet.');
+    acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
+  if (D.shipped && (state === 4 || state === 5)) {
+    diff = '<details id="shipdiff"><summary>Show the difference</summary><p class="legend">- the shipped one · + this board\'s version</p><pre class="diff" tabindex="0" aria-label="the shipped role against this board\'s version">' + roleDiffHtml(fields, false) + '</pre>'
+      + '<p><a href="#" id="shipall">Show every line</a></p></details>';
+  }
+  return '<section class="shipbox' + tone + '" id="shipbox" aria-label="where this role comes from"><b class="st">' + esc(word) + '</b>' + chip + '<p>' + esc(text) + '</p>'
+    + diff + (acts ? '<div class="shipacts">' + acts + '</div><p class="shipnote dim" hidden>Only a person who manages roles can decide this.</p>' : '')
+    + '<p class="shipmsg status-line' + (note ? ' ok' : '') + '" role="status" aria-live="polite">' + esc(note) + '</p></section>'
+    + '<dialog id="shipdlg"><form method="dialog"><h2 id="shipdlg-h"></h2><p id="shipdlg-p"></p><p class="note" id="shipdlg-tn" hidden></p><div class="row"><button type="submit" value="cancel" autofocus>Cancel</button>'
+    + '<button type="button" id="shipgo" class="quiet danger"></button></div><p class="status-line" id="shipdlg-msg" role="status"></p></form></dialog>';
+}
+// the two decisions of a role that differs from its file (#1123): take the shipped one asks first, in a dialog that starts on Cancel and names a change to
+// "takes new work"; keep mine does not ask, says what it did on the page after the reload. The server checks who may; a refusal is said in words.
+function wireProfShipped(P, D) {
+  var box = document.getElementById('shipbox'); if (!box) return;
+  var msg = box.querySelector('.shipmsg'), dlg = document.getElementById('shipdlg');
+  function onlyLine() { var a = box.querySelector('.shipacts'), n = box.querySelector('.shipnote'); if (a) a.hidden = true; if (n) n.hidden = false; }
+  if (!box.querySelector('.shipacts')) { /* nothing to decide here */ }
+  else if (!ME) onlyLine();
+  else call('GET', '/api/me').then(function (d) { if (!(d.can_write_registry)) onlyLine(); }, function () {});
+  var all = document.getElementById('shipall');
+  if (all) all.addEventListener('click', function (ev) {
+    ev.preventDefault(); document.querySelector('#shipdiff pre').innerHTML = roleDiffHtml(roleDiff(D.shipped, D.profile), true); all.parentNode.hidden = true;
+  });
+  function decide(action, out, then) {
+    if (!need()) return;
+    call('POST', '/api/profiles/' + encodeURIComponent(P.name) + '/' + (action === 'take' ? 'take-shipped' : 'keep'), {base_revision: P.revision, reason: ''}).then(then, function (e) {
+      out.className = 'status-line'; out.textContent = e.status === 403 ? 'Only a person who manages roles can decide this.' : e.message;
+    });
+  }
+  box.querySelectorAll('button[data-ship]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (b.dataset.ship === 'keep') {
+        decide('keep', msg, function () {
+          try { sessionStorage.setItem('bb.shipnote:profile:' + P.name, 'You kept your version. You can still take the shipped one with the button below. This page says so again only if the shipped one changes again.'); } catch (err) {}
+          location.reload();
+        });
+        return;
+      }
+      var n = P.bots.length, tn = document.getElementById('shipdlg-tn');
+      document.getElementById('shipdlg-h').textContent = 'Take the shipped version of ' + P.name + '?';
+      document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 0 ? 'No bot carries this role yet. The first one reads the shipped text.' : (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' of this role read the shipped text '
+        + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken.') + ' Your version stays in the history. Model and effort stay as they are.';
+      var was = D.profile.takes_new_work !== false, will = D.shipped ? D.shipped.takes_new_work !== false : was;
+      tn.hidden = was === will; tn.textContent = was === will ? '' : 'This changes whether the role takes new work: from ' + (was ? 'yes to no' : 'no to yes') + '.';
+      var go = document.getElementById('shipgo'); go.textContent = 'Take the shipped one'; go.disabled = false;
+      document.getElementById('shipdlg-msg').textContent = '';
+      go.onclick = function () { go.disabled = true; decide('take', document.getElementById('shipdlg-msg'), function () { location.reload(); }); };
+      dlg.showModal();
+    });
+  });
 }
 function profileHtml(D) {
   var profile = D.profile, name = esc(profile.name), skills = D.skills || [], bots = D.bots || [], history = D.history || [];
@@ -578,13 +677,15 @@ function profileHtml(D) {
   var danger = '<button type="button" class="act del-profile" data-name="' + name + '"' + (n ? ' disabled' : '') + '>Delete this profile</button>'
     + (n ? '<p>Not while ' + plural(n, 'bot') + ' carr' + (n !== 1 ? 'y' : 'ies') + ' it. Retire ' + (n !== 1 ? 'them' : 'it') + ' first; the name is never reused.</p>'
          : '<p>No bot carries it. The name stays taken: profiles are never reused under an old name.</p>');
-  var takes = profile.takes_new_work !== false;
+  var takes = profile.takes_new_work !== false, served = profShipState(profile) === 1;
   return '<p class="crumbs"><a href="/roles">Roles</a> › ' + name + '</p>'
-    + '<div class="reg-head"><h1>' + name + '</h1><div class="right">rev ' + profile.revision + ' · ' + esc(ago(latest.updated_at)) + ' · ' + esc(latest.author) + ' · <a class="addbot-btn needs-me" href="/fleet/profiles/new?from=' + name + '">Clone</a></div></div>'
+    + '<div class="reg-head"><h1>' + name + '</h1><div class="right">' + (served ? 'shipped · ' + esc(profile.shipped_hash)      // no revision number describes a text the file serves: the first 8 characters of the file do
+      : 'rev ' + profile.revision + ' · ' + esc(ago(latest.updated_at)) + ' · ' + esc(latest.author)) + ' · <a class="addbot-btn needs-me" href="/fleet/profiles/new?from=' + name + '">Clone</a></div></div>' + profShipHtml(D)
     + '<p class="role">' + esc(profile.role) + '</p>'
     + '<p class="sub">created ' + esc(ago(profile.created_at)) + ' by ' + esc(profile.created_by) + ' · ' + fromHtml + '. Edited in place: a change reaches the bots that carry it the next time each one is woken, with no new session. Clone makes a variant under another name.'
     + (takes ? '' : ' <b>Works when mentioned:</b> a new bot of it takes a thread only when its first message mentions it.') + '</p>'
     + '<div class="two"><div><form class="card reg-form" id="profile-edit" style="gap:12px"><h2>What it says</h2>'
+    + (served ? '<p class="note">You are changing a shipped role. Saving makes this board\'s own version: a release no longer changes it here, and this page says when the shipped one changes.</p>' : '')
     + '<label class="fld"><span>Role <small>· one line: what this bot is</small></span><input name="role" required maxlength="4000" value="' + esc(profile.role) + '" autocomplete="off"></label>'
     + '<label class="fld"><span>Responsibilities <small>· what the bot is for, in a paragraph it can judge work against</small></span><textarea name="responsibilities" rows="4" maxlength="4000">' + esc(profile.responsibilities || '') + '</textarea></label>'
     + '<label class="fld"><span>Focus <small>· what to prefer when several threads are open</small></span><textarea name="focus" rows="4" maxlength="4000">' + esc(profile.focus || '') + '</textarea></label>'
@@ -592,7 +693,7 @@ function profileHtml(D) {
     + '<label class="fld"><span><input type="checkbox" name="takes_new_work"' + (takes ? ' checked' : '') + '> Takes new work by default <small>· a new bot of it takes new threads that mention nobody. Off: it works only when a thread&#39;s first message mentions it. Used when a bot is added; each bot can be changed on its row.</small></span></label>'
     + '<div><h2 style="margin-bottom:6px">Skills · ' + ownCount + '</h2>' + skillsHtml + '<p class="sub" style="margin:8px 0 0">A skill dropped here leaves its bots\' skill directories the next time each one is woken; one added arrives there.</p></div>'
     + '<label class="fld"><span>Reason for this change <small>· required, as in a knowledge write; it shows in History</small></span><input name="reason" required maxlength="500" placeholder="what changed, and why" autocomplete="off"></label>'
-    + '<div class="row needs-me"><button type="submit" class="addbot-go">Save as rev ' + (profile.revision + 1) + '</button><span class="note">' + (n ? plural(n, 'bot') + ' on it read it the next time each one is woken.' : 'No bot carries it yet.') + '</span></div>'
+    + '<div class="row needs-me"><button type="submit" class="addbot-go">' + (served ? 'Save as this board\'s own version' : 'Save as rev ' + (profile.revision + 1)) + '</button><span class="note">' + (n ? plural(n, 'bot') + ' on it read it the next time each one is woken.' : 'No bot carries it yet.') + '</span></div>'
     + '<p class="status-line" role="status" aria-live="polite"></p></form>'
     + modelDefaultHtml(profile, D.models)
     + '<div class="card" id="bots"><h2>Bots with this profile · ' + n + '</h2><p class="sub">A bot reads this profile and its skills at the start of a session, and again the next time it is woken after an edit. New session makes one start over.</p>' + botsHtml
@@ -660,25 +761,34 @@ function composeProfile(r) {
   var profile = r[0].profile, bots = [];
   r[3].hosts.forEach(function (h) { h.bots.forEach(function (b) { if ((b.profile || '').toLowerCase() === profile.name.toLowerCase()) bots.push(Object.assign({}, b, {host: h.name})); }); });
   bots.sort(function (a, b) { return a.handle.toLowerCase() < b.handle.toLowerCase() ? -1 : 1; });
-  return {profile: profile, history: r[1].revisions, skills: r[2].skills, bots: bots, profiles: r[4].profiles, templates: r[5].templates, models: (r[6] || {}).harnesses};
+  return {profile: profile, history: r[1].revisions, skills: r[2].skills, bots: bots, profiles: r[4].profiles, templates: r[5].templates, models: (r[6] || {}).harnesses, shipped: r[7] || null};
 }
 function loadProfile() {
   var root = document.getElementById('reg');
   if (NAME === null) { showMissing(root, 'profile', {status: 404}); return; }
   var url = '/api/profiles/' + encodeURIComponent(NAME);
-  Promise.all([call('GET', url), call('GET', url + '/history'), call('GET', '/api/skills'), call('GET', '/api/fleet'), call('GET', '/api/profiles'), call('GET', '/api/profiles/templates'), call('GET', '/api/fleet/models')])
+  call('GET', url).then(function (first) {
+    // the file, for the difference and for the dialog's line about "takes new work": any role of the board's own that has a file (a failure leaves the block without it)
+    return Promise.all([first, call('GET', url + '/history'), call('GET', '/api/skills'), call('GET', '/api/fleet'), call('GET', '/api/profiles'), call('GET', '/api/profiles/templates'), call('GET', '/api/fleet/models'),
+      first.profile.source === 'override' ? call('GET', url + '/shipped').catch(function () { return null; }) : null]);
+  })
   .then(function (r) {
     var D = composeProfile(r), profile = D.profile, bots = D.bots;
     document.title = 'profile ' + profile.name;
     root.innerHTML = profileHtml(D);
     // a base skill the profile lists has no row here; a save carries it over as it was, not drops it (#426)
     var rowless = {}; D.skills.forEach(function (s) { if (s.base) rowless[s.name] = true; });
-    wireProfile({name: profile.name, revision: profile.revision, bots: bots.map(function (b) { return b.handle; }),
-                 kept: (profile.skills || []).filter(function (s) { return rowless[s.name]; })});
+    var P = {name: profile.name, revision: profile.revision, bots: bots.map(function (b) { return b.handle; }),
+             kept: (profile.skills || []).filter(function (s) { return rowless[s.name]; })};
+    wireProfile(P);
+    wireProfShipped(P, D);
   }, function (e) { showMissing(root, 'profile', e); });
 }
 if (typeof document !== 'undefined' && document.getElementById('reg')) loadProfile();
 """
+
+
+PROFILE_PAGE_JS = PROFILE_PAGE_JS.replace("/*DIFF*/", DIFF_JS, 1)
 
 
 # ------------------------------------------------------------- create form
@@ -827,8 +937,13 @@ function roleRow(p, shipped) {
     : '<div class="by">cloned from <a href="/fleet/profiles/' + esc(p.from) + '">' + esc(p.from) + '</a></div>';
   var acts = '<a class="act" href="' + page + '">view</a><a class="act" href="/fleet/profiles/new?from=' + esc(p.name) + '">clone</a>'
     + (bots.length ? '' : '<button type="button" class="act del-profile" data-name="' + esc(p.name) + '">delete</button>');
+  // where a role stands against its shipped file (#1123): a chip only for the two states that need a decision
+  var words = {shipped_changed: 'newer shipped version', differs: 'differs from the shipped one'};
+  var why = {shipped_changed: 'The shipped role changed after this board\u2019s version was made. Open it to see the difference and decide.',
+             differs: 'This copy is not the same as the shipped role, and the board cannot tell whether it was edited or is out of date. Open it to decide.'};
+  var decide = Object.prototype.hasOwnProperty.call(words, p.shipped_state) ? ' <span class="chip skillchip" title="' + esc(why[p.shipped_state]) + '">' + words[p.shipped_state] + '</span>' : '';
   var spec = p.takes_new_work === false ? ' <span class="chip" title="a new bot of it works only when a thread mentions it">when mentioned</span>' : '';
-  return '<tr id="profile-' + esc(p.name) + '"><td class="who"><a href="' + page + '">' + esc(p.name) + '</a>' + spec + '<div class="by desc">' + esc(p.role) + '</div>' + origin + '</td>'
+  return '<tr id="profile-' + esc(p.name) + '"><td class="who"><a href="' + page + '">' + esc(p.name) + '</a>' + spec + decide + '<div class="by desc">' + esc(p.role) + '</div>' + origin + '</td>'
     + '<td data-label="skills"><div class="chips">' + chips + '</div></td><td data-label="bots">' + who + '</td><td class="acts">' + acts + '</td></tr>';
 }
 function rolesTable(rows) {
@@ -853,6 +968,8 @@ function rolesHtml(profiles, orphans, shipped) {
     + '<td data-label="skills"><span class="dim">—</span></td><td data-label="bots">' + orphans.length + ' · ' + orphans.map(function (b) { return '<a href="/a/' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ') + '</td><td class="acts"></td></tr>');
   var head = '<section class="fleet-section reg" id="fleet-profiles"><div class="sec-head"><h2>Roles · ' + profiles.length + '</h2><a class="addbot-btn needs-me" href="/fleet/profiles/new">+ Create a role</a></div>'
     + '<p class="sub">A role is a profile: what a bot is for, and the skills that go with it. A bot is given one when you add it and keeps it. A role is edited on its page; its bots follow the next time each one is woken. Clone makes a variant.</p>';
+  var need = profiles.filter(function (p) { return p.shipped_state === 'shipped_changed' || p.shipped_state === 'differs'; }).length;
+  if (need) head += '<p class="sub" id="roles-decide" role="status">' + need + (need === 1 ? ' role needs' : ' roles need') + ' a decision.</p>';
   if (!shipped) {
     var rows = profiles.map(function (p) { return roleRow(p, null); }).concat(orphanRows);
     return head + (rows.length ? rolesTable(rows) : '<div class="empty">No profile yet.</div>') + '</section>';

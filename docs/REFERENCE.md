@@ -542,7 +542,7 @@ skill nobody edited, at the board's next update. A revision that says `use = shi
 same way (#1123): its row stays (bots, model, effort, history), and while the row says `use_shipped` its role, responsibilities, focus, avoid,
 skills and `takes_new_work` are the file's under `docs/profiles/`; a save on the page is an override. `GET /api/profiles` and `/<name>` give
 `source` (`shipped`, `override`, `mine`), `shipped_state` (as for skills, and `unreadable`), `shipped_hash` and `token`; `GET /api/profiles/drift`
-lists the overrides that differ or whose file moved; `POST /api/profiles/<name>/take-shipped` and `/keep` (`base_revision`, `reason`; a human or an
+lists the overrides that differ or whose file moved, and `GET /api/profiles/<name>/shipped` gives the file's six fields and hash (404 when there is none; the role page shows the difference by field with it); `shipped_state` also says `removed` (the file is gone: the row's last text is served); `POST /api/profiles/<name>/take-shipped` and `/keep` (`base_revision`, `reason`; a human or an
 admin bot) decide one. The starters in `docs/profiles/` are still what the create form offers.
 Where a skill stands against its file is `shipped_state` in `GET /api/skills/<name>?json`: `shipped` (served from the file), `mine`
 (no file by that name), `same` (an override that equals the file), `changed` (an override, the file as it was when it was made),
