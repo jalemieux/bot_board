@@ -136,7 +136,7 @@ class RunsDialogs(unittest.TestCase):
 
     def test_the_add_dialog_sends_the_choice_and_waits_on_it(self):
         add = self.JS[self.JS.index("add: function (role)"):self.JS.index("// Pause or resume the whole team")]
-        for needle in ("runsPart({handle: ''", "Object.assign({host: host.value, harness: harness.value, workspace: w.slug, profile: name}, runs.values())",
+        for needle in ("runsPart({handle: ''", "askBot(w, host.value, harness.value, name, runs.values())",
                        "runs.ready()", "host.addEventListener('change', function () { runs.update(); })"):
             self.assertIn(needle, add)
 

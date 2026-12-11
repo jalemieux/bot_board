@@ -66,6 +66,38 @@ const other = el.all('button')[1]; assert.equal(other.textContent, 'Choose anoth
 assert.deepEqual(said[0], ['dialog', {role: 'Workspace manager', profile: 'workspace-manager', exists: true}]);
 """)
 
+    def test_it_starts_on_a_machine_with_a_container_runtime_and_says_so_when_there_is_none(self):
+        self.run_js("""
+(async () => {
+  const mac = {name: 'mac', runtime: {setting: 'host'}}, lin = {name: 'lin', runtime: {setting: 'docker'}};
+  let el = managerNote(w, [], [mac, lin], mkctx(true));
+  assert.match(texts(el), /Starts on lin with claude\\./); assert.doesNotMatch(texts(el), /container runtime/);
+  el.all('button')[0].click(); await tick(10);
+  assert.equal(calls[0][2].host, 'lin');
+  el = managerNote(w, [], [mac], mkctx(true));
+  assert.match(texts(el), /Starts on mac, on the machine itself, because mac has no container runtime, with claude\\./);
+  el.all('button')[0].click(); await tick(10);
+  assert.equal(calls[1][2].host, 'mac');
+  el = managerNote(w, [], [{name: 'plain'}], mkctx(true));        // a keeper that said nothing about a runtime
+  assert.match(texts(el), /Starts on plain with claude\\./);
+})().catch(e => { console.error(e); process.exit(1); });
+""")
+
+    def test_where_the_agreement_names_the_role_its_own_row_adds_it_and_the_note_stays_away(self):
+        self.run_js("""
+const row = {role: 'Workspace manager', profile: 'workspace-manager', exists: true};
+assert.equal(managerNote(w, [], [box('a')], mkctx(true), [{role: 'Developer', profile: 'developer'}, row]), null);
+assert.notEqual(managerNote(w, [], [box('a')], mkctx(true), [{role: 'Developer', profile: 'developer'}]), null);
+assert.notEqual(managerNote(w, [], [box('a')], mkctx(true), []), null);
+""")
+
+    def test_the_dialog_and_the_note_ask_through_one_function_and_say_one_sentence(self):
+        page = workspace_web.workspaces_page("b")
+        self.assertEqual(page.count("'/api/fleet/bots', Object.assign({host: host,"), 1)
+        self.assertEqual(page.count("api('POST', '/api/fleet/bots'"), 1, "one place writes the call")
+        self.assertEqual(page.count("starts it within a few seconds.'"), 1, "one place writes the sentence")
+        self.assertEqual(page.count("askedLine("), 3)       # the definition and its two callers
+
     def test_no_machine_keeps_the_note_and_drops_the_button(self):
         self.run_js("""
 const el = managerNote(w, [], [], mkctx(true));
@@ -91,8 +123,8 @@ assert.equal(el.all('button').length, 1, 'no second button for someone who canno
     def test_the_roles_view_draws_it_once_above_the_roles_and_the_page_parses(self):
         page = workspace_web.workspaces_page("b")
         view = page[page.index("function rolesView("):page.index("// The board's resident bot")]
-        self.assertEqual(view.count("managerNote(w, mine, reporting, ctx)"), 1)
-        self.assertLess(view.index("managerNote(w, mine, reporting, ctx)"), view.index("roles.forEach(function (r) {"))
+        self.assertEqual(view.count("managerNote(w, mine, reporting, ctx, roles)"), 1)
+        self.assertLess(view.index("managerNote(w, mine, reporting, ctx, roles)"), view.index("roles.forEach(function (r) {"))
         self.assertIn("@media (max-width:700px){.ws .mgr-note button{width:100%", page)
 
 

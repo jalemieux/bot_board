@@ -1207,26 +1207,41 @@ function botsTable(bots, ctx) {
 // reports, with claude, the harness the role's Create button offers first; the model comes from the role's default. With no machine
 // the note stays and the button goes. `ctx` is rolesView's: canAct, said, again, add.
 var MANAGER = 'workspace-manager';
-function managerNote(w, mine, reporting, ctx) {
-  if (w.archived || mine.some(function (b) { return (b.profile || '').toLowerCase() === MANAGER; })) return null;
+// The one call that asks the board for a bot, and the one sentence that says so: the Add dialog and the manager note both use them.
+function askBot(w, host, harness, profile, extra) {
+  return api('POST', '/api/fleet/bots', Object.assign({host: host, harness: harness, workspace: w.slug, profile: profile}, extra || {}));
+}
+function askedLine(profile, host) { return 'Asked for a ' + profile + ' bot. The keeper on ' + host + ' starts it within a few seconds.'; }
+// The machine a one-press manager starts on: the first that reports with a container runtime (a machine whose keeper says it has none
+// runs every bot on the machine itself, as the Add dialog says), else the first.
+function managerMachine(reporting) {
+  var noRuntime = function (x) { return !!(x.runtime && x.runtime.setting === 'host'); };
+  return reporting.filter(function (x) { return !noRuntime(x); })[0] || reporting[0];
+}
+function managerNote(w, mine, reporting, ctx, roles) {
+  // where the agreement has the role (every new workspace, #1110) its own row has the add button: the note is for the others
+  var named = function (p) { return (p || '').toLowerCase() === MANAGER; };
+  if (w.archived || mine.some(function (b) { return named(b.profile); }) || (roles || []).some(function (r) { return named(r.profile); })) return null;
   var box = h('div', {'class': 'mgr-note'});
   if (!reporting.length) {
     box.appendChild(h('p', {'class': 'sub'}, 'This workspace has no workspace manager. No machine is reporting, so there is nowhere to start one. Add a machine on the ',
       h('a', {href: '/machines', text: 'Machines page'}), ' first.'));
     return box;
   }
-  var box1 = reporting[0].name, why = h('span', {'class': 'sub', role: 'status'});
+  var chosen = managerMachine(reporting), box1 = chosen.name, bare = !!(chosen.runtime && chosen.runtime.setting === 'host');
+  var why = h('span', {'class': 'sub', role: 'status'});
   var go = h('button', {type: 'button', text: 'Add workspace manager', disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
   go.addEventListener('click', function () {
     go.disabled = true; why.textContent = '';
-    api('POST', '/api/fleet/bots', {host: box1, harness: 'claude', workspace: w.slug, profile: MANAGER})
+    askBot(w, box1, 'claude', MANAGER)
       .then(function () {
-        var text = 'Asked for a ' + MANAGER + ' bot. The keeper on ' + box1 + ' starts it within a few seconds.';
+        var text = askedLine(MANAGER, box1);
         why.textContent = text; ctx.said(text, true); ctx.again();
       })
       .catch(function (e) { go.disabled = false; why.textContent = e.message; ctx.said(e.message); });
   });
-  box.appendChild(h('p', {'class': 'sub', text: 'This workspace has no workspace manager. Starts on ' + box1 + ' with claude.'}));
+  box.appendChild(h('p', {'class': 'sub', text: 'This workspace has no workspace manager. Starts on ' + box1 +
+    (bare ? ', on the machine itself, because ' + box1 + ' has no container runtime,' : '') + ' with claude.'}));
   box.appendChild(go);
   if (reporting.length > 1 && ctx.canAct) {
     var other = h('button', {type: 'button', 'class': 'quiet', text: 'Choose another machine…'});
@@ -1323,9 +1338,9 @@ function rolesView(w, roles, hosts, reload) {
         var name = role ? role.profile : profile.value;
         el.disabled = true;
         var mv = mown && mget ? mget() : null;
-        api('POST', '/api/fleet/bots', Object.assign({host: host.value, harness: harness.value, workspace: w.slug, profile: name}, runs.values()))
+        askBot(w, host.value, harness.value, name, runs.values())
           .then(function (r) { return mv && (mv.model || mv.effort) ? api('PUT', '/api/fleet/bots/' + encodeURIComponent(r.handle) + '/model', mv).then(function () { return r; }, function (e) { r.modelFailed = e.message; return r; }) : r; })
-          .then(function (r) { close(); said('Asked for a ' + name + ' bot. The keeper on ' + host.value + ' starts it within a few seconds.' + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
+          .then(function (r) { close(); said(askedLine(name, host.value) + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}] : []);
     }
@@ -1352,7 +1367,7 @@ function rolesView(w, roles, hosts, reload) {
   sec.appendChild(h('h2', null, 'Bots', h('small', {text: String(mine.length)}), pause, add));
   if (paused) sec.appendChild(h('p', {'class': 'warn', role: 'status', text: 'The team is paused: no bot is running. Resume team starts them again, and they keep their threads.'}));
   sec.appendChild(out);
-  var mgr = managerNote(w, mine, reporting, ctx);
+  var mgr = managerNote(w, mine, reporting, ctx, roles);
   if (mgr) sec.appendChild(mgr);
   var seen = {};
   var group = function (title, profile, bots, note, role) {
