@@ -256,12 +256,12 @@ class Board(unittest.TestCase):
         self.assertEqual(again['default_bot'], {'handle': 'ada', 'harness': '', 'created': False})
 
     def test_the_install_also_starts_the_preset_team_once_in_general(self):
-        """#650 part 2b: the first run's roster (two developers, an architect, a security engineer, a designer) starts on the
+        """#650 part 2b: the first run's roster (two developers, an architect, a security engineer, a designer, a workspace manager) starts on the
         box that reported, with the first bot's harness; a second report starts nothing more."""
         self.make_admin()
         got = self.report(ask={'harness': 'codex', 'handle': 'ada'})
         team = [(w['profile'], w['harness']) for w in got['want'] if w['workspace'] == 'general']
-        self.assertEqual(sorted(p for p, _ in team), ['architect', 'developer', 'developer', 'security-engineer', 'ui-designer'])
+        self.assertEqual(sorted(p for p, _ in team), ['architect', 'developer', 'developer', 'security-engineer', 'ui-designer', 'workspace-manager'])
         self.assertEqual({h for _, h in team}, {'codex'})
         again = self.report(bots=[{'handle': 'ada', 'harness': 'codex', 'status': 'waiting'}], ask={'harness': 'codex'})
         self.assertEqual(len([w for w in again['want'] if w['workspace'] == 'general']), len(team))

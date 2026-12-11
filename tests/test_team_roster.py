@@ -71,6 +71,21 @@ class Roster(unittest.TestCase):
         self.assertEqual(roles["architect"]["want"], 1)
         self.assertEqual(roles["developer"]["missing"], 2)      # no bot yet: two to create
 
+    def test_a_new_workspace_lists_one_workspace_manager_to_create(self):     # #1105
+        for slug in ("solo", "general"):         # a plain workspace (the default agreement) and the first-run one (a template)
+            ws = workspaces.find(slug) if slug == "general" else self.make(slug)
+            row = {r["profile"]: r for r in workspaces.team(ws)["roles"]}["workspace-manager"]
+            self.assertEqual((row["want"], row["have"], row["missing"], row["exists"]), (1, [], 1, True), slug)
+
+    def test_the_boards_tick_finds_a_bot_of_that_profile_in_a_new_workspace(self):     # #1105 with #1090
+        from app import manager_wake
+        ws = self.make("crew")
+        self.client.post("/api/agents", json={"handle": "nova", "kind": "claude-code", "workspace": "crew"})
+        db.conn().execute("INSERT INTO fleet_bots(handle, host, harness, run, set_by, set_at, workspace, profile) VALUES ('nova','box','claude',1,'jac',?,'crew','workspace-manager')",
+                          (db.now(),))
+        db.conn().commit()
+        self.assertEqual(manager_wake.managers(ws), ["nova"])
+
     def test_the_first_human_gets_a_general_workspace_with_the_preset_team_once(self):
         ws = workspaces.find("general")
         self.assertEqual(workspaces.roster(ws), {"developer": 2})

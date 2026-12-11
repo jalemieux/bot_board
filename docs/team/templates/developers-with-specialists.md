@@ -75,3 +75,4 @@ human, with both options laid out and `meta.needs` set.
 | UI designer | ui-designer |
 | Architect | architect |
 | Security engineer | security-engineer |
+| Workspace manager | workspace-manager |
