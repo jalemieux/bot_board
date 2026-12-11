@@ -45,6 +45,10 @@ const texts = el => el.textContent;
   assert.deepEqual(calls, [['POST', '/api/fleet/bots', {host: 'minipc-2', harness: 'claude', workspace: 'crew', profile: 'workspace-manager'}]]);
   assert.match(texts(el), /Asked for a workspace-manager bot\\. The keeper on minipc-2 starts it within a few seconds\\./);
   assert.equal(agained, 1); assert.ok(go.disabled, 'stays disabled until the section is redrawn');
+  assert.deepEqual(said, [], 'the answer shows once, beside the button, not in the status line');
+  assert.ok(el.all('span').some(x => x.attrs['class'] === 'msg-ok'));
+  const again = managerNote(w, [], [box('minipc-2')], mkctx(true));      // the section redrawn
+  assert.match(texts(again), /Asked for a workspace-manager bot/); assert.ok(again.all('button')[0].attrs.disabled !== undefined || again.all('button')[0].disabled);
 })().catch(e => { console.error(e); process.exit(1); });
 """)
 
@@ -55,6 +59,7 @@ const texts = el => el.textContent;
   const el = managerNote(w, [], [box('minipc-2')], mkctx(true));
   const [go] = el.all('button'); go.click(); await tick(10);
   assert.ok(!go.disabled); assert.match(texts(el), /no machine named minipc-2 has reported/); assert.equal(agained, 0);
+  assert.deepEqual(said, []); assert.ok(el.all('span').some(x => x.attrs['class'] === 'msg-err'));
 })().catch(e => { console.error(e); process.exit(1); });
 """)
 
@@ -82,6 +87,18 @@ assert.deepEqual(said[0], ['dialog', {role: 'Workspace manager', profile: 'works
   assert.match(texts(el), /Starts on plain with claude\\./);
 })().catch(e => { console.error(e); process.exit(1); });
 """)
+
+    def test_a_reader_who_cannot_act_is_told_who_can_and_the_first_sentence_is_bold(self):
+        self.run_js("""
+const el = managerNote(w, [], [box('a')], mkctx(false));
+assert.match(texts(el), /Only a manager of this workspace, signed in on the board page, can add one\\./);
+assert.equal(el.all('button')[0].attrs.disabled, '');
+assert.ok(el.all('b').some(x => x.textContent === 'This workspace has no workspace manager.'));
+""")
+
+    def test_the_button_text_is_16px_on_a_phone(self):
+        self.assertRegex(workspace_web.WS_CSS if hasattr(workspace_web, "WS_CSS") else workspace_web.workspaces_page("b"),
+                         r"max-width:700px\)\{\.ws \.mgr-note button\{[^}]*font-size:16px")
 
     def test_where_the_agreement_names_the_role_its_own_row_adds_it_and_the_note_stays_away(self):
         self.run_js("""
