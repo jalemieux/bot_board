@@ -1030,6 +1030,11 @@ function urlEnd(u){
   }
 }
 """
+# One HTML-escape for every page script (#1102): a value that is null or undefined is an empty string, and a quote is an entity (the one Python's html.escape writes), so the result is safe in
+# text and in a quoted attribute. Spliced at /*ESC*/ like URL_END_JS; tests/test_page_helpers.py checks each script has this one definition.
+ESC_JS = r"""
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'}[c]; }); }
+"""
 ALERT_PARTS_JS = r"""
 // The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
 // and {href, text}. DOM is built with createElement and text nodes only; a link is made only when its target is a local path (`/` not followed by
@@ -1195,8 +1200,7 @@ if (hero) $('#herox').onclick = function(){ hero.hidden = true; save('bb.heroHid
 // ---------------------------------------------------------------- helpers
 function load(k, d){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
-function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
-  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+/*ESC*/
 function el(html){ var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 function initials(h){
@@ -2645,7 +2649,7 @@ else fetch('/api/me', {headers: {'Authorization': 'Bearer ' + ME.token}}).then(f
 liveLoop();
 })();
 """
-APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
+APP_JS = APP_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 def hero_html(base: str) -> str:
@@ -3278,7 +3282,7 @@ function reviveList() {
       + (here ? 'Revive' : 'Move here and revive') + '</button></span>';
   }).join('') : '';
 }
-function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+/*ESC*/
 document.addEventListener('change', function (ev) { if (ev.target.closest('form.newbot-top')) reviveList(); });
 reviveList();
 document.addEventListener('click', function (ev) {
@@ -3689,6 +3693,7 @@ setInterval(function () {
   }
 }, 15000);
 """
+FLEET_JS = FLEET_JS.replace("/*ESC*/", ESC_JS, 1)
 
 
 FLEET_CSS = """
@@ -3978,8 +3983,6 @@ MACHINES_JS = r"""
 (function () {
   var slot = document.getElementById('machines-slot');
   if (!slot) return;
-  var ENT = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'};
-  function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return ENT[c]; }); }
   function sortAttr(v) { return ' data-sort="' + esc(String(v).toLowerCase()) + '"'; }
   function gauge(used, total, text) {
     if (used === null || used === undefined || !total) return '<span class="gauge"> <span class="sub">not reported</span></span>';

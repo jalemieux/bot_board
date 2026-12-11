@@ -15,7 +15,7 @@ Writes go through the API with the identity the board page keeps in this browser
 from __future__ import annotations
 
 from . import registry
-from .web import DIFF_CSS, DIFF_JS, FLEET_CSS, e, shell
+from .web import DIFF_CSS, DIFF_JS, ESC_JS, FLEET_CSS, e, shell
 
 STARS = "★"
 
@@ -254,8 +254,7 @@ function call(method, path, body) {
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) {
       if (!r.ok) { var err = new Error(d.error || d.detail || ('refused: ' + r.status)); err.status = r.status; throw err; } return d; }); });
 }
-var ENT = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'};
-function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return ENT[c]; }); }
+/*ESC*/
 function ago(ts) {
   if (!ts) return 'never';
   var then = new Date(ts); if (isNaN(then)) return String(ts);
@@ -270,6 +269,7 @@ function showMissing(root, what, err) {
   root.innerHTML = '<p class="sub">' + (err && err.status === 404 ? esc('no ' + what + ' with that name') : esc(err && err.message || 'could not load it')) + '</p>';
 }
 """
+REG_COMMON_JS = REG_COMMON_JS.replace("/*ESC*/", ESC_JS, 1)
 
 # ------------------------------------------------------------ the skill page
 

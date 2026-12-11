@@ -30,7 +30,7 @@ def machines(hosts, me=None, ok=True, has_slot=True, hash=''):
     answer = ("Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(%s)})" % json.dumps({"hosts": hosts}) if ok
               else "Promise.resolve({ok: false, status: 500, json: () => Promise.resolve({})})")
     code = (HARNESS % {"me": json.dumps(json.dumps(me)) if me else "null", "answer": answer, "has_slot": "true" if has_slot else "false", "hash": json.dumps(hash)}
-            + web.FLEET_ALERTS_JS + web.MACHINES_JS + TAIL)
+            + web.ESC_JS + web.FLEET_ALERTS_JS + web.MACHINES_JS + TAIL)
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-800:]
     return json.loads(r.stdout)

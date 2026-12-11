@@ -10,7 +10,7 @@ the board page, #660) are built as HTML with every value escaped.
 """
 from __future__ import annotations
 
-from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, DIFF_JS, DIFF_CSS
+from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, ESC_JS, DIFF_JS, DIFF_CSS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
 from .work_web import WORK_CSS, WORK_JS
 
@@ -1422,7 +1422,7 @@ function newChannel(w) {
 }
 // ---- the knowledge base: a folder tree beside a reader --------------------------
 // Markdown is rendered from escaped text, so nothing a bot writes becomes markup.
-function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+/*ESC*/
 function inline(t) {
   return esc(t)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -1640,7 +1640,7 @@ WS_CSS += ROUTINES_CSS + DIFF_CSS + WORK_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
 WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + WORK_JS + _ANCHOR, 1)
-WS_JS = WS_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
+WS_JS = WS_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
 
 
 def workspaces_page(name: str) -> str:
