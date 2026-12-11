@@ -44,7 +44,7 @@ class RoleShipActions(unittest.TestCase):
 take.click();
 assert.equal(dlg.open, true); assert.equal(calls.length, 0, 'nothing is sent by opening the dialog');
 assert.equal(els['shipdlg-h'].textContent, 'Take the shipped version of zeta?');
-assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. The 3 bots of this role read the shipped text the next time each one is woken. Your version stays in the history. Model and effort stay as they are.');
+assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. The 3 bots of this role read the shipped text the next time each one is woken. Your version stays in the history. Model and thinking stay as they are.');
 assert.equal(els['shipdlg-tn'].hidden, false);
 assert.equal(els['shipdlg-tn'].textContent, 'This changes whether the role takes new work: from no to yes.');
 els.shipgo.click(); await tick();
@@ -65,7 +65,7 @@ const assert = require('node:assert/strict');
 (async () => {
 wireProfShipped({name: 'zeta', revision: 4, bots: []}, {profile: {takes_new_work: true}, shipped: {takes_new_work: true}}); await tick();
 take.click();
-assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. No bot carries this role yet. The first one reads the shipped text. Your version stays in the history. Model and effort stay as they are.');
+assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. No bot carries this role yet. The first one reads the shipped text. Your version stays in the history. Model and thinking stay as they are.');
 })().catch(e => { console.error(e); process.exit(1); });"""], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
