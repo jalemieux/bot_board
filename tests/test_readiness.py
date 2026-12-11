@@ -46,6 +46,17 @@ class Verdicts(unittest.TestCase):
         rs.append({"id": 3, "body": REVIEWS["not yet withdrawn then good"], "commit_id": "x"})
         self.assertEqual(readiness.latest_by_role(rs, roles, "x")["architect"]["verdict"], "good")
 
+    def test_hostile_text_costs_little_time(self):
+        import time
+        for body in ("bot gina\n" + "\n" * 100_000, "bot gina " + " " * 100_000 + ". Good to merge", ". " * 50_000, ")" + " " * 100_000, "\n \t" * 40_000):
+            t = time.perf_counter()
+            readiness.verdict(body)
+            readiness.latest_by_role([{"id": 1, "body": body, "commit_id": "x"}], {"architect": ["gina"]}, "x")
+            self.assertLess(time.perf_counter() - t, 0.5, repr(body[:12]))
+
+    def test_text_past_the_cap_is_not_read(self):
+        self.assertEqual(readiness.verdict("x\n" * readiness.TEXT_CAP + "Good to merge"), "")
+
     def test_signer(self):
         self.assertEqual(readiness.signer(REVIEWS["jean good"]), "jean")
         self.assertEqual(readiness.signer("hello bot jean"), "")
@@ -175,6 +186,33 @@ class Build(unittest.TestCase):
             readiness.clear_cache()
             got = {p["number"]: p["assessment"]["state"] for p in readiness.build(self.ws)["pulls"]}
         self.assertEqual((got[7], got[8]), ("owner merges", "blocked"))
+
+    def test_the_first_forge_error_ends_the_asking(self):
+        calls = []
+
+        def boom(f, n, **k):
+            calls.append(n)
+            raise forge.ForgeError("hung")
+        with mock.patch.object(forge, "pull_reviews", boom):
+            readiness.clear_cache()
+            ans = readiness.build(self.ws)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(ans["pulls"]), 3)
+        self.assertTrue(all(p["assessment"]["state"] == "blocked" for p in ans["pulls"]))
+
+    def test_concurrent_callers_build_once(self):
+        n = []
+        real = forge.open_pulls
+
+        def slow(f, c, **k):
+            n.append(1); time.sleep(0.3)
+            return real(f, c, **k)
+        import time
+        with mock.patch.object(forge, "open_pulls", slow):
+            readiness.clear_cache()
+            ts = [threading.Thread(target=readiness.build, args=(self.ws,)) for _ in range(4)]
+            [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(len(n), 1)
 
     def test_no_repository(self):
         with mock.patch.object(workspaces, "repository", lambda ws: ""):

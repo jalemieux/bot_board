@@ -26,10 +26,30 @@ _cache: dict = {}
 _lock = threading.Lock()
 _build_lock = threading.Lock()      # one build at a time: a second caller waits and then reads the first one's answer
 
-# A verdict opens a clause: the start of a line, after a sentence end, or after "(...):" as the architect writes it.
-_START = r"(?:^|(?<=[.!?])[ \t]+|(?<=\))[ \t]*:[ \t]*)[*_#>\s-]*"
-_NOT_YET = re.compile(_START + r"not yet\b", re.I | re.M)
-_GOOD = re.compile(_START + r"good to merge\b", re.I | re.M)
+TEXT_CAP = 20_000           # characters of a review read; a bot can post any length, and parsing must cost the same for all
+_MARKS = "*_#>- \t\r"
+# Where a clause may start after the first of a line: after a sentence end, or after "(...):" as the architect writes it.
+_BOUNDARY = re.compile(r"[.!?][ \t]|\)[ \t]?:")
+
+
+def _clauses(text: str):
+    """Each clause start of a text, with the markdown marks and white space before it skipped. Linear in the text: a line is
+    stripped once, and each boundary is a two-character match."""
+    for line in text[:TEXT_CAP].split("\n"):
+        starts = [0] + [m.end() for m in _BOUNDARY.finditer(line)]
+        for a in starts:
+            while a < len(line) and line[a] in _MARKS:
+                a += 1
+            yield line[a:a + 16].lower()
+
+
+def _starts(text: str, phrase: str) -> bool:
+    for c in _clauses(text):
+        if c.startswith(phrase) and not c[len(phrase):len(phrase) + 1].isalnum():
+            return True
+    return False
+
+
 _WITHDRAWN = re.compile(r"\bwithdr(?:aw|awn|ew|ays?)\b", re.I)
 _SIGNED = re.compile(r"\A\s*bot ([A-Za-z0-9][A-Za-z0-9_.-]{0,38})\b", re.I)
 
@@ -38,9 +58,9 @@ def verdict(body) -> str:
     """`not yet`, `good`, or `` (no verdict) for one review text. `Not yet` at a clause start wins; else `Good to merge` at a clause
     start; neither is no verdict (never a yes). A withdrawal is read by latest_by_role: it only counts when no clause-start good is there."""
     text = str(body or "")
-    if _NOT_YET.search(text):
+    if _starts(text, "not yet"):
         return "not yet"
-    return "good" if _GOOD.search(text) else ""
+    return "good" if _starts(text, "good to merge") else ""
 
 
 def signer(body) -> str:
@@ -66,7 +86,7 @@ def latest_by_role(reviews: list, role_bots: dict, head: str) -> dict:
         body = r.get("body") or ""
         who = signer(body)
         v = verdict(body)
-        withdrawn = not v and bool(_WITHDRAWN.search(body))
+        withdrawn = not v and bool(_WITHDRAWN.search(body[:TEXT_CAP]))
         if not (v or withdrawn):
             continue
         for role, bots in role_bots.items():
@@ -159,6 +179,7 @@ def _fetch(ws, full: str) -> dict:
     required = sorted(roles)
     raw = forge.open_pulls(full, PULL_CAP + 1, timeout=min(5, max(left(), 1)))
     working = _can_work()
+    down = False
     pulls = []
     for x in raw[:PULL_CAP]:
         if not isinstance(x, dict) or not isinstance(x.get("number"), int):
@@ -169,14 +190,15 @@ def _fetch(ws, full: str) -> dict:
              "owner_can_work": owner.lower() in working, "thread": _label(x.get("labels"), "thread:"),
              "mergeable": x.get("mergeable"), "updated": x.get("updated_at") or "", "reviews": {}, "files": [], "ci": "unknown"}
         try:
-            if left() <= 1:
-                raise forge.ForgeError("not read: the build ran out of time")
+            if down or left() <= 1:
+                raise forge.ForgeError("not read: the forge did not answer" if down else "not read: the build ran out of time")
             t = min(5, left())
             p["reviews"] = latest_by_role(forge.pull_reviews(full, x["number"], timeout=t), roles, head)
             p["files"] = [f.get("filename") for f in forge.pull_files(full, x["number"], timeout=min(5, max(left(), 1))) if isinstance(f, dict)][:FILES_CAP]
             p["ci"] = _ci(full, head) if head else "unknown"
         except forge.ForgeError as e:
             p["error"] = str(e)[:160]
+            down = down or "not read" not in p["error"]     # the first forge failure ends the asking: the rest are not read
         p["assessment"] = assess(p, required) if "error" not in p else {"state": "blocked", "reasons": ["the forge could not be read for it"]}
         pulls.append(p)
     return {"repository": full, "required": required, "pulls": pulls, "truncated": len(raw) > PULL_CAP,
