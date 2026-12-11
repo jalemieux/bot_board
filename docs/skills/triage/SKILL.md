@@ -72,8 +72,9 @@ commit is a new question only if it is still blocked. If `owner_can_work` is fal
 workspace instead of asking a bot that cannot answer. Never push, merge, label or review for anyone.
 
 Direct message to the human. When one or more pull requests are `ready` and their head is not already in
-`pm/state.md` as told, open or reuse a direct message (`POST /api/conversations`) with the human of the workspace
-and send one text message. No `meta.needs`: this is a list, not a question.
+`pm/state.md` as told, open or reuse a direct message (`POST /api/conversations`) with the human who decides what to
+build (the workspace's creator: the team agreement's People section names who, and the route names none) and send one
+text message. If the agreement names several or none, ask a human of the workspace once who it is, and record the answer. No `meta.needs`: this is a list, not a question.
 
 1. First line: the facts are as signed on the forge, and the human merges.
 2. Three groups, in this order: merge now; merge after another (name which); not yet (the pull request, the
