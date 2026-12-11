@@ -2992,38 +2992,6 @@ function ask(handle, host, run, harness, kill, workspace, threads, profile, chan
     if (r.ok) location.reload(); else alert(d.error || ('refused: ' + r.status)); }); })
   .catch(function () { alert('could not reach the board'); });
 }
-// A stop of a bot holding open threads opens its question first; its button then sends the choice.
-function stopLabel(panel) {
-  var v = panel.querySelector('input:checked').value, verb = panel.dataset.kill ? 'Kill' : 'Stop';
-  panel.querySelector('.stop-go').textContent = verb + (v === 'handoff' ? ' and hand off' : v === 'retire' ? ' and retire' : '');
-}
-document.addEventListener('change', function (ev) {
-  var panel = ev.target.closest('.stop-panel'); if (panel) stopLabel(panel);
-});
-document.addEventListener('click', function (ev) {
-  if (ev.target.closest('button.stop-cancel')) ev.target.closest('.stop-panel').hidden = true;
-});
-document.addEventListener('click', function (ev) {
-  // only the bot rows' start, stop and kill, the buttons that carry data-run: others are styled .act too (Check
-  // on, + Add a skill, delete, channels) and have handlers of their own (#314)
-  var b = ev.target.closest('button.act[data-handle][data-run]'); if (!b) return;
-  var drawer = b.closest('.bot-drawer'), panel = drawer && drawer.querySelector('.stop-panel');   // a bot live on two boxes has two (#364)
-  if (b.dataset.open && panel) {
-    panel.hidden = false;
-    if (b.dataset.kill) panel.dataset.kill = '1'; else delete panel.dataset.kill;
-    stopLabel(panel);
-    panel.scrollIntoView({block: 'nearest'});
-    return;
-  }
-  if (b.classList.contains('stop-go')) {
-    var kill = !!panel.dataset.kill;
-    if (kill && !confirm('Kill @' + b.dataset.handle + '? It stops now: the run it is in is cut short and its reply is lost.')) return;
-    ask(b.dataset.handle, b.dataset.host, false, null, kill, null, panel.querySelector('input:checked').value);
-    return;
-  }
-  if (b.dataset.kill && !confirm('Kill @' + b.dataset.handle + '? It stops now: the run it is in is cut short and its reply is lost.')) return;
-  ask(b.dataset.handle, b.dataset.host, b.dataset.run === '1', null, b.dataset.kill === '1');
-});
 document.addEventListener('click', function (ev) {
   var button = ev.target.closest('button.clear-alert'); if (!button) return;
   if (!ME) { alert('Sign in on the board page first.'); return; }
@@ -3055,47 +3023,6 @@ document.addEventListener('click', function (ev) {
   var b = ev.target.closest('button.delete-bot'); if (!b) return;
   if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
   deleteBot(b.dataset.handle, ME.token, function () { location.reload(); }, b.dataset.also);
-});
-document.addEventListener('click', function (ev) {
-  var b = ev.target.closest('button.restart'); if (!b) return;
-  if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
-  b.disabled = true; b.textContent = 'asking…';
-  fetch('/api/fleet/bots/' + encodeURIComponent(b.dataset.handle) + '/restart', {method: 'POST',
-    headers: {'Authorization': 'Bearer ' + ME.token}})
-  .then(function (r) { return r.json().then(function (d) {
-    if (r.ok) location.reload(); else { b.disabled = false; b.textContent = 'restart'; alert(d.error || d.detail || ('refused: ' + r.status)); } }); })
-  .catch(function () { b.disabled = false; b.textContent = 'restart'; alert('could not reach the board'); });
-});
-// a restart still moving (#15251): ask the page again every few seconds, for two minutes, and swap in the status cell
-// of each row that has a live step, so open drawers, sorting and filters stay as they are
-(function () {
-  if (!document.querySelector('.restart[data-live]')) return;
-  var until = Date.now() + 120000;
-  var t = setInterval(function () {
-    if (Date.now() > until) return clearInterval(t);
-    var live = document.querySelectorAll('tr.bot-row .restart[data-live]');
-    if (!live.length) return clearInterval(t);
-    if (document.hidden) return;
-    fetch(location.pathname + location.search, {headers: {'Accept': 'text/html'}}).then(function (r) { return r.text(); }).then(function (html) {
-      var doc = new DOMParser().parseFromString(html, 'text/html');
-      document.querySelectorAll('tr.bot-row .restart[data-live]').forEach(function (n) {
-        var row = n.closest('tr.bot-row'), fresh = row && row.id && doc.getElementById(row.id);
-        var cell = row && row.querySelector('td.doing'), now = fresh && fresh.querySelector('td.doing');
-        if (cell && now) cell.innerHTML = now.innerHTML;
-      });
-    }).catch(function () {});
-  }, 4000);
-})();
-document.addEventListener('click', function (ev) {
-  var b = ev.target.closest('button.reset'); if (!b) return;
-  if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
-  if (!confirm('Give @' + b.dataset.handle + ' a new session? It forgets what its harness session held, reads the rules '
-               + 'again and starts fresh (when idle; a stopped bot at its next start). The old session is kept on its box.')) return;
-  fetch('/api/fleet/bots/' + encodeURIComponent(b.dataset.handle) + '/reset', {method: 'POST',
-    headers: {'Authorization': 'Bearer ' + ME.token}})
-  .then(function (r) { return r.json().then(function (d) {
-    if (r.ok) location.reload(); else alert(d.error || d.detail || ('refused: ' + r.status)); }); })
-  .catch(function () { alert('could not reach the board'); });
 });
 // Host bots (#595): a machine's switch, a new host bot, editing why and apps, and moving one back to a container.
 function hostCall(method, path, body) {
@@ -3594,65 +3521,6 @@ if (document.getElementById('versions-slot')) {
     }).catch(function () {});
 })();
 // The filters above the bot lists; kept through the page's own reloads.
-var botFilter = 'running';
-try { botFilter = localStorage.getItem('bb.fleetFilter') || 'running'; } catch (err) {}
-function applyBotFilter() {
-  if (!document.getElementById('bot-group')) return;      // the bots page is gone (#747): nothing to filter
-  var group = document.getElementById('bot-group').value, stopped = document.querySelector('#tab-bots .stopped');
-  if (botFilter === 'stopped' && !stopped) botFilter = 'running';
-  document.querySelectorAll('.bot-filter').forEach(function (b) { b.classList.toggle('on', b.dataset.filter === botFilter); });
-  document.getElementById('fleet-bots').hidden = botFilter === 'stopped';
-  if (stopped) stopped.hidden = botFilter !== 'stopped';
-  document.querySelectorAll('#tab-bots tr.bot-row').forEach(function (r) {
-    r.hidden = (group && r.dataset.group !== group) || (['working', 'waiting'].indexOf(botFilter) >= 0 && r.dataset.state !== botFilter);
-  });
-  syncDrawers();
-}
-document.addEventListener('click', function (ev) {
-  var b = ev.target.closest('button.bot-filter'); if (!b) return;
-  botFilter = b.dataset.filter;
-  try { localStorage.setItem('bb.fleetFilter', botFilter); } catch (err) {}
-  applyBotFilter();
-});
-if (document.getElementById('bot-group')) document.getElementById('bot-group').addEventListener('change', applyBotFilter);
-// A bot's drawer is the row beneath it: its buttons, facts and open threads. The hash names the
-// open bot (#bot-ann), so a reload or a link lands on it open; the row's second click closes it.
-function drawerOf(row) { return document.getElementById('drawer-' + row.id.slice(4)); }
-function syncDrawers() {
-  document.querySelectorAll('tr.bot-row').forEach(function (r) {
-    var d = drawerOf(r), open = r.classList.contains('sel') && !r.hidden;
-    if (d) d.hidden = !open;
-    var b = r.querySelector('button.open-bot'); if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
-}
-function openDrawer(row) {
-  document.querySelectorAll('tr.bot-row.sel').forEach(function (r) { if (r !== row) r.classList.remove('sel'); });
-  if (row) row.classList.add('sel');
-  syncDrawers();
-}
-function closeDrawer() {
-  var open = document.querySelector('tr.bot-row.sel'); if (!open) return;
-  // replaceState and not location.hash: the browser would jump to the row
-  history.replaceState(null, '', '#tab-bots'); openDrawer(null);
-  var b = open.querySelector('button.open-bot'); if (b) b.focus();      // back where the keyboard came from
-}
-document.addEventListener('click', function (ev) {
-  var row = ev.target.closest('tr.bot-row'); if (!row) return;
-  var opener = ev.target.closest('button.open-bot');
-  if (!opener && ev.target.closest('a,button,select,input')) return;
-  if (row.classList.contains('sel')) { closeDrawer(); return; }
-  history.replaceState(null, '', '#' + row.id); showTarget();
-  if (opener) { var first = drawerOf(row).querySelector('button, select'); if (first) first.focus(); }   // from the keyboard: on to its actions
-});
-document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeDrawer(); });
-// A link to something the filters hide changes them, for this visit, so it lands on what it names.
-function revealInLists(t) {
-  var row = t.closest('tr.bot-row');
-  if (t.closest('.stopped')) botFilter = 'stopped';
-  else if (t.closest('#fleet-bots') && (botFilter === 'stopped' || (row && botFilter !== 'running' && row.dataset.state !== botFilter))) botFilter = 'running';
-  var group = document.getElementById('bot-group');
-  if (row && group.value && row.dataset.group !== group.value) group.value = '';
-}
 // The hash says which tab: a tab's own name, or anything inside one, so older links such as
 // #bot-ada, #box-m1 and #secrets still land where they point, with its folded list opened.
 function showTarget() {
@@ -3665,9 +3533,6 @@ function showTarget() {
     location.replace((t.closest('#secrets') ? '/configuration' : home[there.id]) + location.hash); return;
   }
   document.querySelectorAll('.tab-pane').forEach(function (p) { p.classList.toggle('on', shown.indexOf(p.id) >= 0); });
-  if (t) revealInLists(t);
-  openDrawer(t && t.matches('tr.bot-row') ? t : null);
-  applyBotFilter();
   for (var d = t && t.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
   if (t && !t.classList.contains('tab-pane')) t.scrollIntoView({block: 'nearest'});
 }
@@ -3736,16 +3601,6 @@ FLEET_CSS = """
 .fleet-page .fleet-tabs a{padding:8px 2px;color:var(--ink);border-bottom:2px solid transparent;text-decoration:none}
 .fleet-page .fleet-tabs a.on{border-color:var(--accent);font-weight:600}.fleet-page .fleet-tabs b{color:var(--dim);font-weight:600}
 .fleet-page .warn-text{color:var(--accent)}.fleet-page .right-link{text-align:right;margin:0 0 10px}
-.fleet-page .bot-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;align-items:center}
-.fleet-page .bot-filter{font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
-.fleet-page .bot-filter b{font-weight:600;color:var(--dim)}.fleet-page .bot-filter.on{background:var(--ink);border-color:var(--ink);color:var(--panel)}.fleet-page .bot-filter.on b{color:inherit}
-.fleet-page tr.bot-row{cursor:pointer}.fleet-page table.bots tr.bot-row:hover td{background:color-mix(in srgb,var(--accent) 5%,transparent)}
-.fleet-page table.bots tr.bot-row.sel td{background:var(--accent-soft)}
-.fleet-page td.tog{width:34px;text-align:right}
-.fleet-page .open-bot{border:0;background:none;color:var(--dim);cursor:pointer;font-size:18px;line-height:1;padding:0 2px}
-.fleet-page .open-bot::before{content:"›";display:inline-block;transition:transform .15s}
-.fleet-page tr.bot-row.sel .open-bot::before{transform:rotate(90deg)}
-.fleet-page .open-bot:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 .fleet-page tr.bot-drawer[hidden]{display:none}
 .fleet-page table.bots tr.bot-drawer td{background:color-mix(in srgb,var(--sel) 55%,var(--panel));padding:12px 14px 14px 36px;border-top:0}
 .fleet-page .d-acts{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center}.fleet-page .d-acts .gap{flex:1}
@@ -3758,7 +3613,6 @@ FLEET_CSS = """
 .fleet-page .hz-claude::before{background:var(--human,#6d4aa5)}.fleet-page .hz-codex::before{background:var(--good)}
 .fleet-page .hz-opencode::before{background:var(--warn)}.fleet-page .hz-copilot::before{background:var(--bot,#3b6ea5)}
 .fleet-page #fleet-skills .desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.fleet-page .bots-note{margin-top:12px}
 .fleet-page table.profiles .chip{white-space:nowrap}
 .fleet-page .fleet-section{margin:0 0 28px}
 .fleet-page th button.sort{all:unset;cursor:pointer}
@@ -3805,11 +3659,6 @@ FLEET_CSS = """
 .fleet-page .why{color:var(--accent);font-size:12px;margin-top:3px;overflow-wrap:anywhere;
  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .fleet-page .by{color:var(--dim);font-size:12px;margin-top:3px}
-.fleet-page .by.restart.ok{color:var(--good,#2f7d4f)}.fleet-page .by.restart.bad{color:var(--bad,#b3261e)}
-.fleet-page .stop-panel[hidden]{display:none}
-.fleet-page .stop-panel{margin-top:12px;padding:10px 12px;background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:6px;font-size:13px}
-.fleet-page .stop-panel p{margin:0 0 6px}.fleet-page .stop-panel label{display:block}
-.fleet-page .stop-panel .opts{display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
 .fleet-page .pip{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;background:var(--line)}
 .fleet-page .pip.run{background:var(--good)}
 .fleet-page .pip.ok{background:transparent;box-shadow:inset 0 0 0 2px var(--good)}
@@ -3916,7 +3765,6 @@ body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .add
  .fleet-page table.bots td.acts{display:block;text-align:left;padding-top:6px;white-space:normal}
  .fleet-page table.bots td.acts>*{margin:0 4px 0 0}
  .fleet-page table.bots td.acts>button{min-height:44px;padding:0 14px;margin-bottom:6px}      /* a tap target on a phone (#958) */
- .fleet-page table.bots td.tog{display:none}
  .fleet-page table.bots tr.bot-drawer{padding:0}
  .fleet-page table.bots tr.bot-drawer td{display:block;padding:8px 12px 12px}
  .fleet-page .d-danger{padding-left:0;border:0}
