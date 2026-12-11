@@ -78,6 +78,7 @@ WS_CSS = """
 .ws .sr-only,.dlg .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ws .roles h2 button{margin-left:auto;font:12px var(--mono)}
 .ws .roles h2 button+button{margin-left:8px}
+.ws .mgr-note{margin:8px 0}.ws .mgr-note button{min-height:44px}.ws .mgr-note button+button{margin-left:8px}@media (max-width:700px){.ws .mgr-note button{width:100%;margin:6px 0 0;font-size:16px}}
 .ws table.bots tr.drawer td{padding:10px 12px;background:var(--bg);flex:1 1 100%}
 .ws .d-facts{display:flex;flex-wrap:wrap;gap:4px 16px;font:12px var(--mono);color:var(--dim)}.ws .d-facts b{color:var(--ink);font-weight:600}
 .ws .d-host{margin-top:12px}.ws .d-host h4{margin:0 0 6px;font:600 12px var(--mono);color:var(--dim)}.ws .d-apps{margin:4px 0 0;padding-left:18px;font-size:13px}
@@ -1193,6 +1194,56 @@ function botsTable(bots, ctx) {
   return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Harness', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
     h('tbody', null, botRows(bots, ctx)));
 }
+// One press adds the workspace's manager (#1107): a note with the button above the roles while no bot of the profile exists, in any
+// state (a stopped manager is a row in the bots list). It says where the bot starts, because one click starts it: the first machine that
+// reports, with claude, the harness the role's Create button offers first; the model comes from the role's default. With no machine
+// the note stays and the button goes. `ctx` is rolesView's: canAct, said, again, add.
+var MANAGER = 'workspace-manager';
+var mgrLine = null;      // the last answer to the press, kept across the section's refresh: {text, ok}
+// The one call that asks the board for a bot, and the one sentence that says so: the Add dialog and the manager note both use them.
+function askBot(w, host, harness, profile, extra) {
+  return api('POST', '/api/fleet/bots', Object.assign({host: host, harness: harness, workspace: w.slug, profile: profile}, extra || {}));
+}
+function askedLine(profile, host) { return 'Asked for a ' + profile + ' bot. The keeper on ' + host + ' starts it within a few seconds.'; }
+// The machine a one-press manager starts on: the first that reports with a container runtime (a machine whose keeper says it has none
+// runs every bot on the machine itself, as the Add dialog says), else the first.
+function managerMachine(reporting) {
+  var noRuntime = function (x) { return !!(x.runtime && x.runtime.setting === 'host'); };
+  return reporting.filter(function (x) { return !noRuntime(x); })[0] || reporting[0];
+}
+function managerNote(w, mine, reporting, ctx, roles) {
+  // where the agreement has the role (every new workspace, #1110) its own row has the add button: the note is for the others
+  var named = function (p) { return (p || '').toLowerCase() === MANAGER; };
+  if (w.archived || mine.some(function (b) { return named(b.profile); }) || (roles || []).some(function (r) { return named(r.profile); })) { mgrLine = null; return null; }
+  var box = h('div', {'class': 'mgr-note'});
+  if (!reporting.length) {
+    box.appendChild(h('p', {'class': 'sub'}, 'This workspace has no workspace manager. No machine is reporting, so there is nowhere to start one. Add a machine on the ',
+      h('a', {href: '/machines', text: 'Machines page'}), ' first.'));
+    return box;
+  }
+  var chosen = managerMachine(reporting), box1 = chosen.name, bare = !!(chosen.runtime && chosen.runtime.setting === 'host');
+  var why = h('span', {'class': mgrLine ? (mgrLine.ok ? 'msg-ok' : 'msg-err') : 'sub', role: 'status', text: mgrLine ? mgrLine.text : ''});
+  var go = h('button', {type: 'button', text: 'Add workspace manager', disabled: ctx.canAct && !(mgrLine && mgrLine.ok) ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
+  go.addEventListener('click', function () {
+    // the answer shows once, beside the button (not also in the section's status line)
+    var show = function (text, ok) { mgrLine = {text: text, ok: ok}; why.setAttribute('class', ok ? 'msg-ok' : 'msg-err'); why.textContent = text; };
+    go.disabled = true; why.textContent = '';
+    askBot(w, box1, 'claude', MANAGER)
+      .then(function () { show(askedLine(MANAGER, box1), true); ctx.again(); })
+      .catch(function (e) { go.disabled = false; show(e.message, false); });
+  });
+  box.appendChild(h('p', {'class': 'sub'}, h('b', {text: 'This workspace has no workspace manager.'}), ' Starts on ' + box1 +
+    (bare ? ', on the machine itself, because ' + box1 + ' has no container runtime,' : '') + ' with claude.'));
+  box.appendChild(go);
+  if (!ctx.canAct) box.appendChild(h('p', {'class': 'sub', text: 'Only a manager of this workspace, signed in on the board page, can add one.'}));
+  if (reporting.length > 1 && ctx.canAct) {
+    var other = h('button', {type: 'button', 'class': 'quiet', text: 'Choose another machine…'});
+    other.addEventListener('click', function () { ctx.add({role: 'Workspace manager', profile: MANAGER, exists: true}); });
+    box.appendChild(other);
+  }
+  box.appendChild(why);
+  return box;
+}
 function rolesView(w, roles, hosts, reload) {
   var mine = [], reporting = hosts.filter(function (x) { return x.reporting; });
   hosts.forEach(function (hst) { hst.bots.forEach(function (b) { if (b.workspace === w.slug) { b._host = hst.name; mine.push(b); } }); });
@@ -1280,9 +1331,9 @@ function rolesView(w, roles, hosts, reload) {
         var name = role ? role.profile : profile.value;
         el.disabled = true;
         var mv = mown && mget ? mget() : null;
-        api('POST', '/api/fleet/bots', Object.assign({host: host.value, harness: harness.value, workspace: w.slug, profile: name}, runs.values()))
+        askBot(w, host.value, harness.value, name, runs.values())
           .then(function (r) { return mv && (mv.model || mv.effort) ? api('PUT', '/api/fleet/bots/' + encodeURIComponent(r.handle) + '/model', mv).then(function () { return r; }, function (e) { r.modelFailed = e.message; return r; }) : r; })
-          .then(function (r) { close(); said('Asked for a ' + name + ' bot. The keeper on ' + host.value + ' starts it within a few seconds.' + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
+          .then(function (r) { close(); said(askedLine(name, host.value) + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}] : []);
     }
@@ -1309,6 +1360,8 @@ function rolesView(w, roles, hosts, reload) {
   sec.appendChild(h('h2', null, 'Bots', h('small', {text: String(mine.length)}), pause, add));
   if (paused) sec.appendChild(h('p', {'class': 'warn', role: 'status', text: 'The team is paused: no bot is running. Resume team starts them again, and they keep their threads.'}));
   sec.appendChild(out);
+  var mgr = managerNote(w, mine, reporting, ctx, roles);
+  if (mgr) sec.appendChild(mgr);
   var seen = {};
   var group = function (title, profile, bots, note, role) {
     var run = bots.filter(isUp).length, stopped = bots.length - run;
