@@ -16,8 +16,9 @@ its next prompt.
 
 The files under docs/skills/ are the product's own skills and are not copied into the database (docs/where-files-live.md):
 a skill is found by name, the database's current revision when this board has one, else the shipped file. A skill nobody
-edited has no row, so a release changes it for every bot at the board's next update. The starters under docs/profiles/ are
-seed: loaded when a board has no profile of the name, after which the board is the source of truth.
+edited has no row, so a release changes it for every bot at the board's next update. A profile keeps its row (bots, model,
+effort, history) and, while `use_shipped` is set, its six text fields are the file's under docs/profiles/ (#1123): a save is an
+override, and `_serving_rows` is the one reader of those fields.
 """
 from __future__ import annotations
 
@@ -112,6 +113,11 @@ def init() -> None:
         for col in ("model", "effort"):
             if col not in cols:
                 c.execute(f"ALTER TABLE profiles ADD COLUMN {col} TEXT")
+        # use_shipped, shipped_hash (#1123): 1 serves the six text fields from docs/profiles/<name>.md; shipped_hash is the file an override was made against
+        if "use_shipped" not in cols:
+            c.execute("ALTER TABLE profiles ADD COLUMN use_shipped INTEGER NOT NULL DEFAULT 0")
+        if "shipped_hash" not in cols:
+            c.execute("ALTER TABLE profiles ADD COLUMN shipped_hash TEXT")
         # a profile from before history was kept: its current text is its first revision
         c.execute("INSERT INTO profile_history(name,revision,role,responsibilities,focus,avoid,skills,takes_new_work,reason,"
                   "author_id,created_at) SELECT name,revision,role,responsibilities,focus,avoid,skills,takes_new_work,"
@@ -121,6 +127,7 @@ def init() -> None:
     adopt_github_skills()
     seed()
     move_to_files()
+    move_profiles_to_files()
 
 
 # ------------------------------------------------------------ frontmatter
@@ -506,32 +513,80 @@ def bots_of_skill(name: str) -> list[str]:
     return sorted({b for p in used_by().get(name.lower(), []) for b in bots.get(p, [])})
 
 
-def _profile(row, bots: dict | None = None, clones: dict | None = None) -> dict:
-    out = {"name": row["name"], "role": row["role"], "responsibilities": row["responsibilities"],
-           "focus": row["focus"], "avoid": row["avoid"], "skills": json.loads(row["skills"] or "[]"),
+def _stored(row) -> dict:
+    """The six fields as the row holds them."""
+    return {"role": row["role"], "responsibilities": row["responsibilities"], "focus": row["focus"], "avoid": row["avoid"],
+            "skills": json.loads(row["skills"] or "[]"), "takes_new_work": bool(row["takes_new_work"])}
+
+
+def _shipped_view(ship: dict) -> dict:
+    return {**{k: ship[k] for k in FIELDS}, "skills": ship["skills"], "takes_new_work": ship["takes_new_work"]}
+
+
+def profile_state(row, ship: dict | None) -> str:
+    """Where a board's own text of a shipped profile stands against its file (#1123), as override_state does for skills: "same", "differs" (it does
+    not, and the file it was made against is not known: a copy from before the lookup), "changed" (it differs and the file is as it was when the edit
+    was made) or "shipped_changed" (the file has moved since). The six fields are compared as the writes store them."""
+    if _stored(row) == _shipped_view(ship):
+        return "same"
+    recorded = row["shipped_hash"]
+    if not recorded:
+        return "differs"
+    return "changed" if recorded == ship["hash"] else "shipped_changed"
+
+
+def _serving_rows(where: str, params: tuple = ()) -> list[dict]:
+    """The one place the six text fields of a profile are read from `profiles` (a test fails when another function selects them). Returns each profile
+    as a board serves it: the row, with the shipped file's six fields over it when the row says use_shipped and the file can be served. `source` is
+    shipped (the file), override (the board's own text of a shipped profile) or mine; `shipped_state` and `shipped_hash` say where it stands against
+    the file, and `token` is what a bot's text is compared by (shipped:<8 of the hash> while the file serves it, else the revision)."""
+    out = []
+    rows = db.conn().execute("SELECT p.*, a.handle creator FROM profiles p LEFT JOIN agents a ON a.id=p.created_by WHERE " + where, params).fetchall()
+    for row in rows:
+        try:
+            ship = shipped_profile(row["name"])
+            present = ship is not None or shipped_profile_present(row["name"])
+        except ValueError:                  # a name from before the checks: no file by it
+            ship, present = None, False
+        serve = _stored(row)
+        token, hash8 = row["revision"], ship["hash"][:8] if ship else ""
+        if row["use_shipped"] and ship:
+            serve, source, state, token = _shipped_view(ship), "shipped", "shipped", "shipped:" + hash8
+        elif row["use_shipped"]:
+            source, state = "shipped", "unreadable"          # the row's last text, written at the move or the last take
+        elif ship:
+            source, state = "override", profile_state(row, ship)
+        else:
+            source, state = "mine", "unreadable" if present else "mine"
+        out.append({"row": row, "serve": serve, "source": source, "shipped_state": state, "shipped_hash": hash8, "token": token})
+    return out
+
+
+def _profile(item: dict, bots: dict | None = None, clones: dict | None = None) -> dict:
+    row, serve = item["row"], item["serve"]
+    out = {"name": row["name"], "role": serve["role"], "responsibilities": serve["responsibilities"],
+           "focus": serve["focus"], "avoid": serve["avoid"], "skills": serve["skills"],
            "from": row["origin"], "created_by": row["creator"] or "board", "created_at": row["created_at"],
-           "takes_new_work": bool(row["takes_new_work"]), "revision": row["revision"],
-           "model": row["model"], "effort": row["effort"]}
+           "takes_new_work": serve["takes_new_work"], "revision": row["revision"],
+           "model": row["model"], "effort": row["effort"], "source": item["source"], "shipped_state": item["shipped_state"],
+           "shipped_hash": item["shipped_hash"], "token": item["token"]}
     key = row["name"].lower()
     out["bots"] = (bots if bots is not None else bots_by_profile()).get(key, [])
     out["clones"] = (clones if clones is not None else _clones()).get(key, [])
     return out
 
 
-_PROFILES = "SELECT p.*, a.handle creator FROM profiles p LEFT JOIN agents a ON a.id=p.created_by"
-
-
 def list_profiles() -> list[dict]:
-    rows = db.conn().execute(_PROFILES + " WHERE p.deleted=0 ORDER BY p.name").fetchall()
+    items = _serving_rows("p.deleted=0 ORDER BY p.name")
     bots, clones = bots_by_profile(), _clones()
-    return [_profile(r, bots, clones) for r in rows]
+    return [_profile(i, bots, clones) for i in items]
 
 
 def get_profile(name: str) -> dict:
-    row = db.conn().execute(_PROFILES + " WHERE p.name=? AND p.deleted=0", ((name or "").strip(),)).fetchone()
-    if row is None:
+    items = _serving_rows("p.name=? AND p.deleted=0", ((name or "").strip(),))
+    if not items:
         raise KeyError(f"no profile named {name}")
-    return _profile(row)
+    return _profile(items[0])
 
 
 def taken_names() -> list[str]:
@@ -550,9 +605,9 @@ def _clones() -> dict[str, list[str]]:
 def used_by() -> dict[str, list[str]]:
     """skill name -> the profiles that list it."""
     out: dict[str, list[str]] = {}
-    for r in db.conn().execute("SELECT name, skills FROM profiles WHERE deleted=0 ORDER BY name"):
-        for s in json.loads(r["skills"] or "[]"):
-            out.setdefault(s["name"].lower(), []).append(r["name"])
+    for it in _serving_rows("p.deleted=0 ORDER BY p.name"):
+        for sk in it["serve"]["skills"]:
+            out.setdefault(sk["name"].lower(), []).append(it["row"]["name"])
     return out
 
 
@@ -653,9 +708,14 @@ def update_profile(name: str, data: dict, base_revision: int, reason: str, agent
         if base_revision != row["revision"]:
             raise Conflict(f"{name} is at revision {row['revision']}, not {base_revision}: read it again, merge, and retry")
         revision, now = row["revision"] + 1, db.now()
-        c.execute("UPDATE profiles SET role=?, responsibilities=?, focus=?, avoid=?, skills=?, takes_new_work=?, revision=?"
-                  " WHERE name=?", (fields["role"], fields["responsibilities"], fields["focus"], fields["avoid"],
-                                    json.dumps(skills), int(takes_new_work), revision, name))
+        try:
+            ship = shipped_profile(name)
+        except ValueError:
+            ship = None
+        # a save is the board's own text: an override of the shipped file, made against the file as it is now (#1123)
+        c.execute("UPDATE profiles SET role=?, responsibilities=?, focus=?, avoid=?, skills=?, takes_new_work=?, revision=?,"
+                  " use_shipped=0, shipped_hash=? WHERE name=?", (fields["role"], fields["responsibilities"], fields["focus"], fields["avoid"],
+                                    json.dumps(skills), int(takes_new_work), revision, ship["hash"] if ship else None, name))
         _record(c, name, revision, fields, skills, takes_new_work, reason, agent, now)
     return get_profile(name)
 
@@ -708,7 +768,7 @@ def profile_of(handle: str) -> dict | None:
 
 def roles_of_profiles() -> dict[str, str]:
     """profile name -> its role line, for the roster."""
-    return {r["name"].lower(): r["role"] for r in db.conn().execute("SELECT name, role FROM profiles WHERE deleted=0")}
+    return {it["row"]["name"].lower(): it["serve"]["role"] for it in _serving_rows("p.deleted=0")}
 
 
 def model_defaults(name: str | None) -> tuple[str | None, str | None]:
@@ -744,8 +804,8 @@ def takes_new_work_of(name: str | None) -> bool:
     """Whether a new bot of this profile takes new threads by default (#627). No profile: it does."""
     if not name:
         return True
-    row = db.conn().execute("SELECT takes_new_work FROM profiles WHERE name=? AND deleted=0", (name,)).fetchone()
-    return bool(row["takes_new_work"]) if row else True
+    items = _serving_rows("p.name=? AND p.deleted=0", (name,))
+    return items[0]["serve"]["takes_new_work"] if items else True
 
 
 def profiles_of_handles() -> dict[str, str]:
@@ -992,9 +1052,8 @@ def profile_text(profile: dict | None, base: str = "") -> str:
 
 # ------------------------------------------------------------------- templates
 
-def _template(path: str) -> dict:
-    with open(path, encoding="utf-8") as fh:
-        front, body = parse_front(fh.read())
+def _parse_template(text: str, default_name: str) -> dict:
+    front, body = parse_front(text)
     sections = {"responsibilities": "", "focus": "", "avoid": ""}
     key = None
     for line in body.splitlines():
@@ -1004,11 +1063,64 @@ def _template(path: str) -> dict:
             continue
         if key:
             sections[key] += line + "\n"
-    name = str(front.get("name") or os.path.splitext(os.path.basename(path))[0]).strip().lower()
+    name = str(front.get("name") or default_name).strip().lower()
     # the files are wrapped at 80 columns for reading; a bot gets paragraphs
     unwrap = lambda v: "\n\n".join(" ".join(p.split()) for p in re.split(r"\n\s*\n", v.strip()) if p.strip())
     return {"name": name, "role": str(front.get("role") or "").strip(), **{k: unwrap(v) for k, v in sections.items()},
             "skills": front.get("skills", []), "takes_new_work": front.get("takes_new_work") is not False}
+
+
+def _template(path: str) -> dict:
+    """A starter file by path. Only templates() calls it, with the names os.listdir gives; a request's name never reaches it (shipped_profile does)."""
+    with open(path, encoding="utf-8") as fh:
+        return _parse_template(fh.read(), os.path.splitext(os.path.basename(path))[0])
+
+
+def shipped_profile(name: str) -> dict | None:
+    """The profile the product ships under docs/profiles/<name>.md, as a board serves it, or None: no such file, or one this board will not
+    serve (#1123). The reader of the skills' guards: only a name that passes _check_name reaches the filesystem, joined to the fixed directory;
+    the file is a regular file, not a symlink, inside docs/profiles, within the size cap, read once (the hash and the text are of the same bytes),
+    as text, never evaluated; a file that does not parse, has no role or a field over 4000 characters, or whose name is not its file's is None.
+    The parse is cached by modification time and trusted unchanged for SHIPPED_RECHECK seconds."""
+    name = _check_name(name)
+    path = os.path.join(PROFILES_DIR, name + ".md")
+    hit = _shipped_cache.get(path)
+    if hit and time.monotonic() - hit[3] < SHIPPED_RECHECK:
+        return hit[2]
+    try:
+        st = os.lstat(path)
+        if (not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BODY + 4096
+                or os.path.dirname(os.path.realpath(path)) != os.path.realpath(PROFILES_DIR)):
+            return None
+    except OSError:
+        return None
+    hit = _shipped_cache.get(path)
+    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        _shipped_cache[path] = (*hit[:3], time.monotonic())
+        return hit[2]
+    found = None
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as fh:       # not a link swapped in since the lstat
+            raw = fh.read(MAX_BODY + 4097)
+        t = _parse_template(raw.decode("utf-8"), name)
+        skills, seen = [], set()
+        for sk in t["skills"]:
+            n = str(sk.get("name", "")).strip().lower()
+            if NAME_RE.match(n) and n != "drift" and n not in seen:      # a skill the board lacks stays listed: resolve() skips it at read
+                seen.add(n)
+                skills.append({"name": n, "mandatory": bool(sk.get("mandatory"))})
+        if (t["name"] == name and t["role"] and all(len(t[k]) <= 4000 for k in FIELDS) and len(raw) <= MAX_BODY):
+            found = {"name": name, **{k: t[k] for k in FIELDS}, "skills": skills, "takes_new_work": t["takes_new_work"],
+                     "hash": hashlib.sha256(raw).hexdigest()}
+    except (OSError, UnicodeDecodeError, ValueError):
+        pass
+    _shipped_cache[path] = (st.st_mtime_ns, st.st_size, found, time.monotonic())
+    return found
+
+
+def shipped_profile_present(name: str) -> bool:
+    """Whether a file by this name is in docs/profiles at all, readable or not."""
+    return os.path.lexists(os.path.join(PROFILES_DIR, _check_name(name) + ".md"))
 
 
 def templates() -> list[dict]:
@@ -1098,6 +1210,80 @@ def keep_override(name: str, base_revision: int, reason: str, agent: dict | None
     return _decide(name, base_revision, "keep", reason, agent)
 
 
+PROFILES_MOVED = "profiles_moved_to_files"      # a registry_meta key: the one-time move of #1123 has run
+
+
+def move_profiles_to_files() -> int:
+    """Once, at the first start after #1123: a profile whose six fields equal its shipped file's gets a revision and is served from the file from
+    then on, so a release changes it. One that differs is never changed: it stays an override and shows drift; a person decides. No row is
+    deleted and the row keeps its text, which is what is served only when the file cannot be. Returns how many were moved."""
+    c = db.conn()
+    if c.execute("SELECT 1 FROM registry_meta WHERE key=?", (PROFILES_MOVED,)).fetchone():
+        return 0
+    moved = 0
+    for it in _serving_rows("p.deleted=0 AND p.use_shipped=0"):
+        if it["source"] != "override" or it["shipped_state"] != "same":
+            continue
+        row = it["row"]
+        with db._write_lock, db.conn() as w:
+            w.execute("UPDATE profiles SET use_shipped=1, revision=revision+1, shipped_hash=NULL WHERE name=?", (row["name"],))
+            _record(w, row["name"], row["revision"] + 1, {k: row[k] for k in FIELDS}, json.loads(row["skills"] or "[]"),
+                    bool(row["takes_new_work"]), "equal to the shipped file: served from it (#1123)", None, db.now())
+        moved += 1
+    with db._write_lock:
+        c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES (?,?)", (PROFILES_MOVED, db.now()))
+        c.commit()
+    return moved
+
+
+def profile_drift() -> list[dict]:
+    """The board's own text of a shipped profile whose file has moved since the edit (`shipped_changed`), or that differs with no record of the file
+    it was made against (`differs`: a copy from before the lookup). Served-from-file profiles cannot drift. Read only. Each: name, state, revision."""
+    return [{"name": it["row"]["name"], "state": it["shipped_state"], "revision": it["row"]["revision"]}
+            for it in _serving_rows("p.deleted=0 ORDER BY p.name") if it["source"] == "override" and it["shipped_state"] in ("differs", "shipped_changed")]
+
+
+def _decide_profile(name: str, base_revision: int, action: str, reason: str, agent: dict | None) -> dict:
+    """Take the shipped file or keep the board's own text, for a profile the board has overridden (#1123). Writer-only (the route checks, as for skills),
+    the caller is the author, a stale base_revision is a Conflict, and History records what was served after: the file's text for take, the board's for keep."""
+    name = _check_name(name)
+    ship = shipped_profile(name)
+    if ship is None:
+        raise Conflict(f"{name} has no shipped file: there is nothing to take or keep against")
+    with db._write_lock, db.conn() as c:
+        items = _serving_rows("p.name=? AND p.deleted=0", (name,))
+        if not items:
+            raise KeyError(f"no profile named {name}")
+        row = items[0]["row"]
+        if row["use_shipped"]:
+            raise Conflict(f"{name} is the shipped one already")
+        if base_revision != row["revision"]:
+            raise Conflict(f"{name} is at revision {row['revision']}, not {base_revision}: read it again and retry")
+        revision, at = row["revision"] + 1, db.now()
+        if action == "keep":
+            if items[0]["shipped_state"] not in ("differs", "shipped_changed"):
+                raise Conflict("nothing to keep: the board's text equals the shipped file, so take the shipped one to serve it" if items[0]["shipped_state"] == "same"
+                               else "nothing to keep: the shipped file has not changed since this edit")
+            c.execute("UPDATE profiles SET shipped_hash=?, revision=? WHERE name=?", (ship["hash"], revision, row["name"]))
+            _record(c, row["name"], revision, {k: row[k] for k in FIELDS}, json.loads(row["skills"] or "[]"), bool(row["takes_new_work"]),
+                    reason or f"kept against the shipped file as of {ship['hash'][:8]}", agent, at)
+        else:
+            c.execute("UPDATE profiles SET role=?, responsibilities=?, focus=?, avoid=?, skills=?, takes_new_work=?, revision=?, use_shipped=1,"
+                      " shipped_hash=NULL WHERE name=?", (ship["role"], ship["responsibilities"], ship["focus"], ship["avoid"],
+                                                          json.dumps(ship["skills"]), int(ship["takes_new_work"]), revision, row["name"]))
+            _record(c, row["name"], revision, {k: ship[k] for k in FIELDS}, ship["skills"], ship["takes_new_work"],
+                    reason or f"took the shipped one ({ship['hash'][:8]})", agent, at)
+    return get_profile(name)
+
+
+def take_shipped_profile(name: str, base_revision: int, reason: str, agent: dict | None) -> dict:
+    return _decide_profile(name, base_revision, "take", reason, agent)
+
+
+def keep_profile(name: str, base_revision: int, reason: str, agent: dict | None) -> dict:
+    return _decide_profile(name, base_revision, "keep", reason, agent)
+
+
 def seed() -> None:
     """The starters under docs/profiles/ become profiles: a starter whose name no profile has ever had becomes one, at every
     start, so one shipped after a board's first start arrives at its next (#631). A deleted profile keeps its name, so
@@ -1110,6 +1296,9 @@ def seed() -> None:
             create_profile({**t, "from": t["name"]}, None)
         except ValueError:
             continue
+        with db._write_lock:          # a new starter is served from its file (#1123); the row's text is what it was when it arrived
+            c.execute("UPDATE profiles SET use_shipped=1 WHERE name=?", (t["name"],))
+            c.commit()
     with db._write_lock:
         c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES ('seeded', ?)", (db.now(),))
         c.commit()
