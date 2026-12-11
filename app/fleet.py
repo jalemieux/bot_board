@@ -661,10 +661,12 @@ def model_of(handle: str) -> dict:
     return {"model": model, "effort": effort, "from": "bot" if any(own) else "role"}
 
 
-def model_view(handle: str, followers: dict | None = None) -> dict:
+def model_view(handle: str, followers: dict | None = None, last: tuple | None = None) -> dict:
     """What the Team tab shows for one bot (#1049): the value in force (model_of), the bot's own choice apart from its role's default, and whether the
     board sets this harness at all, with its sentence when it does not. The lists come from harness_models, not from here. `followers` is
-    role_followers(profile) when the caller has it already (hosts() asks once per profile)."""
+    role_followers(profile) when the caller has it already (hosts() asks once per profile). `last` is (model, time) of the latest run whose launcher
+    reported a model (usage.last_models, #1135): given only for a bot of a harness the board sets, and only used when the board sets no model for
+    the bot, so a page can say "last run, 3 h ago" instead of "default"."""
     from . import registry
     row = db.conn().execute("SELECT harness, profile, model, effort FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
     if row is None:
@@ -676,6 +678,8 @@ def model_view(handle: str, followers: dict | None = None) -> dict:
     if spec["sets"]:
         out.update(model_of(handle))
         out["follows"] = (followers if followers is not None else role_followers(row["profile"]))["follow"]
+        if last and not out.get("model"):
+            out["last_model"], out["last_at"] = last
     return out
 
 
@@ -1454,6 +1458,8 @@ def hosts(private: bool = False) -> list[dict]:
     except db.sqlite3.OperationalError:     # a board without workspaces yet
         dedicated = {}
     holding = db.open_threads()     # each bot's claimed, not completed threads (#167)
+    from . import usage
+    last_models = usage.last_models() if private else {}     # the model each launcher last reported (#1135): a human reader only, as usage's routes scope it
     retired = {r[0].lower() for r in db.conn().execute("SELECT handle FROM agents WHERE retired_at IS NOT NULL")}
     out = []
     _followers = {}
@@ -1493,7 +1499,7 @@ def hosts(private: bool = False) -> list[dict]:
         # a deleted bot leaves /fleet, but for the time its box, reporting, still has it
         h["bots"] = [b for b in h["bots"] if b["handle"].lower() not in retired or (b.get("deleted") and h["reporting"])]
         for b in h["bots"]:
-            b["model"] = model_view(b["handle"], follow_of(b.get("profile")))       # the Team tab's model and effort facts (#1049)
+            b["model"] = model_view(b["handle"], follow_of(b.get("profile")), last_models.get(b["handle"].lower()))       # the Team tab's model and effort facts (#1049)
             ack = clears.get(b["handle"].lower())
             if ack and h["reporting"] and b["status"] == "stopped" and ack["host"].lower() == h["name"].lower():
                 if ack["set_at"] == b.get("set_at") and ack["health"] == b.get("health", "") and ack["last_run"] == b.get("last_run", ""):

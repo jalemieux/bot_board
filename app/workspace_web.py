@@ -64,6 +64,11 @@ WS_CSS = """
 .ws .rolehead .status{font:600 12px var(--mono)}.ws .status.good{color:var(--good)}.ws .status.bad{color:var(--accent)}
 .ws table.bots{width:100%;border-collapse:collapse;font-size:13px}
 .ws table.bots td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:baseline}
+.ws table.bots td.model{padding-top:2px;width:22%}
+.ws table.bots td.acts{white-space:normal;max-width:16em}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
+.ws .mcell{display:block;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin:-4px -8px;color:var(--ink);font:inherit;min-height:44px;width:100%;cursor:pointer}
+.ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:.7}
+.ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px}.ws .mcell .unk{font-style:italic;color:var(--dim)}
 .ws .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim)}
 .ws .dot.ok{background:var(--good)}.ws .dot.warn{background:var(--warn)}.ws .dot.bad{background:var(--accent)}
 /* dialogs (#645) */
@@ -92,13 +97,14 @@ WS_CSS = """
 .ws table.bots,.ws table.bots tbody{display:block}
 .ws table.bots tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
 .ws table.bots td{border:0;padding:0}
-.ws table.bots td:nth-child(2){flex:1 1 40%;order:1}.ws table.bots td:nth-child(n+3):nth-child(-n+6){order:2;font-size:12px;color:var(--dim);align-self:center}
+.ws table.bots td:nth-child(2){flex:1 1 40%;order:1}.ws table.bots td:nth-child(n+3):nth-child(-n+6){order:3;font-size:12px;color:var(--dim);align-self:center}
+.ws table.bots td.model{order:2;flex:1 1 100%;font-size:13px;color:var(--ink);align-self:stretch;padding-top:0}
 .ws table.bots td:nth-child(7){order:3;margin-left:auto}
 .ws table.bots td.acts{flex:1 1 100%;order:4;margin-left:0;display:flex;flex-wrap:wrap;gap:6px 8px;white-space:normal}.ws table.bots td.acts button{margin-right:0}      /* the actions are their own row and wrap: four 44px buttons are wider than a phone (#1023) */
 .ws .acts a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
 .ws .acts button,.dlg-actions button,.ws .roles h2 button,.ws .rolehead button,.ws .d-acts button{min-height:44px;min-width:44px;font-size:16px}
 .ws .dlg textarea,.ws .dlg input[type=text]{font-size:16px}.ws .dlg label.check{min-height:44px;align-items:center}.ws .dlg input[type=checkbox]{width:22px;height:22px}
-.ws .dlg select{min-height:44px;font-size:16px}.ws .dlg input[list]{min-height:44px}
+.ws .dlg select{min-height:44px;font-size:16px}.ws .dlg input[type=text]{min-height:44px}.ws .dlg input[list]{min-height:44px}
 .ws .wsw>button{min-height:44px;font-size:16px}.ws .tabs a{padding:12px 2px}
 .ws #newws input:not([type=checkbox]):not([type=radio]),.ws #newws textarea,.ws #newws select{min-height:44px;font-size:16px}
 .ws #newws button[type=submit]{min-height:44px;width:100%}.ws label.rowopt,.ws label.rowopt .sub{font-size:16px}.ws #newws label.check{min-height:44px;align-items:center}
@@ -985,61 +991,85 @@ function claimsChanged(b, to, sw, fact, say) {
 // board does not set says so, and nothing reads "default" as if the board knew which model that is.
 var MODELS = null;
 function harnessModels() { return MODELS ? Promise.resolve(MODELS) : api('GET', '/api/fleet/models').then(function (r) { MODELS = r.harnesses || {}; return MODELS; }); }
-function modelFact(b, which) {
-  var m = b.model || {}, own = which === 'model' ? m.own_model : m.own_effort, v = m[which];
-  if (!m.sets || (which === 'effort' && !v && !m.efforts_offered)) return 'harness default · ' + (m.sets ? 'not set by the board' : 'the board does not set it for ' + (b.harness || 'this harness'));
-  if (!v) return 'harness default';
-  return v + ' · ' + (own && own === v ? 'set for this bot' : 'from the role ' + (m.role || ''));
+// What the "Model and thinking" cell of the bots table says (#1135), as data the page draws: {codex: true} for a harness the board does not set (one sentence,
+// no button), else {l1, tag1, l2, tag2, unknown}. Where the board does not know the model it says so, and a launcher's report is "last run, 3 h ago"
+// (always with its age: "last run, 3 h ago"), never "default" alone.
+function modelCell(b, up) {
+  var m = b.model || {}, harness = b.harness || 'its harness';
+  if (!m.sets) return {fixed: harness + ' chooses', note: 'The board does not set the model for ' + harness + '.'};
+  var out = {l1: '', tag1: '', l2: '', tag2: '', unknown: false, l2unknown: false};
+  if (m.model) { out.l1 = m.model; out.tag1 = m.own_model && m.own_model === m.model ? 'set for this bot' : 'from the role'; }
+  else if (m.last_model) { out.l1 = m.last_model; out.tag1 = 'last run, ' + ago(m.last_at); }
+  else { out.l1 = 'Not set. Its harness decides.'; out.unknown = true; }
+  if (!m.efforts_offered) out.l2 = harness + ' has no thinking level';
+  else if (m.effort) { out.l2 = 'thinking ' + m.effort; out.tag2 = m.own_effort && m.own_effort === m.effort ? 'set for this bot' : 'from the role'; }
+  else { out.l2 = 'thinking'; out.l2unknown = true; }
+  return out;
 }
-// The two fields for a harness: a model (a name or alias, free text with the aliases suggested) and an effort (only where the harness takes one).
-// spec: the harness's row of the table. It returns the node and values() ({model, effort}, null for "not set").
+function modelCellNode(b, up, ctx) {
+  var c = modelCell(b, up), name = '@' + b.handle;
+  if (c.fixed) return h('span', {'class': 'mcell fixed'}, h('b', {text: c.fixed}), h('span', {'class': 'l2', text: c.note}));
+  var l1 = c.unknown ? h('span', {'class': 'unk', text: c.l1}) : h('span', null, h('b', {text: c.l1}), ' ', h('span', {'class': 'src', text: c.tag1}));
+  var l2 = h('span', {'class': 'l2'}, c.l2, c.l2unknown ? ' ' : '', c.l2unknown ? h('i', {'class': 'unk', text: 'not set'}) : '', c.tag2 ? ' ' : '', c.tag2 ? h('span', {'class': 'src', text: c.tag2}) : '');
+  var el = h('button', {type: 'button', 'class': 'mcell', 'aria-label': 'Model and thinking of ' + name + ': ' + (c.unknown ? 'not set' : c.l1) + ', ' + c.l2 + (c.l2unknown ? ' not set' : '') + '. Change it.',
+                        disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'}, l1, l2);
+  el.addEventListener('click', function () { modelDialog(b, '/api/fleet/bots/' + encodeURIComponent(b.handle), ctx); });
+  return el;
+}
+// The two fields for a harness: a model (the harness's own names as a list, "Another model…" for a typed one) and a thinking level (only where the
+// harness takes one). spec: the harness's row of the table. It returns the node and values() ({model, effort}, null for "not set").
 function modelPick(spec, harness, model, effort) {
-  var listId = 'models-' + harness + Math.random().toString(36).slice(2, 6);
-  var mi = h('input', {type: 'text', maxlength: '100', list: listId, 'aria-label': 'model', autocomplete: 'off', placeholder: spec.model_hint || 'harness default'});
-  mi.value = model || '';
-  var dl = h('datalist', {id: listId}, (spec.aliases || []).map(function (x) { return h('option', {value: x}); }));
-  var node = h('div', {'class': 'form'}, h('label', null, 'Model ', mi), dl), ef = null;
+  var aliases = spec.aliases || [], other = h('input', {type: 'text', maxlength: '100', 'aria-label': 'model name', autocomplete: 'off', placeholder: spec.model_hint || 'model name'});
+  var node = h('div', {'class': 'form'}), sel = null, ef = null, OTHER = '__other__';
+  if (aliases.length) {
+    var opts = [h('option', {value: '', text: 'Let the harness decide'})].concat(aliases.map(function (x) { return h('option', {value: x, text: x}); }));
+    if (model && aliases.indexOf(model) < 0) opts.push(h('option', {value: model, text: model}));
+    opts.push(h('option', {value: OTHER, text: 'Another model…'}));
+    sel = h('select', {'aria-label': 'model'}, opts);
+    sel.value = model || '';
+    other.hidden = true;
+    sel.addEventListener('change', function () { other.hidden = sel.value !== OTHER; if (!other.hidden) other.focus(); });
+    node.appendChild(h('label', null, 'Model ', sel)); node.appendChild(other);
+  } else { other.value = model || ''; other.setAttribute('aria-label', 'model'); node.appendChild(h('label', null, 'Model ', other)); }
   if ((spec.efforts || []).length) {
-    ef = h('select', {'aria-label': 'effort'}, [h('option', {value: '', text: 'harness default'})].concat(spec.efforts.map(function (x) { return h('option', {value: x, text: x}); })));
+    ef = h('select', {'aria-label': 'thinking'}, [h('option', {value: '', text: 'Let the harness decide'})].concat(spec.efforts.map(function (x) { return h('option', {value: x, text: x}); })));
     ef.value = effort || '';
-    node.appendChild(h('label', null, 'Effort ', ef));
-  } else node.appendChild(h('div', {'class': 'found'}, h('b', {'class': 't', text: 'Effort'}), harness + ' takes no effort level from the board.'));
-  return {node: node, values: function () { return {model: mi.value.trim() || null, effort: ef && ef.value || null}; }};
+    node.appendChild(h('label', null, 'Thinking ', ef));
+  } else node.appendChild(h('div', {'class': 'found'}, h('b', {'class': 't', text: 'Thinking'}), harness + ' has no thinking level.'));
+  return {node: node, values: function () {
+    var m = sel && sel.value !== OTHER ? sel.value : other.value.trim();
+    return {model: m || null, effort: ef && ef.value || null};
+  }};
 }
 // Two radios: the role's default, or a choice for this bot only. `mk(chosen)` is called when the choice changes, with 'role' or 'own'.
-function roleOrOwn(name, roleNote, own, onchange) {
+function roleOrOwn(name, roleTitle, roleNote, ownTitle, own, onchange) {
   var radio = function (v, title, note) {
     var i = h('input', {type: 'radio', name: name, value: v}); if (v === own) i.checked = true;
     i.addEventListener('change', function () { onchange(v); });
     return h('label', {'class': 'opt'}, i, h('span', null, h('b', {text: title}), h('span', {'class': 'dim', text: ' ' + note})));
   };
-  return h('fieldset', null, h('legend', {text: 'Use'}), radio('role', 'The role\'s default', roleNote), radio('own', 'A choice for this bot only', 'The role\'s default stays as it is.'));
-}
-function roleDefaultText(m) {
-  var parts = [m.role_model || 'harness default'].concat(m.role_effort ? ['effort ' + m.role_effort] : []);
-  return (m.role || 'its role') + ': ' + parts.join(', ') + '.';
+  return h('fieldset', null, h('legend', {text: 'Use'}), radio('role', roleTitle, roleNote), radio('own', ownTitle, 'Choose below.'));
 }
 function modelDialog(b, url, ctx) {
   var m = b.model || {}, name = '@' + b.handle;
   if (!m.sets) {
-    dialog('Model and effort of ' + name, [h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + (b.harness || 'this harness')}),
-      (b.harness || 'It') + ' runs on its own default, and the board cannot set a model or an effort for it. It will show here when the keeper can.')], []);
+    dialog('Model of ' + name, [h('p', {'class': 'sub', text: name + ' runs ' + (b.harness || 'a harness') + '. The board does not set the model or the thinking level of a ' + (b.harness || 'this') + ' bot, so there is nothing to change here. Change it in ' + (b.harness || 'the harness') + ' on its machine.'})], []);
     return;
   }
   harnessModels().then(function (t) {
     var spec = t[b.harness] || {efforts: [], aliases: []}, chosen = (m.own_model || m.own_effort) ? 'own' : 'role', pick = modelPick(spec, b.harness, m.own_model || m.model, m.own_effort || m.effort);
     var follows = (m.follows || 0) + ' bot' + (m.follows === 1 ? '' : 's') + ' follow' + (m.follows === 1 ? 's' : '') + ' it';
+    var roleWords = [m.role_model || 'harness decides'].concat(m.role_effort ? ['thinking ' + m.role_effort] : []).join(', ') + '. ' + follows.charAt(0).toUpperCase() + follows.slice(1) + '.';
     var show = function (v) { chosen = v; pick.node.hidden = v === 'role'; };
-    var radios = roleOrOwn('mdl-' + b.handle, roleDefaultText(m) + ' ' + follows + '.', chosen, show);
+    var radios = roleOrOwn('mdl-' + b.handle, 'The same as every ' + (m.role || 'role') + ' bot', roleWords, 'Only for ' + name, chosen, show);
     show(chosen);
-    var now = [m.model || 'harness default'].concat(m.effort ? ['effort ' + m.effort] : []).join(', ');
-    dialog('Model and effort of ' + name, [h('p', {'class': 'sub', text: 'Now: ' + now + '.'}), radios, pick.node,
-      h('div', {'class': 'found'}, h('b', {'class': 't', text: 'What happens'}), name + ' uses it from its next run. A run in progress finishes on the old one. The session and the checkout stay.')],
-      [{text: 'Change model and effort', run: function (el, close, fail) {
+    var now = [m.model || 'the harness decides'].concat(m.effort ? ['thinking ' + m.effort] : []).join(', ');
+    dialog('Model and thinking of ' + name, [h('p', {'class': 'sub', text: 'Now: ' + now + '. It uses a change from its next run. A run in progress finishes as it is.'}), radios, pick.node],
+      [{text: 'Change', run: function (el, close, fail) {
         var v = chosen === 'role' ? {model: null, effort: null} : pick.values();
-        if (chosen === 'own' && !v.model && !v.effort) { fail('Pick a model or an effort, or choose the role\'s default.'); return; }
+        if (chosen === 'own' && !v.model && !v.effort) { fail('Pick a model or a thinking level, or choose the role\'s default.'); return; }
         el.disabled = true;
-        api('PUT', url + '/model', v).then(function () { close(); ctx.said('Model and effort of ' + name + ' changed. It uses them from its next run.', true); ctx.again(); })
+        api('PUT', url + '/model', v).then(function () { close(); ctx.said('Model and thinking of ' + name + ' changed. It uses them from its next run.', true); ctx.again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   }).catch(function (e) { ctx.said('The model lists did not load: ' + e.message, false); });
@@ -1051,8 +1081,7 @@ function drawer(b, up, ctx) {
   var facts = [['session', b.session_started ? 'started ' + ago(b.session_started) : ''], ['launcher', b.launcher || ''], ['last run', b.last_run ? ago(b.last_run) : ''],
                ['last post', b.last_post ? ago(b.last_post) : ''], ['role', b.profile || 'none'], ['channels', (b.channels || []).length ? b.channels.map(function (c) { return '#' + c; }).join(', ') : 'any'],
                ['takes new work', b.claims === 'mentioned' ? 'no, works when mentioned' : 'yes'],
-               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says'],
-               ['model', b.model ? modelFact(b, 'model') : ''], ['effort', b.model ? modelFact(b, 'effort') : '']].filter(function (x) { return x[1]; });
+               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says']].filter(function (x) { return x[1]; });
   var why = [b.problem, st.reason, up ? b.health : ''].filter(Boolean);
   why.forEach(function (t) { d.appendChild(h('p', {'class': 'warn', text: t})); });      // what is wrong comes first
   var takesFact = null;      // the "takes new work" value, changed in place by its switch
@@ -1098,7 +1127,7 @@ function drawer(b, up, ctx) {
           .then(function () { done(close, 'The role of @' + b.handle + ' is now ' + sel.value + (fresh.checked ? ', with a new session.' : '.')); }).catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   });
-  act('model and effort…', function () { modelDialog(b, url, ctx); });
+  act('model and thinking…', function () { modelDialog(b, url, ctx); });
   var swSaid = h('span', {'class': 'sub', role: 'status'});
   var sw = act('Takes new work', function () {
     var to = b.claims === 'mentioned' ? 'open' : 'mentioned';
@@ -1185,13 +1214,13 @@ function botRows(bots, ctx) {
     try { if (JSON.parse(sessionStorage.getItem('bb.drawers') || '[]').indexOf(b.handle) >= 0) toggle(true); } catch (e) {}
     return [h('tr', null,
       h('td', null, h('span', {'class': 'dot ' + tone}), h('a', {href: '/a/' + encodeURIComponent(b.handle), 'class': 'mono', text: '@' + b.handle})),
-      h('td', {'class': 'dim', text: st.words || b.status || ''}), h('td', {'class': 'mono', text: b.profile || ''}), h('td', {'class': 'mono', text: b._host}), h('td', {'class': 'mono', text: b.harness || ''}),
+      h('td', {'class': 'dim', text: st.words || b.status || ''}), h('td', {'class': 'mono', text: b.profile || ''}), h('td', {'class': 'mono', text: b._host + (b.harness ? ' · ' + b.harness : '')}), h('td', {'class': 'model'}, modelCellNode(b, up, ctx)),
       h('td', {'class': 'mono', text: ago(b.last_post)}),
       h('td', {'class': 'acts'}, go, again, rm, more)), dr];
   }).reduce(function (all, pair) { return all.concat(pair); }, []);
 }
 function botsTable(bots, ctx) {
-  return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Harness', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
+  return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Model and thinking', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
     h('tbody', null, botRows(bots, ctx)));
 }
 // One press adds the workspace's manager (#1107): a note with the button above the roles while no bot of the profile exists, in any
