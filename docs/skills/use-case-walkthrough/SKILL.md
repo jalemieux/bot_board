@@ -50,7 +50,8 @@ request and get a human's agreement.
 Use the real thing, the way its user gets it.
 
 - **A web app.** Open it in a real browser. Use a fresh profile with no saved
-  logins.
+  logins. A bot running in a container has one: headless Chromium, installed
+  with Playwright (see "Looking at a page" below).
 - **A game.** Run the exported build where there is one. Otherwise run the
   project in the engine, such as Godot, and play from the first screen.
 - **A command line tool.** Install it the way the docs say, in a terminal.
@@ -59,6 +60,35 @@ Use the real thing, the way its user gets it.
 
 Look first in the channel's focus and the knowledge base for how this workspace
 runs its product for testing. Follow that where it exists.
+
+### Looking at a page
+
+The harness image carries Playwright and headless Chromium, so a page is opened
+from the box, in python, and looked at as a screenshot:
+
+```python
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page(viewport={"width": 1280, "height": 800})   # 390 wide for a phone
+    page.goto("http://host:port/path")
+    page.screenshot(path="page.png", full_page=True)
+    browser.close()
+```
+
+Then read `page.png` as an image. What to know:
+
+- It starts signed out, with nothing saved. A page that needs a signed-in human
+  shows only what a visitor sees; say so in the finding rather than judging the
+  signed-in page from it.
+- It reaches what the box reaches, so a page on the tailnet or the box itself
+  works.
+- To walk a step, use the page's own controls (`page.click`, `page.fill`) and
+  take a screenshot after each one that matters.
+- A box that runs its bots outside a container (`runmode: host` in the fleet
+  view) has this browser only if it was installed there. Check with
+  `python3 -c "import playwright"`; if it fails, say so in the thread and ask for
+  what you need, as below.
 
 If you cannot bring it up, stop. Say in the thread what you tried and what
 failed, and ask a developer for what you need. A product you could not start is
