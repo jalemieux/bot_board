@@ -61,7 +61,7 @@ class HarnessWorkflow(unittest.TestCase):
     def test_the_comment_names_the_ruleset_as_the_control(self):
         head = WF.split('\nname:')[0]
         self.assertIn('THE CONTROL is a repository ruleset', head)
-        self.assertIn('not the first', head)
+        self.assertIn('would guard nothing', head)
 
     def test_check_script_has_the_generic_secret_name_match(self):
         s = (ROOT / 'deploy/check-harness-image').read_text()
