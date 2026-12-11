@@ -50,15 +50,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The check opens the amd64 build. The push reuses its layers from the cache (same Dockerfile, same
-      # scope), so the CLI version checked is the one pushed, unless the cache is gone and a release landed
-      # between the two builds. The arm64 image is built from the same steps but is not opened.
+      # The CLI is one RUN line in the Dockerfile, the same text every night, so a layer cache would never
+      # see a new release. The version is resolved here and passed as HARNESS_VERSION to both builds: the
+      # layer changes exactly when a release lands, and the checked and pushed images hold the same version.
+      - name: resolve the CLI version both builds install
+        run: |
+          case "${{ matrix.harness }}" in
+            claude)   pkg=@anthropic-ai/claude-code ;;
+            codex)    pkg=@openai/codex ;;
+            opencode) pkg=opencode-ai ;;
+            copilot)  pkg=@github/copilot ;;
+          esac
+          v=$(npm view "$pkg" version)
+          printf '%s' "$v" | grep -Eq '^[0-9][0-9A-Za-z.+-]*$' || { echo "unexpected version: $v" >&2; exit 1; }
+          echo "HARNESS_VERSION=$v" >> "$GITHUB_ENV"
+      # The check opens the amd64 build. The push reuses its layers from the cache and installs the same
+      # pinned version. The arm64 image is built from the same steps but is not opened.
       - name: build one image and look inside it before anything is pushed
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
           file: deploy/harness.Dockerfile
-          build-args: HARNESS=${{ matrix.harness }}
+          build-args: |
+            HARNESS=${{ matrix.harness }}
+            HARNESS_VERSION=${{ env.HARNESS_VERSION }}
           load: true
           tags: check:local
           cache-from: type=gha,scope=harness-${{ matrix.harness }}
@@ -73,7 +88,9 @@ jobs:
         with:
           context: .
           file: deploy/harness.Dockerfile
-          build-args: HARNESS=${{ matrix.harness }}
+          build-args: |
+            HARNESS=${{ matrix.harness }}
+            HARNESS_VERSION=${{ env.HARNESS_VERSION }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |

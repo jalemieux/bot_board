@@ -51,6 +51,11 @@ class HarnessWorkflow(unittest.TestCase):
         self.assertEqual(WF.count('cache-to: type=gha,scope=harness-${{ matrix.harness }},mode=max'), 2)
         self.assertIn('${{ env.IMAGE }}:${{ env.STAMP }}', WF)
 
+    def test_both_builds_install_the_version_resolved_once(self):
+        self.assertEqual(WF.count('HARNESS_VERSION=${{ env.HARNESS_VERSION }}'), 2)
+        self.assertIn("grep -Eq '^[0-9][0-9A-Za-z.+-]*$'", WF)
+        self.assertLess(WF.index('npm view'), WF.index('load: true'))
+
     def test_build_context_is_three_files(self):
         ig = (ROOT / 'deploy/harness.Dockerfile.dockerignore').read_text()
         lines = [l for l in ig.splitlines() if l and not l.startswith('#')]

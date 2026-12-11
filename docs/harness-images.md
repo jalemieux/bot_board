@@ -50,10 +50,11 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
   nightly and on a Dockerfile change, so a CLI release can reach one a day before the other. Each client pulls its own `:latest`.
 - Triggers: a push to `main` that changes `deploy/harness.Dockerfile`, `deploy/test-deps.sh`, `requirements*.txt` or the workflow; nightly (a new CLI
   release: the image has auto-update off and the keeper delivers a new version by pulling `:latest`, #478); by hand, on `main` only.
-- **Cache and tags.** The check opens an amd64 build; the push reuses its layers through a per-harness GitHub Actions cache on both steps, so the
-  CLI version checked is the one pushed (if the cache is gone and a release lands between the builds, it is not; accepted, and the next nightly
-  checks again). The arm64 image is built from the same steps and is not opened. Each push is tagged `:latest` and `:<date>-<sha7>`, so a bad
-  nightly is rolled back by pointing clients (or `:latest`) at the one before.
+- **Cache, version and tags.** The CLI is one `RUN` line, the same text every night, so a layer cache alone would never see a new release. A step
+  resolves the version with `npm view`, checks it against `^[0-9][0-9A-Za-z.+-]*$`, and both builds get `HARNESS_VERSION=<it>`: the layer changes
+  exactly when a release lands, and the checked and pushed images hold the same version with or without the cache. The check opens an amd64 build;
+  the push reuses its layers through a per-harness GitHub Actions cache. The arm64 image is built from the same steps and is not opened. Each push
+  is tagged `:latest` and `:<date>-<sha7>`, so a bad nightly is rolled back by pointing clients (or `:latest`) at the one before.
 - Build as today: one multi-arch image per harness from `deploy/harness.Dockerfile`, `--provenance=false`, no build secret.
 
 ## What a public image must never contain (jean)
