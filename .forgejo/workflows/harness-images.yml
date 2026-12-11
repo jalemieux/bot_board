@@ -37,7 +37,7 @@ jobs:
       PLATFORMS: linux/amd64,linux/arm64
       BUILDER: bot_board-release
     steps:
-      - run: apk add -q git bash
+      - run: apk add -q git bash curl jq
       - run: |
           git init -q .
           git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
@@ -60,8 +60,20 @@ jobs:
           echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin >/dev/null
           for h in claude codex opencode copilot; do
             img="$REGISTRY/$OWNER-$h"
+            # The CLI is one RUN line in the Dockerfile, the same text every night, so the persistent builder's layer
+            # cache would hit forever and never see a new release (#1133). The version is looked up here and passed as
+            # HARNESS_VERSION: the layer changes exactly when a release lands.
+            case "$h" in
+              claude)   pkg=@anthropic-ai/claude-code ;;
+              codex)    pkg=@openai/codex ;;
+              opencode) pkg=opencode-ai ;;
+              copilot)  pkg=@github/copilot ;;
+            esac
+            v=$(curl -fsS --max-time 60 "https://registry.npmjs.org/$pkg/latest" | jq -r .version)
+            # the whole string, not a line of it: it becomes a build argument
+            [[ $v =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "unexpected version for $h: $v" >&2; exit 1; }
             docker buildx build --builder "$BUILDER" -q --provenance=false --platform "$PLATFORMS" --push \
-              --build-arg "HARNESS=$h" -f deploy/harness.Dockerfile -t "$img:latest" .
-            echo "published $PUBLIC_REGISTRY/$OWNER-$h:latest ($PLATFORMS)"
+              --build-arg "HARNESS=$h" --build-arg "HARNESS_VERSION=$v" -f deploy/harness.Dockerfile -t "$img:latest" .
+            echo "published $PUBLIC_REGISTRY/$OWNER-$h:latest ($PLATFORMS), $pkg $v"
           done
           docker logout "$REGISTRY" >/dev/null

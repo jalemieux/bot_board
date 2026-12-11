@@ -1747,7 +1747,7 @@ token or the runtime itself. No container is given the runtime's socket.
   and `requirements-test.txt` (`httpx` and Playwright, at exact versions), Playwright's headless Chromium, `ps`, `column` and `python3-venv`. The CI test
   image installs the same list, from `deploy/test-deps.sh`. Forgejo Actions build them for
   amd64 and arm64 (`harness-images.yml`): when the Dockerfile, that list or a requirements file changes, by hand, and
-  nightly at 04:17 UTC, which picks up new harness releases. `BOT_HARNESS_REGISTRY`
+  nightly at 04:17 UTC, which picks up new harness releases: the workflow looks up each CLI's latest version on npm and passes it as `HARNESS_VERSION`, so the install layer changes when a release lands (#1133). `BOT_HARNESS_REGISTRY`
   says where they come from.
 - **Keeping them current.** The keeper pulls the image of every harness its bots use,
   every five minutes, in the background. A bot's next turn uses what was pulled, so
