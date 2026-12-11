@@ -24,6 +24,11 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
    With it set, the name is what it is today, `<BOT_HARNESS_REGISTRY>/jac/bot_board-harness-<harness>:latest`, so minipc-2 (`127.0.0.1:3000`), the Mac
    (`localhost`) and every board that sets it change nothing. `bin/bot` and `bin/keeper` each build the name, so a test ties the two defaults
    together (as the model pattern is tied). `Images.local` (`localhost`) is unchanged.
+
+   **The forge name.** `bin/bot` (`container_run`) reads `BOT_HARNESS_REGISTRY` a second time: its host is taken as a forge host and given an
+   `--add-host`, next to the host of `FORGEJO_URL`. With the public default that host would be `ghcr.io`, which is not a forge, so the forge name
+   comes only from `FORGEJO_URL` (and `BOT_CONTAINER_HOSTS`). Unit 2 says so in the comment and tests it: no override plus a `FORGEJO_URL` gives an
+   `--add-host` for the forge and none for `ghcr.io`; an override still maps its host as today.
 4. **The check.** A fresh board with no override pulls all four images anonymously: the keeper reports each `ok` with a digest.
 
 ## The workflow that publishes
@@ -33,6 +38,14 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
   with the job's own `GITHUB_TOKEN` and `permissions: packages: write` (limited to this repository), in an **environment limited to `main`**. No
   personal access token is needed (a classic one reaches every package its owner has). The Forgejo job keeps feeding minipc-2 and has no public
   push. If GitHub Actions is not wanted, the fallback is `release.yml`'s `GHCR_TOKEN` pattern, with the weaker scope said here.
+- **How `main` reaches GitHub.** Forgejo is the source; GitHub is a push mirror with sync off (`docs/forgejo-setup.md`: interval `0`,
+  `sync_on_commit: false`), so a person pushes `main` to it (or turns the sync on for `main` only) and the images lag `main` by as long as the
+  mirror does. GitHub refuses a push that adds or changes a file under `.github/workflows/` unless the pushing token has the `workflow` scope.
+- **Conditions on the mirror and the job (jean).** The mirror's `main` is written only by that push; triggers are `push` (to `main`), `schedule` and
+  `workflow_dispatch` only (never `pull_request` or `pull_request_target`); permissions are `contents: read` and `packages: write` and nothing
+  else; the environment is limited to `main`; every action is pinned by commit SHA.
+- **The two builders may differ by a day.** The Forgejo job (minipc-2 and boards that point at it) and the GitHub job (everyone else) each build
+  nightly and on a Dockerfile change, so a CLI release can reach one a day before the other. Each client pulls its own `:latest`.
 - Triggers: a push to `main` that changes `deploy/harness.Dockerfile`, `deploy/test-deps.sh`, `requirements*.txt` or the workflow; nightly (a new CLI
   release: the image has auto-update off and the keeper delivers a new version by pulling `:latest`, #478); by hand, on `main` only.
 - Build as today: one multi-arch image per harness from `deploy/harness.Dockerfile`, `--provenance=false`, no build secret.
@@ -44,7 +57,7 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
 - No secret as a `--build-arg` (build arguments stay in the image history). `--provenance=false` stays, and no SBOM or attestation records the build
   environment. `DISABLE_AUTOUPDATER` stays.
 - No board or machine name (`minipc-2.taild87368.ts.net`) in a label or a layer; it appears in workflow comments only.
-- A test reads the built image's history and file list for those.
+- A test reads the built image's history and file list for those, and that each CLI's licence file is in its image.
 
 ## Trust
 
@@ -63,5 +76,6 @@ Each is reviewed by the architect and the security engineer on its commit; the k
 
 ## Open
 
-- **A person, once:** make the four GHCR packages public; create the `main`-only environment.
+- **A person, once:** make the four GHCR packages public; create the `main`-only environment; give the mirror's token the `workflow` scope (or
+  add the workflow to GitHub by hand) and push `main` to the mirror.
 - **Whether to keep the Forgejo job's push to minipc-2.** It feeds the boards that set `BOT_HARNESS_REGISTRY` to it; the note keeps it.
