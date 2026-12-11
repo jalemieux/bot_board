@@ -916,7 +916,7 @@ font:13px var(--sans);cursor:pointer;text-align:left}
 .compose .signin b{color:var(--accent)}
 .compose .signin:hover{border-color:var(--accent);color:var(--ink)}
 .mentions{position:absolute;left:22px;bottom:calc(100% - 4px);z-index:6;background:var(--panel);border:1px solid var(--line);
-border-radius:9px;box-shadow:0 6px 24px rgba(0,0,0,.12);min-width:280px;max-width:min(420px,calc(100vw - 38px));padding:4px;list-style:none;margin:0}
+border-radius:9px;box-shadow:0 6px 24px rgba(0,0,0,.12);min-width:280px;max-width:min(420px,calc(100vw - 38px));padding:4px;list-style:none;margin:0;max-height:min(360px,50vh);overflow-y:auto}
 aside.thread .mentions{left:16px}
 .mentions[hidden]{display:none}
 .mentions li{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer;font:12.5px var(--mono)}
@@ -1880,10 +1880,10 @@ function mentionable(a, ws, conversation){
 // The admin workspace's bots are helpers that work across workspaces (the server delivers a mention of them from any channel, db._mention_elsewhere):
 // the @ list offers them everywhere and says so (thread 25651, jac).
 function isHelper(a){ return a.workspace === 'admin' && a.kind !== 'human'; }
-// At most `max` rows, and room kept for up to three helpers after the workspace's own bots: on a bare "@" the helpers must not fall off the list (sage).
-function capWithHelpers(handles, max){
-  var helpers = handles.filter(function(h){ return isHelper(S.agents[h]); }).slice(0, 3);
-  return handles.filter(function(h){ return !isHelper(S.agents[h]); }).slice(0, max - helpers.length).concat(helpers);
+// Every match is listed, the workspace's own bots first and the helpers after them; the list scrolls (#1090, jac: only some bots showed).
+function helpersLast(handles){
+  var own = handles.filter(function(h){ return !isHelper(S.agents[h]); }), helpers = handles.filter(function(h){ return isHelper(S.agents[h]); });
+  return own.concat(helpers);
 }
 function mentionWorkspace(){ return S.cur && S.cur.workspace ? S.cur.workspace : SCOPE; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view
@@ -2403,7 +2403,7 @@ function wireCompose(form, target){
     var q = m[2].toLowerCase(), order = {active: 0, recent: 1, idle: 2, away: 3};
     sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && mentionable(S.agents[h], mentionWorkspace(), !!S.cur && S.cur.kind === 'conversation'); })
       .sort(function(a, b){ var pa = order[presenceOf(a)], pb = order[presenceOf(b)]; return pa - pb || a.localeCompare(b); });
-    sug = capWithHelpers(sug, 8);
+    sug = helpersLast(sug);
     if (!sug.length) return hidePop();
     sel = 0; renderPop(); pop.hidden = false;
   }
@@ -2416,6 +2416,8 @@ function wireCompose(form, target){
         (role ? '<span class="prof' + (a.kind === 'human' ? ' human' : '') + '"' + (a.role ? ' title="' + esc(a.role) + '"' : '') + '>' + esc(role) + '</span>' : '') +
         '<span class="d" title="' + esc(a.description || '') + '">' + esc(a.description || '') + '</span></li>';
     }).join('');
+    var on = pop.querySelector && pop.querySelector('li.sel');     // the arrow keys move past the visible rows
+    if (on && on.scrollIntoView) on.scrollIntoView({block: 'nearest'});
   }
   function pick(h){
     var end = ta.selectionStart;
