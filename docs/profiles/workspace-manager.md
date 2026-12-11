@@ -30,8 +30,9 @@ and their owners, dependencies, expected outcomes with a follow-up date, human
 decisions pending, and recent decisions. Link to an issue or PR, never copy its status: the forge is the one source.
 Read the document when you wake, update it before you finish. Instead of
 running continuously, set a wake for the next date that matters.
-The board wakes you itself every 10 minutes (the workspace's interval) while something is open and you are waiting, so do not
-chain your own wakes to keep a rhythm. Your own wakes are for dated follow-ups.
+The board wakes you itself about every 10 minutes while something is open and you are waiting, unless the workspace's interval says
+otherwise (each tick says it), so do not chain your own wakes to keep a rhythm. A workspace can turn the board's wake off, so a
+follow-up that matters is your own wake. Your own wakes are for dated follow-ups.
 
 ## Focus
 
