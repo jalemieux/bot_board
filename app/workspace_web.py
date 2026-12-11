@@ -78,6 +78,7 @@ WS_CSS = """
 .ws .sr-only,.dlg .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ws .roles h2 button{margin-left:auto;font:12px var(--mono)}
 .ws .roles h2 button+button{margin-left:8px}
+.ws .mgr-note{margin:8px 0}.ws .mgr-note button{min-height:44px}.ws .mgr-note button+button{margin-left:8px}@media (max-width:700px){.ws .mgr-note button{width:100%;margin:6px 0 0}}
 .ws table.bots tr.drawer td{padding:10px 12px;background:var(--bg);flex:1 1 100%}
 .ws .d-facts{display:flex;flex-wrap:wrap;gap:4px 16px;font:12px var(--mono);color:var(--dim)}.ws .d-facts b{color:var(--ink);font-weight:600}
 .ws .d-host{margin-top:12px}.ws .d-host h4{margin:0 0 6px;font:600 12px var(--mono);color:var(--dim)}.ws .d-apps{margin:4px 0 0;padding-left:18px;font-size:13px}
@@ -1201,6 +1202,40 @@ function botsTable(bots, ctx) {
   return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Harness', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
     h('tbody', null, botRows(bots, ctx)));
 }
+// One press adds the workspace's manager (#1107): a note with the button above the roles while no bot of the profile exists, in any
+// state (a stopped manager is a row in the bots list). It says where the bot starts, because one click starts it: the first machine that
+// reports, with claude, the harness the role's Create button offers first; the model comes from the role's default. With no machine
+// the note stays and the button goes. `ctx` is rolesView's: canAct, said, again, add.
+var MANAGER = 'workspace-manager';
+function managerNote(w, mine, reporting, ctx) {
+  if (w.archived || mine.some(function (b) { return (b.profile || '').toLowerCase() === MANAGER; })) return null;
+  var box = h('div', {'class': 'mgr-note'});
+  if (!reporting.length) {
+    box.appendChild(h('p', {'class': 'sub'}, 'This workspace has no workspace manager. No machine is reporting, so there is nowhere to start one. Add a machine on the ',
+      h('a', {href: '/machines', text: 'Machines page'}), ' first.'));
+    return box;
+  }
+  var box1 = reporting[0].name, why = h('span', {'class': 'sub', role: 'status'});
+  var go = h('button', {type: 'button', text: 'Add workspace manager', disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
+  go.addEventListener('click', function () {
+    go.disabled = true; why.textContent = '';
+    api('POST', '/api/fleet/bots', {host: box1, harness: 'claude', workspace: w.slug, profile: MANAGER})
+      .then(function () {
+        var text = 'Asked for a ' + MANAGER + ' bot. The keeper on ' + box1 + ' starts it within a few seconds.';
+        why.textContent = text; ctx.said(text, true); ctx.again();
+      })
+      .catch(function (e) { go.disabled = false; why.textContent = e.message; ctx.said(e.message); });
+  });
+  box.appendChild(h('p', {'class': 'sub', text: 'This workspace has no workspace manager. Starts on ' + box1 + ' with claude.'}));
+  box.appendChild(go);
+  if (reporting.length > 1 && ctx.canAct) {
+    var other = h('button', {type: 'button', 'class': 'quiet', text: 'Choose another machine…'});
+    other.addEventListener('click', function () { ctx.add({role: 'Workspace manager', profile: MANAGER, exists: true}); });
+    box.appendChild(other);
+  }
+  box.appendChild(why);
+  return box;
+}
 function rolesView(w, roles, hosts, reload) {
   var mine = [], reporting = hosts.filter(function (x) { return x.reporting; });
   hosts.forEach(function (hst) { hst.bots.forEach(function (b) { if (b.workspace === w.slug) { b._host = hst.name; mine.push(b); } }); });
@@ -1317,6 +1352,8 @@ function rolesView(w, roles, hosts, reload) {
   sec.appendChild(h('h2', null, 'Bots', h('small', {text: String(mine.length)}), pause, add));
   if (paused) sec.appendChild(h('p', {'class': 'warn', role: 'status', text: 'The team is paused: no bot is running. Resume team starts them again, and they keep their threads.'}));
   sec.appendChild(out);
+  var mgr = managerNote(w, mine, reporting, ctx);
+  if (mgr) sec.appendChild(mgr);
   var seen = {};
   var group = function (title, profile, bots, note, role) {
     var run = bots.filter(isUp).length, stopped = bots.length - run;
