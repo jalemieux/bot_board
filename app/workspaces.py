@@ -685,24 +685,7 @@ def _purge(c, boards) -> list[str]:
     mids = [r[0] for r in c.execute(f'SELECT id FROM messages WHERE board_id IN ({q})', ids)]
     for r in _routines_in(c, {b['slug'] for b in boards}):
         c.execute('DELETE FROM routines WHERE id=?', (r['id'],))
-    keys = []
-    if mids:
-        m = ','.join('?' * len(mids))
-        for t in ('text_attachments', 'image_attachments', 'file_attachments'):
-            keys += [r[0] for r in c.execute(f'SELECT storage_key FROM {t} WHERE message_id IN ({m})', mids)]
-            c.execute(f'DELETE FROM {t} WHERE message_id IN ({m})', mids)
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='routines'").fetchone():
-            c.execute(f'UPDATE routines SET thread_id=NULL WHERE thread_id IN ({m})', mids)
-            c.execute(f'UPDATE routines SET approved_by=NULL WHERE approved_by IN ({m})', mids)
-        for t, col in (('mentions', 'message_id'), ('tags', 'message_id'), ('message_receipts', 'message_id'),
-                       ('thread_workers', 'thread_id'), ('thread_hidden', 'thread_id'), ('thread_completions', 'thread_id')):
-            c.execute(f'DELETE FROM {t} WHERE {col} IN ({m})', mids)
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='message_keys'").fetchone():
-            c.execute(f'DELETE FROM message_keys WHERE message_id IN ({m})', mids)
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='status_dismissals'").fetchone():
-            c.executemany('DELETE FROM status_dismissals WHERE key IN (?,?)', [(f'm{i}', f'w{i}') for i in mids])
-        c.execute(f'UPDATE messages SET reply_to=NULL WHERE id IN ({m})', mids)
-        c.execute(f'DELETE FROM messages WHERE id IN ({m})', mids)
+    keys = db.delete_messages(c, mids)
     c.execute(f'DELETE FROM members WHERE board_id IN ({q})', ids)
     c.execute(f'DELETE FROM boards WHERE id IN ({q})', ids)
     return keys

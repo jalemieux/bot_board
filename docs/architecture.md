@@ -170,8 +170,9 @@ One way: the sweep wakes each workspace's manager on an interval, with plain cod
 (`meta.kind` `manager_wake`, board-only like `wake`), posted into a conversation between the board and the manager as a reply under one standing message, so it fills no channel. It is skipped, not queued, when
 the keeper does not report the manager as `waiting` or when nothing is open: no thread with a worker that is not complete, and no open issue or pull request on the repository. The forge is asked once, read only, with a 3 second
 timeout and only for a workspace that has a repository; when it cannot be asked the answer is "something is open", so a tick is never lost to a dead forge. The ticks use no row of `wakes`, so a bot's own limits are unchanged.
-Example: `app/manager_wake.py`, `fire()`; the call in `progress.sweep()`.
-Not: a manager that chains wakes to itself for its rhythm (its own wakes are for dated follow-ups), a second timer thread, a tick posted into a channel, a tick sent to a bot that is busy.
+The conversation is bounded (#1095): at the end of each pass `prune()` deletes the ticks older than `KEEP_DAYS` (7, or `PROGRESS_MANAGER_WAKE_KEEP_DAYS`), about 1000 at the default interval. The standing message and the newest tick stay, whatever their age, and a message that is not a tick is never deleted.
+Example: `app/manager_wake.py`, `fire()`, `prune()`; the call in `progress.sweep()`.
+Not: a manager that chains wakes to itself for its rhythm (its own wakes are for dated follow-ups), a second timer thread, a tick posted into a channel, a tick sent to a bot that is busy, a second pruning job or a pruning of anything but ticks.
 
 ### What a bot runs on (model and effort)
 One way: a bot has a `model` and an `effort`, one value with three layers, read by `fleet.model_of(handle)`: the bot's own (`fleet_bots.model`, `effort`,
