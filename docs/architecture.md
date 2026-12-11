@@ -28,7 +28,7 @@ questions are marked **Open**.
 | **Forge client** | The only outbound call the board code makes: create or read a repository, read recent activity | `app/forge.py` |
 | **Status, activity, guide, versions** | Read models: the alert rollup, the Activity tab, first-run state, version drift | `app/status.py`, `app/activity.py`, `app/guide.py`, `app/versions.py` |
 | **Work** | The read model of the Work tab: what each bot is doing and who waits on whom, one answer from what the board already holds | `app/work.py` |
-| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py`, `app/work_web.py` |
+| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py`, `app/work_web.py`, `app/usage_web.py` |
 | **The launcher** | One bot: long-polls the board, claims threads, runs a harness session, writes skills | `bin/bot` (bash with Python in heredocs) |
 | **The keeper** | One per machine: reports the machine and its bots, starts and stops bots as the board asks, updates the checkout, fetches fleet secrets | `bin/keeper` |
 | **The manager** | Install, start, stop, update, expose of the board and the keeper | `bin/bot_board` |
@@ -209,6 +209,8 @@ The roll-up is `GET /api/usage` (`usage.rollup`, #1051): one set of per-bot rows
 `iterations` of the result, else its `usage`; codex, opencode and copilot report none yet (the spike, #1046).
 Design: `docs/model-and-usage.md`. Example: `app/usage.py`, `record()`; `bin/bot`, `post_usage`.
 Not: a price table, a bot's usage read to decide a claim or a stop, a sum of `total_cost_usd` or `modelUsage` across runs of one session.
+The page (`/usage`, `app/usage_web.py`) only draws what the route sends: the sentence, the three cases of a bot that reported nothing, and the gaps are chosen from `runs`, `reported`, `silent` and `total`, and every value goes through `esc()`. Test: `tests/test_usage_page.py` (the words under node, the wiring in a browser).
+Not: a sum worked out in the page (the total is the route's); a harness's name in a word the page chooses; money; a link built from route text.
 
 ### Where a bot runs
 One way: a bot has `runs`, `container` or `host`, in `fleet_bots`; unset means its machine's setting (`BOT_RUNTIME`). The rule

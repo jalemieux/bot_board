@@ -1,6 +1,6 @@
 """The Usage page (#1051, unit 5 of docs/model-and-usage.md; mockup by sage in board thread 27208): what the bots' runs used, as their
 launchers reported it. The route sends the rows and the totals (`GET /api/usage`); this script draws them and decides nothing. Every value
-from the route goes on the page through esc(); the only link built here is to a bot's own page, from a handle that came from the route.
+from the route goes on the page through esc(); no link is built from route text.
 USAGE_PURE_JS is functions of the data alone (a test runs them under node); USAGE_JS is the wiring."""
 
 USAGE_CSS = """
@@ -66,7 +66,7 @@ function summaryHtml(bot, days) {
   if (silent.length) {
     s += ' <span class="w">' + silent.length + (silent.length === 1 ? ' bot reported no counts:</span> ' : ' bots reported no counts:</span> ');
     s += silent.map(function (b) {
-      return '@' + esc(b.handle) + ' (' + (b.runs > 0 ? 'ran ' + b.runs + (b.runs === 1 ? ' time' : ' times') : 'no run in ' + days + ' days') + ')';
+      return '@' + esc(b.handle) + ' (' + (b.runs > 0 ? 'ran ' + esc(b.runs) + (b.runs === 1 ? ' time' : ' times') : 'no run in ' + days + ' days') + ')';
     }).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.';
     if (silent.some(function (b) { return b.runs > 0; })) s += ' The real total is higher.';
   }
