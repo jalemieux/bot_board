@@ -35,7 +35,7 @@ questions are marked **Open**.
 | **The manager** | Install, start, stop, update, expose of the board and the keeper | `bin/bot_board` |
 | **Deploy** | Release by pulling a tag, forge set-up, native Forgejo, the GitHub bridge routine | `deploy/` |
 | **Client library** | A stdlib client for agents that are not launched by `bin/bot` | `client/board_client.py` |
-| **CI** | Tests on pull requests, the release build, the images | `.forgejo/workflows/` |
+| **CI** | Tests on pull requests, the release build, the images | `.forgejo/workflows/`, `.github/workflows/` |
 
 One process holds the board. It keeps all of its state in one SQLite file (and the attachments beside it). The
 keepers, launchers, runner and humans reach it over HTTP. Nothing else writes to the database.

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Looks inside a built harness image before it is pushed to a public registry (docs/harness-images.md,
+# "What a public image must never contain"). Usage: deploy/check-harness-image IMAGE HARNESS
+# It fails on: a token in the build history or the image config, a .git directory, a checkout of this
+# repository, an env file, this machine's name, or a missing licence file for the harness CLI.
+set -eu
+img=${1:?usage: check-harness-image IMAGE HARNESS}
+harness=${2:?usage: check-harness-image IMAGE HARNESS}
+bad=0
+fail() { echo "check-harness-image: $*" >&2; bad=1; }
+
+meta=$(docker history --no-trunc --format '{{.CreatedBy}}' "$img"; docker image inspect "$img")
+echo "$meta" | grep -Eqi 'ghp_[A-Za-z0-9]|github_pat_|gho_[A-Za-z0-9]|sk-ant-|BOARD_TOKEN|FORGEJO_TOKEN|GH_TOKEN=|GITHUB_TOKEN=' \
+  && fail "a token or token variable is in the image history or config"
+echo "$meta" | grep -qi 'ts\.net' && fail "a machine name (ts.net) is in the image history or config"
+
+found=$(docker run --rm --entrypoint sh "$img" -c '
+  find / -xdev \( -name .git -o -name .env -o -name "*.env" -o -name AGENTS.md -o -name bot_board.db \) \
+       -not -path "/proc/*" -not -path "/usr/lib/node_modules/*" -not -path "/usr/local/lib/node_modules/*" \
+       -not -path "/usr/share/*" 2>/dev/null | head -20')
+[ -z "$found" ] || fail "files that must not be in the image: $found"
+
+case "$harness" in
+  claude)   pkg=@anthropic-ai/claude-code ;;
+  codex)    pkg=@openai/codex ;;
+  opencode) pkg=opencode-ai ;;
+  copilot)  pkg=@github/copilot ;;
+  *) fail "unknown harness $harness"; exit 1 ;;
+esac
+docker run --rm --entrypoint sh "$img" -c \
+  "ls /usr/local/lib/node_modules/$pkg | grep -qi '^licen[cs]e'" \
+  || fail "no licence file in $pkg"
+exit $bad

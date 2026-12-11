@@ -8,11 +8,11 @@ reaches every bot at its next prompt, so it is reviewed more carefully than code
 - `docs/skills/**`, `docs/profiles/**`, `docs/team/**`
 - `docs/architecture.md`: the design record the architect and every reviewer start from
 - `docs/product-and-brand.md`: the name, the one message and the claims the marketer may make in public
-- `.forgejo/workflows/`
+- `.forgejo/workflows/`, `.github/workflows/harness-images.yml` (it pushes the public images clients pull)
 - The code that builds what bots read or holds their secrets: `bin/bot`, `bin/keeper`,
   `app/fleet.py`, `deploy/forge-setup`, `bin/routines` (it runs a routine's check with the fleet's secrets in its
   environment), `deploy/containers` (it decides whether the bots run in containers),
-  `deploy/harness.Dockerfile`, `deploy/test-deps.sh` and `requirements-test.txt` (they build the image every bot
+  `deploy/harness.Dockerfile` and its `.dockerignore`, `deploy/check-harness-image`, `deploy/test-deps.sh` and `requirements-test.txt` (they build the image every bot
   runs in, with its secrets in the environment)
 
 A pull request that changes one gets the same two reviews as any other. The architect's verdict

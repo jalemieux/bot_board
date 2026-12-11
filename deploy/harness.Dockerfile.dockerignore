@@ -1,0 +1,7 @@
+# The harness image's build context is the three files its Dockerfile copies, and nothing else:
+# no .git, no checkout, no env file, no token (docs/harness-images.md, "What a public image must
+# never contain"). The server image's own .dockerignore is unchanged.
+*
+!requirements.txt
+!requirements-test.txt
+!deploy/test-deps.sh

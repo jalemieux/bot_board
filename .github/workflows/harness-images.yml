@@ -1,0 +1,75 @@
+# Publishes the four harness images to the public GitHub Container Registry, so a board outside
+# the tailnet pulls them with no setup (#1126, docs/harness-images.md). Runs on the GitHub copy
+# of the repository, with the job's own GITHUB_TOKEN: no personal token reaches a package.
+#
+# Control, as the design says: triggers are push to main, a nightly schedule and a manual run,
+# never a pull request; the job runs only on main and in the environment `harness-images`, which a
+# person limits to main; permissions are read on the contents and write on packages; every action is
+# pinned by commit SHA. The Forgejo workflow of the same name keeps feeding the private registry.
+name: harness-images
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/harness.Dockerfile
+      - deploy/harness.Dockerfile.dockerignore
+      - deploy/check-harness-image
+      - deploy/test-deps.sh
+      - requirements.txt
+      - requirements-test.txt
+      - .github/workflows/harness-images.yml
+  schedule:
+    # nightly: a new CLI release reaches the image, whose auto-update is off (#478)
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: harness-images
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [claude, codex, opencode, copilot]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bot_board-harness-${{ matrix.harness }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: build one image and look inside it before anything is pushed
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: deploy/harness.Dockerfile
+          build-args: HARNESS=${{ matrix.harness }}
+          load: true
+          tags: check:local
+          provenance: false
+          sbom: false
+      - run: sh deploy/check-harness-image check:local "${{ matrix.harness }}"
+      - name: build both architectures and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: deploy/harness.Dockerfile
+          build-args: HARNESS=${{ matrix.harness }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          provenance: false
+          sbom: false
