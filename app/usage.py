@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -239,7 +240,8 @@ def _gone(handle: str) -> bool:
 
 
 LAST_MODELS_SECONDS = 5         # the Team tab's pages poll the fleet answer: one read of usage_runs serves them all
-_last = {"at": -1e9, "rows": {}}
+_last: dict = {}                # database path -> (time, rows): a test that points at a new database never reads the old one's answer
+_last_lock = threading.Lock()
 
 
 def _last_models_query() -> dict:
@@ -252,14 +254,19 @@ def last_models() -> dict:
     bot's "last run" was when the board sets none. One query, kept LAST_MODELS_SECONDS; a bot with no such run is not in it. Read only. It is
     outside the usage routes' scope rules, so its caller gives it to a human reader only (fleet.hosts, `private`)."""
     now = time.monotonic()
-    if now - _last["at"] >= LAST_MODELS_SECONDS:
-        try:
-            _last["rows"] = _last_models_query()
-        except db.sqlite3.Error:
-            _last["rows"] = {}
-        _last["at"] = now
-    return _last["rows"]
+    with _last_lock:
+        hit = _last.get(db.DB_PATH)
+        if hit and now - hit[0] < LAST_MODELS_SECONDS:
+            return hit[1]
+    try:
+        rows = _last_models_query()
+    except db.sqlite3.Error:
+        rows = {}
+    with _last_lock:
+        _last[db.DB_PATH] = (now, rows)
+    return rows
 
 
 def clear_last_models() -> None:
-    _last["at"] = -1e9
+    with _last_lock:
+        _last.clear()

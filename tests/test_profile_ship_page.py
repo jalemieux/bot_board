@@ -46,7 +46,7 @@ class RoleShipPage(Base):
         html = self.page()
         self.assertIn('From the product', html)
         self.assertIn('A release changes it for every bot of this role on this board, including whether it takes new work.', html)
-        self.assertIn('Its model and effort are set on this board and a release does not change them.', html)
+        self.assertIn('Its model and thinking are set on this board and a release does not change them.', html)
         self.assertRegex(html, r'<div class="right">shipped · [0-9a-f]{8} · ')
         self.assertNotIn('rev 1 ·', html.split('Clone')[0], 'no revision number describes a text the file serves')
         self.assertIn("You are changing a shipped role. Saving makes this board's own version", html)

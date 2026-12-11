@@ -65,7 +65,8 @@ WS_CSS = """
 .ws table.bots{width:100%;border-collapse:collapse;font-size:13px}
 .ws table.bots td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:baseline}
 .ws table.bots td.model{padding-top:2px;width:22%}
-.ws table.bots td.acts{white-space:normal;max-width:16em}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
+.ws table.bots td.acts{white-space:normal;max-width:16em}
+@media (min-width:1280px){.ws table.bots td.acts{min-width:12em}}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
 .ws .mcell{display:block;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin:-4px -8px;color:var(--ink);font:inherit;min-height:44px;width:100%;cursor:pointer}
 .ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:.7}
 .ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px}.ws .mcell .unk{font-style:italic;color:var(--dim)}
@@ -1345,9 +1346,9 @@ function rolesView(w, roles, hosts, reload) {
         mpart.textContent = ''; mget = null;
         harnessModels().then(function (t) {
           var spec = t[harness.value];
-          if (!spec || !spec.sets) { mpart.appendChild(h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + harness.value}), harness.value + ' runs on its own default. The board cannot set a model or an effort for it.')); mown = false; return; }
+          if (!spec || !spec.sets) { mpart.appendChild(h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + harness.value}), harness.value + ' runs on its own default. The board cannot set a model or a thinking level for it.')); mown = false; return; }
           var pk = modelPick(spec, harness.value, '', ''); pk.node.hidden = !mown; mget = pk.values;
-          mpart.appendChild(h('fieldset', null, h('legend', {text: 'Model and effort'}),
+          mpart.appendChild(h('fieldset', null, h('legend', {text: 'Model and thinking'}),
             roleOrOwn('mdl-new', 'The same as every ' + (role ? role.profile : profile.value || 'role') + ' bot', 'The role\'s default, as set on the role.', 'Only for the new bot', mown ? 'own' : 'role', function (v) { mown = v === 'own'; pk.node.hidden = !mown; })));
           mpart.appendChild(pk.node);
         });
@@ -1364,7 +1365,7 @@ function rolesView(w, roles, hosts, reload) {
         var mv = mown && mget ? mget() : null;
         askBot(w, host.value, harness.value, name, runs.values())
           .then(function (r) { return mv && (mv.model || mv.effort) ? api('PUT', '/api/fleet/bots/' + encodeURIComponent(r.handle) + '/model', mv).then(function () { return r; }, function (e) { r.modelFailed = e.message; return r; }) : r; })
-          .then(function (r) { close(); said(askedLine(name, host.value) + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
+          .then(function (r) { close(); said(askedLine(name, host.value) + (r.modelFailed ? ' Its model and thinking were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}] : []);
     }
