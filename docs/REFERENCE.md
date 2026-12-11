@@ -1750,8 +1750,8 @@ token or the runtime itself. No container is given the runtime's socket.
   nightly at 04:17 UTC, which picks up new harness releases. `BOT_HARNESS_REGISTRY`
   says where they come from. A second workflow, `.github/workflows/harness-images.yml`, runs on the GitHub copy of the repository and
   pushes the same four images to the public `ghcr.io/jalemieux/bot_board-harness-<harness>:latest` with the job's own token (no personal
-  token), on a push to `main` that changes the image's files, nightly at 04:41 UTC and by hand, only on `main` and in the
-  `harness-images` environment; `deploy/check-harness-image` looks inside each image before the push (no token, `.git`, checkout, env file or
+  token), on a push to `main` that changes the image's files, nightly at 04:41 UTC and by hand, with a GitHub ruleset that allows no branch but `main` (the control) and the
+  `harness-images` environment limited to `main`; `deploy/check-harness-image` looks inside each image before the push (no token, `.git`, checkout, env file or
   machine name; the CLI's licence file is there). Design: `docs/harness-images.md`. The clients' default name follows in a later change.
 - **Keeping them current.** The keeper pulls the image of every harness its bots use,
   every five minutes, in the background. A bot's next turn uses what was pulled, so

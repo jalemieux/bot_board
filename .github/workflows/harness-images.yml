@@ -2,10 +2,13 @@
 # the tailnet pulls them with no setup (#1126, docs/harness-images.md). Runs on the GitHub copy
 # of the repository, with the job's own GITHUB_TOKEN: no personal token reaches a package.
 #
-# Control, as the design says: triggers are push to main, a nightly schedule and a manual run,
-# never a pull request; the job runs only on main and in the environment `harness-images`, which a
-# person limits to main; permissions are read on the contents and write on packages; every action is
-# pinned by commit SHA. The Forgejo workflow of the same name keeps feeding the private registry.
+# THE CONTROL is a repository ruleset on GitHub that lets no branch but `main` and no tag exist there,
+# with no bypass: a branch edits its own copy of this file, so nothing written in the file, the `if:`
+# below or the environment stops a branch's copy from publishing. The ruleset must be in place before this
+# file reaches GitHub (the mirror syncs on its own). Within the file: triggers are push to main, a nightly
+# schedule and a manual run, never a pull request; permissions are read on the contents and write on
+# packages; every action is pinned by commit SHA; the environment `harness-images` is limited to main as
+# a second line, not the first. The Forgejo workflow of the same name keeps feeding the private registry.
 name: harness-images
 on:
   push:

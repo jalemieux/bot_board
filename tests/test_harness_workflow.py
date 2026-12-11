@@ -56,6 +56,15 @@ class HarnessWorkflow(unittest.TestCase):
         self.assertIn("grep -Eq '^[0-9][0-9A-Za-z.+-]*$'", WF)
         self.assertLess(WF.index('npm view'), WF.index('load: true'))
 
+    def test_the_comment_names_the_ruleset_as_the_control(self):
+        head = WF.split('\nname:')[0]
+        self.assertIn('THE CONTROL is a repository ruleset', head)
+        self.assertIn('not the first', head)
+
+    def test_check_script_has_the_generic_secret_name_match(self):
+        s = (ROOT / 'deploy/check-harness-image').read_text()
+        self.assertIn("(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL)[A-Z_]*=", s)
+
     def test_build_context_is_three_files(self):
         ig = (ROOT / 'deploy/harness.Dockerfile.dockerignore').read_text()
         lines = [l for l in ig.splitlines() if l and not l.startswith('#')]

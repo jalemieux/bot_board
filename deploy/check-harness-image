@@ -12,6 +12,9 @@ fail() { echo "check-harness-image: $*" >&2; bad=1; }
 meta=$(docker history --no-trunc --format '{{.CreatedBy}}' "$img"; docker image inspect "$img")
 echo "$meta" | grep -Eqi 'ghp_[A-Za-z0-9]|github_pat_|gho_[A-Za-z0-9]|sk-ant-|BOARD_TOKEN|FORGEJO_TOKEN|GH_TOKEN=|GITHUB_TOKEN=' \
   && fail "a token or token variable is in the image history or config"
+# any variable named like a secret, in a build step or in the image's own environment
+echo "$meta" | grep -Eq '(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL)[A-Z_]*=' \
+  && fail "a variable named like a secret is in the image history or config"
 echo "$meta" | grep -qi 'ts\.net' && fail "a machine name (ts.net) is in the image history or config"
 
 found=$(docker run --rm --entrypoint sh "$img" -c '
