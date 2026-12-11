@@ -293,7 +293,9 @@ load_fleet_env
 #     cmd:   the command to run in the image, e.g. `claude -p ...` or `claude auth status`
 container_run() {
   local mode=$1 harness=$2 dir=$3; shift 3
-  local image="${BOT_HARNESS_REGISTRY:-minipc-2.taild87368.ts.net:3000}/jac/bot_board-harness-$harness:latest"
+  # unset: the public images on GitHub's registry (#1126); the keeper builds the same name, and a test ties the two
+  local image="ghcr.io/jalemieux/bot_board-harness-$harness:latest"
+  [ -z "${BOT_HARNESS_REGISTRY:-}" ] || image="$BOT_HARNESS_REGISTRY/jac/bot_board-harness-$harness:latest"
   local run=(run --rm -i --user "$(id -u):$(id -g)" -e HOME=/home/bot) _k
   # the board vars are for a bot's harness turn, not a box login check: in box mode (the keeper's)
   # they would carry whatever the keeper's own environment holds (a keeper token) into the check
@@ -365,9 +367,10 @@ except OSError: pass' "$board_host" 2>/dev/null || true)
       # The harness also reaches the forge by its tailnet name (clone, push, open a PR), and a box
       # may name other hosts. Map them the same way, best-effort: a name that will not resolve, or
       # resolves to loopback, is skipped rather than fatal, since not every turn needs them (#501
-      # follow-up, wren/seth). The forge host is the host part of the image registry.
+      # follow-up, wren/seth). The forge host is the host part of BOT_HARNESS_REGISTRY when
+      # it is set; with the public default (ghcr.io, not a forge) the forge's name comes from FORGEJO_URL only.
       local _xh _xip _reg _fu
-      _reg=$(printf '%s' "${BOT_HARNESS_REGISTRY:-minipc-2.taild87368.ts.net:3000}" | sed -E 's#^[a-zA-Z]+://##; s#[/?].*$##; s#:[0-9]+$##')
+      _reg=$(printf '%s' "${BOT_HARNESS_REGISTRY:-}" | sed -E 's#^[a-zA-Z]+://##; s#[/?].*$##; s#:[0-9]+$##')
       # the forge's own address (FORGEJO_URL, #697) is another name the container must resolve; the registry's is often the same
       _fu=$(printf '%s' "${FORGEJO_URL:-}" | sed -E 's#^[a-zA-Z]+://##; s#[/?].*$##; s#:[0-9]+$##')
       [ "$_fu" != "$_reg" ] || _fu=

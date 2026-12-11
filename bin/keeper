@@ -654,7 +654,9 @@ class Handover:
 # keeper is the only other process that talks to the runtime (#478): it pulls the images and runs
 # the login checks inside them. No container is given the runtime, the host home or this directory.
 HARNESSES = ("claude", "codex", "opencode", "copilot")
-HARNESS_REGISTRY = "minipc-2.taild87368.ts.net:3000"
+# With BOT_HARNESS_REGISTRY unset the images are the public ones on GitHub's registry (#1126, docs/harness-images.md);
+# bin/bot builds the same name, and a test ties the two. With it set, the name is <registry>/jac/bot_board-harness-<h>.
+PUBLIC_HARNESS_IMAGE = "ghcr.io/jalemieux/bot_board-harness-"
 
 
 def runtime():
@@ -665,7 +667,8 @@ def runtime():
 
 def harness_image(harness):
     """The image bin/bot runs this harness in: the same name and registry (#477)."""
-    return f"{setting('BOT_HARNESS_REGISTRY').strip() or HARNESS_REGISTRY}/jac/bot_board-harness-{harness}:latest"
+    reg = setting("BOT_HARNESS_REGISTRY").strip()
+    return f"{reg}/jac/bot_board-harness-{harness}:latest" if reg else f"{PUBLIC_HARNESS_IMAGE}{harness}:latest"
 
 
 def in_image(cmd):
@@ -703,7 +706,7 @@ class Images:
 
     def pull(self, rt, harness):
         image = harness_image(harness)
-        if (setting("BOT_HARNESS_REGISTRY").strip() or HARNESS_REGISTRY).split("/")[0].split(":")[0] == "localhost":
+        if setting("BOT_HARNESS_REGISTRY").strip().split("/")[0].split(":")[0] == "localhost":
             return self.local(rt, harness, image)
         try:
             r = subprocess.run([rt, "pull", "-q", image], capture_output=True, text=True, timeout=1800,

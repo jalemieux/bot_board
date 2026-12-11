@@ -17,10 +17,16 @@ from fastapi.testclient import TestClient      # noqa: E402
 from app import db, main      # noqa: E402
 import machinespage      # noqa: E402
 
-IMAGE = "minipc-2.taild87368.ts.net:3000/jac/bot_board-harness-"
+IMAGE = "ghcr.io/jalemieux/bot_board-harness-"      # the public default (#1126)
 
 
 class KeeperImages(unittest.TestCase):
+    def test_the_keeper_and_the_launcher_build_the_same_default_name(self):      # #1126
+        src = (Path(__file__).resolve().parent.parent / 'bin' / 'bot').read_text()
+        self.assertIn('image="' + IMAGE + '$harness:latest"', src)
+        self.assertEqual(load_keeper(self.home).PUBLIC_HARNESS_IMAGE, IMAGE)
+        self.assertEqual(load_keeper(self.home).harness_image('codex'), IMAGE + 'codex:latest')
+
     def setUp(self):
         env = patch.dict(os.environ); env.start(); self.addCleanup(env.stop)
         for k in ('GH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'BOT_RUNTIME', 'BOT_HARNESS_REGISTRY'):

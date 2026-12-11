@@ -690,11 +690,28 @@ class ContainerRun(unittest.TestCase):
         ip = self._resolve(host)
         if ip is None or ip.startswith("127.") or ip == "::1":
             self.skipTest("this box's name does not resolve to a non-loopback address")
-        r, run = self.run_forge_url(FORGEJO_URL="http://%s:3000" % host)
+        r, run = self.run_forge_url(FORGEJO_URL="http://%s:3000" % host, BOT_HARNESS_REGISTRY="minipc-2.taild87368.ts.net:3000")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         pairs = [run[i + 1] for i, a in enumerate(run) if a == "--add-host"]
         self.assertIn("%s:%s" % (host, ip), pairs)
         self.assertEqual(len([p for p in pairs if p.startswith("minipc-2.taild87368.ts.net:")]), 1, "the registry host once")
+
+    def test_the_public_default_image_and_the_forge_name_from_forgejo_url(self):      # #1126
+        """With BOT_HARNESS_REGISTRY unset the image is the public one, ghcr.io is not mapped as a forge host,
+        and the forge's name comes from FORGEJO_URL alone."""
+        host = socket.gethostname()
+        ip = self._resolve(host)
+        if ip is None or ip.startswith("127.") or ip == "::1":
+            self.skipTest("this box's name does not resolve to a non-loopback address")
+        r, run = self.run_forge_url(FORGEJO_URL="http://%s:3000" % host, BOT_HARNESS_REGISTRY="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ghcr.io/jalemieux/bot_board-harness-claude:latest", run)
+        pairs = [run[i + 1] for i, a in enumerate(run) if a == "--add-host"]
+        self.assertEqual(pairs, ["%s:%s" % (host, ip)], "the forge from FORGEJO_URL only; nothing for ghcr.io or minipc-2")
+
+    def test_a_set_registry_still_names_the_image_as_before(self):      # #1126
+        r, run = self.run_forge_url(BOT_HARNESS_REGISTRY="reg.example:5000")
+        self.assertIn("reg.example:5000/jac/bot_board-harness-claude:latest", run)
 
     def test_a_forge_url_that_is_not_loopback_is_left_alone(self):
         r, run = self.run_forge_url(FORGEJO_URL="http://forge.example.ts.net:3000", BOT_CONTAINER_LOOPBACK_HOST="host.docker.internal")
