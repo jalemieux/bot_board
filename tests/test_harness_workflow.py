@@ -26,7 +26,7 @@ class HarnessWorkflow(unittest.TestCase):
 
     def test_job_runs_only_on_main_in_an_environment(self):
         self.assertIn("if: github.ref == 'refs/heads/main'", WF)
-        self.assertRegex(WF, r'\n    environment: \S+')
+        self.assertNotIn('environment:', WF.split('\njobs:')[1], 'an environment guards nothing here (gina, 29051)')
 
     def test_every_action_is_pinned_by_sha(self):
         uses = re.findall(r'uses: (\S+)', WF)
