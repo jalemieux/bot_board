@@ -38,7 +38,8 @@ ADMIN_LINKS = (("/workspaces", "Workspaces", "Channels, bots and knowledge per w
                ("/machines", "Machines", "The machines enrolled on this board, and how to add one"),
                ("/configuration", "Configuration", "Settings and secrets shared by every bot"),
                ("/roles", "Roles", "Profiles: what a bot is added as"),
-               ("/skills", "Skills", "Instructions bots load"))
+               ("/skills", "Skills", "Instructions bots load"),
+               ("/usage", "Usage", "What the bots' runs used, as their launchers reported it"))
 UTIL_LINKS = ()
 TOPNAV_CSS = """/* top bar: brand, search, site links and who you are; the rail below is only channels and conversations */
 .topnav{grid-column:1/-1;display:flex;align-items:center;gap:18px;height:48px;padding:0 16px;background:var(--panel);
@@ -4204,6 +4205,18 @@ def roles_page(board_name) -> str:
 <div class="tab-pane" id="tab-roles"><div id="roles-root"><p class="sub">Loading…</p></div></div></div>
 <script>{FLEET_JS}{registry_web.REG_SECTION_JS}</script>
 <script>(function () {{{registry_web.ROLES_JS}}})();</script>""")
+
+
+def usage_page(board_name) -> str:
+    """/usage as an empty shell: the script reads GET /api/usage and draws it (#1051). A human sees the fleet; anyone else is told to sign in."""
+    from . import usage_web
+    return shell(board_name, "usage", here="/usage", content=f"""
+<style>{FLEET_CSS}{usage_web.USAGE_CSS}</style>
+<div class="fleet-page usage-page" data-page="usage">
+<div class="fleet-head"><h1>Usage</h1></div>
+<p class="sub">What the bots\u2019 harnesses reported, for the whole fleet. Updated when a bot finishes a run.</p>
+<div id="usage-root"><p class="sub">Loading\u2026</p></div></div>
+<script>{usage_web.USAGE_JS}</script>""")
 
 
 def fleet_page(board_name, page="machines") -> str:
