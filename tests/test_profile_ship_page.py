@@ -141,6 +141,7 @@ class RoleShipPage(Base):
         from app import web
         self.assertIn(".fleet-page table.profiles .chip{white-space:nowrap}", web.FLEET_CSS, 'the rule the chip must outweigh')
         self.assertIn(".fleet-page table.profiles .skillchip{white-space:normal;max-width:100%}", registry_web.REG_CSS)
+        self.assertIn(".fleet-page table.profiles td.who{white-space:normal}", registry_web.REG_CSS)
 
     def test_the_route_gives_the_file_as_the_six_fields_and_says_404_for_none(self):
         self.started()
