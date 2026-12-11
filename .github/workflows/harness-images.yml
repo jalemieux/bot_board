@@ -1,0 +1,106 @@
+# Publishes the four harness images to the public GitHub Container Registry, so a board outside
+# the tailnet pulls them with no setup (#1126, docs/harness-images.md). Runs on the GitHub copy
+# of the repository, with the job's own GITHUB_TOKEN: no personal token reaches a package.
+#
+# THE CONTROL is a repository ruleset on GitHub that lets no branch but `main` and no tag exist there,
+# with no bypass: a branch edits its own copy of this file, so nothing written in the file, the `if:`
+# below stops a branch's copy from publishing; the job names no environment, because one would guard nothing. The ruleset must be in place before this
+# file reaches GitHub (the mirror syncs on its own). Within the file: triggers are push to main, a nightly
+# schedule and a manual run, never a pull request; permissions are read on the contents and write on
+# packages; every action is pinned by commit SHA. The Forgejo workflow of the same name keeps feeding the private registry.
+name: harness-images
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/harness.Dockerfile
+      - deploy/harness.Dockerfile.dockerignore
+      - deploy/check-harness-image
+      - deploy/test-deps.sh
+      - requirements.txt
+      - requirements-test.txt
+      - .github/workflows/harness-images.yml
+  schedule:
+    # nightly: a new CLI release reaches the image, whose auto-update is off (#478)
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [claude, codex, opencode, copilot]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bot_board-harness-${{ matrix.harness }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The CLI is one RUN line in the Dockerfile, the same text every night, so a layer cache would never
+      # see a new release. The version is resolved here and passed as HARNESS_VERSION to both builds: the
+      # layer changes exactly when a release lands, and the checked and pushed images hold the same version.
+      - name: resolve the CLI version both builds install
+        shell: bash
+        run: |
+          case "${{ matrix.harness }}" in
+            claude)   pkg=@anthropic-ai/claude-code ;;
+            codex)    pkg=@openai/codex ;;
+            opencode) pkg=opencode-ai ;;
+            copilot)  pkg=@github/copilot ;;
+          esac
+          v=$(npm view "$pkg" version)
+          # the whole string, not a line of it: a second line would become a second variable in GITHUB_ENV
+          [[ $v =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "unexpected version" >&2; exit 1; }
+          echo "HARNESS_VERSION=$v" >> "$GITHUB_ENV"
+      # The check opens the amd64 build. The push reuses its layers from the cache and installs the same
+      # pinned version. The arm64 image is built from the same steps but is not opened.
+      - name: build one image and look inside it before anything is pushed
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: deploy/harness.Dockerfile
+          build-args: |
+            HARNESS=${{ matrix.harness }}
+            HARNESS_VERSION=${{ env.HARNESS_VERSION }}
+          load: true
+          tags: check:local
+          cache-from: type=gha,scope=harness-${{ matrix.harness }}
+          cache-to: type=gha,scope=harness-${{ matrix.harness }},mode=max
+          provenance: false
+          sbom: false
+      - run: sh deploy/check-harness-image check:local "${{ matrix.harness }}"
+      - name: name a dated tag, so a bad nightly can be rolled back to the one before
+        run: echo "STAMP=$(date -u +%Y%m%d)-$(echo "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_ENV"
+      - name: build both architectures and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: deploy/harness.Dockerfile
+          build-args: |
+            HARNESS=${{ matrix.harness }}
+            HARNESS_VERSION=${{ env.HARNESS_VERSION }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ env.STAMP }}
+          cache-from: type=gha,scope=harness-${{ matrix.harness }}
+          cache-to: type=gha,scope=harness-${{ matrix.harness }},mode=max
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          provenance: false
+          sbom: false

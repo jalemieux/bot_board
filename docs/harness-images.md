@@ -35,19 +35,26 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
 
 - It runs where the control is real. The Forgejo workflow can run from any branch (`workflow_dispatch`, "on any branch"), and a branch uses its own
   copy of the file, so a rule inside the file is no control. The public push therefore runs as a **GitHub Actions job**, on the mirror of `main`,
-  with the job's own `GITHUB_TOKEN` and `permissions: packages: write` (limited to this repository), in an **environment limited to `main`**. No
+  with the job's own `GITHUB_TOKEN` and `permissions: packages: write` (limited to this repository), behind a **GitHub ruleset that allows no branch but `main` and no tag, with no bypass** (neither an environment nor an `if:` in the file stops a branch's own copy of it; the mirror syncs every branch, so the job names no environment). No
   personal access token is needed (a classic one reaches every package its owner has). The Forgejo job keeps feeding minipc-2 and has no public
   push. If GitHub Actions is not wanted, the fallback is `release.yml`'s `GHCR_TOKEN` pattern, with the weaker scope said here.
-- **How `main` reaches GitHub.** Forgejo is the source; GitHub is a push mirror with sync off (`docs/forgejo-setup.md`: interval `0`,
-  `sync_on_commit: false`), so a person pushes `main` to it (or turns the sync on for `main` only) and the images lag `main` by as long as the
-  mirror does. GitHub refuses a push that adds or changes a file under `.github/workflows/` unless the pushing token has the `workflow` scope.
+- **How `main` reaches GitHub.** Forgejo is the source; GitHub is its push mirror. The mirror has synced since the cutover
+  (3 Nov); `docs/forgejo-setup.md` described the first set-up, with sync off, and says so. On 11 Dec GitHub's `main` and Forgejo's were the same commit,
+  and an earlier change to `.github/workflows/tests.yml` (#1067) had reached GitHub, which refuses such a push without the `workflow` scope, so the
+  mirror's credential already has it (wren, 29029; the mirror's own settings were not read). A new workflow file therefore reaches GitHub when it
+  merges here, and the images lag `main` by the mirror's delay.
 - **Conditions on the mirror and the job (jean).** The mirror's `main` is written only by that push; triggers are `push` (to `main`), `schedule` and
   `workflow_dispatch` only (never `pull_request` or `pull_request_target`); permissions are `contents: read` and `packages: write` and nothing
-  else; the environment is limited to `main`; every action is pinned by commit SHA.
+  else; every action is pinned by commit SHA; the job names no environment, which would guard nothing (a branch's copy omits it and keeps `packages: write`). The ruleset is the control and is set before the workflow reaches GitHub, because the mirror syncs on its own and the merge starts the first run.
 - **The two builders may differ by a day.** The Forgejo job (minipc-2 and boards that point at it) and the GitHub job (everyone else) each build
   nightly and on a Dockerfile change, so a CLI release can reach one a day before the other. Each client pulls its own `:latest`.
 - Triggers: a push to `main` that changes `deploy/harness.Dockerfile`, `deploy/test-deps.sh`, `requirements*.txt` or the workflow; nightly (a new CLI
   release: the image has auto-update off and the keeper delivers a new version by pulling `:latest`, #478); by hand, on `main` only.
+- **Cache, version and tags.** The CLI is one `RUN` line, the same text every night, so a layer cache alone would never see a new release. A step
+  resolves the version with `npm view`, checks it against `^[0-9][0-9A-Za-z.+-]*$`, and both builds get `HARNESS_VERSION=<it>`: the layer changes
+  exactly when a release lands, and the checked and pushed images hold the same version with or without the cache. The check opens an amd64 build;
+  the push reuses its layers through a per-harness GitHub Actions cache. The arm64 image is built from the same steps and is not opened. Each push
+  is tagged `:latest` and `:<date>-<sha7>`, so a bad nightly is rolled back by pointing clients (or `:latest`) at the one before.
 - Build as today: one multi-arch image per harness from `deploy/harness.Dockerfile`, `--provenance=false`, no build secret.
 
 ## What a public image must never contain (jean)
@@ -68,14 +75,14 @@ list in `docs/key-files.md`; the new GitHub workflow is added to it in unit 1). 
 ## Units
 
 Each is reviewed by the architect and the security engineer on its commit; the key files name the architect's verdict.
-1. **The workflow.** The GitHub Actions workflow and its environment, `.dockerignore`, `docs/key-files.md`. A person makes the four packages public
-   and sets the environment once (said in the PR). Test: the image history and file list for the never-contain list.
+1. **The workflow.** The GitHub Actions workflow, `.dockerignore`, `docs/key-files.md`. A person sets the ruleset before the merge and makes the four packages
+   public after the first run (said in the PR). Test: the image history and file list for the never-contain list.
 2. **The client default.** The default name in `bin/keeper` and `bin/bot` (tied by a test); `docs/REFERENCE.md` (`BOT_HARNESS_REGISTRY` row),
    `docs/architecture.md`. Tests: no override gives the public name; an override wins; `localhost` still checks and builds nothing.
 3. **The doc for a board outside the tailnet**: what it pulls and the one setting that changes it.
 
 ## Open
 
-- **A person, once:** make the four GHCR packages public; create the `main`-only environment; give the mirror's token the `workflow` scope (or
-  add the workflow to GitHub by hand) and push `main` to the mirror.
+- **A person, once:** **first, before the merge,** set the ruleset (no branch but `main`, no tag, no bypass) on the GitHub repository, first in **Evaluate** mode: GitHub holds 100+ branches and tags the mirror pushed, so read the insights (which refs, any tag something depends on) before **Active**. Once active, each mirror sync has every non-`main` ref rejected there; the mirror shows those as failed refs, and `main` still updates; make the four GHCR packages public after the first run; check once that the mirror still syncs and that its credential has the `workflow` scope
+  (fine-grained, limited to the mirror repository, kept only as the mirror credential), or add the workflow to GitHub by hand.
 - **Whether to keep the Forgejo job's push to minipc-2.** It feeds the boards that set `BOT_HARNESS_REGISTRY` to it; the note keeps it.

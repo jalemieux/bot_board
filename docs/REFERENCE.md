@@ -1748,7 +1748,10 @@ token or the runtime itself. No container is given the runtime's socket.
   image installs the same list, from `deploy/test-deps.sh`. Forgejo Actions build them for
   amd64 and arm64 (`harness-images.yml`): when the Dockerfile, that list or a requirements file changes, by hand, and
   nightly at 04:17 UTC, which picks up new harness releases: the workflow looks up each CLI's latest version on npm and passes it as `HARNESS_VERSION`, so the install layer changes when a release lands (#1133). `BOT_HARNESS_REGISTRY`
-  says where they come from.
+  says where they come from. A second workflow, `.github/workflows/harness-images.yml`, runs on the GitHub copy of the repository and
+  pushes the same four images to the public `ghcr.io/jalemieux/bot_board-harness-<harness>:latest` with the job's own token (no personal
+  token), on a push to `main` that changes the image's files, nightly at 04:41 UTC and by hand, behind a GitHub ruleset that allows no branch but `main` and no tag (the control); `deploy/check-harness-image` looks inside each image before the push (no token, `.git`, checkout, env file or
+  machine name; the CLI's licence file is there). Design: `docs/harness-images.md`. The clients' default name follows in a later change.
 - **Keeping them current.** The keeper pulls the image of every harness its bots use,
   every five minutes, in the background. A bot's next turn uses what was pulled, so
   a harness update is a new image, not an install on the box. `/machines` lists the

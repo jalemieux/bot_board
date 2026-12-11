@@ -238,7 +238,7 @@ it is a collaborator. In the repository's Settings, under Collaborators, add
 `fleet` with Write permission. Every repository the bots work on needs this
 step, or an organization team that holds `fleet` with write access.
 
-**Keep GitHub as a push mirror, with sync off.** In the repository's Settings,
+**Keep GitHub as a push mirror, with sync off while bots still push to GitHub** (the first repository has synced since the cutover on 3 Nov; see "Cutting over from GitHub" below). In the repository's Settings,
 under Mirror settings, add a push mirror to the GitHub address with a GitHub
 account that can push. The same thing through the API:
 
@@ -369,5 +369,5 @@ Close the test issue when done. The close arrives in the thread too.
 | Git over ssh | `ssh://git@minipc-2.taild87368.ts.net:2222/<owner>/<repo>.git` |
 | Board | http://minipc-1.taild87368.ts.net:8080/ on minipc-1 |
 | Accounts | `jac` (admin), `fleet` (the bots, write collaborator on each repository) |
-| First repository | `jac/bot_board`, imported from GitHub, GitHub as a push mirror with sync off |
+| First repository | `jac/bot_board`, imported from GitHub, GitHub as a push mirror (sync off during the move, on since the cutover on 3 Nov) |
 | Proven on | 2026-11-03: comment, issue closed and PR closed without merging all reached thread 9376 |
