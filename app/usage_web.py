@@ -27,13 +27,14 @@ USAGE_CSS = """
 .usage-page .chart svg{width:100%;height:auto;display:block}.usage-page .chart text{font:11px var(--mono);fill:var(--dim)}.usage-page .chart .b{fill:var(--bot)}
 .usage-page .cards{display:none}
 .usage-page .chart .b{shape-rendering:crispEdges}
+.usage-page .chart .phone{display:none}
 .usage-page .card{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;margin-bottom:8px}
 .usage-page .card .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .usage-page .card .n{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:6px;font-size:13px}
 .usage-page .card .n span{display:block;color:var(--dim);font:600 11px var(--mono);text-transform:uppercase}
 .usage-page details.more{margin-top:6px}.usage-page details.more summary{min-height:44px;display:list-item;cursor:pointer;color:var(--dim)}
 .usage-page .empty{border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--dim)}
-@media(max-width:760px){.usage-page .chart text{display:none}.usage-page table{display:none}.usage-page .cards{display:block}.usage-page .seg button,.usage-page select{min-height:44px}}
+@media(max-width:760px){.usage-page .chart text{display:none}.usage-page .chart .wide{display:none}.usage-page .chart .phone{display:inline}.usage-page table{display:none}.usage-page .cards{display:block}.usage-page .seg button,.usage-page select{min-height:44px}}
 """
 
 # Functions of the route's answer alone. `answers` is {bot: <GET /api/usage?by=bot>, view: <the answer for the chosen grouping>}.
@@ -140,7 +141,7 @@ function chartHtml(v, today) {
     s += '<rect class="b" x="' + x + '" y="' + (140 - hh) + '" width="' + bw + '" height="' + hh + '" rx="2"></rect>';
   });
   s += '<text x="2" y="165">' + esc(v.since) + '</text><text x="800" y="165">today (UTC)</text><text x="2" y="14">' + esc(fmt(mx) || '') + ' output tokens</text></svg>' +
-    '<div class="sub">Output tokens a day, ' + esc(v.since) + ' to today (UTC); the tallest day is ' + esc(fmt(mx) || '0') + '. A day with no report is a dash, not a zero.</div></div>';
+    '<div class="sub">Output tokens a day, ' + esc(v.since) + ' to today (UTC); the tallest day is ' + esc(fmt(mx) || '0') + '. <span class="wide">A day with no report is a dash, not a zero.</span><span class="phone">A day with no report has no bar.</span></div></div>';
   return s;
 }
 function cardsHtml(by, answers, days, now) {
