@@ -41,6 +41,12 @@ console.log(JSON.stringify([ago(at(5), now), ago(at(59), now), ago(at(60), now),
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.strip(), '["just now","just now","1 min ago","5 min ago","3 h ago","2 d ago","—","—","—","just now"]')
 
+    def test_the_servers_ago_says_the_same_words(self):
+        from datetime import datetime, timedelta, timezone
+        at = lambda secs: (datetime.now(timezone.utc) - timedelta(seconds=secs)).isoformat()
+        self.assertEqual([web.ago(at(5)), web.ago(at(300)), web.ago(at(3 * 3600 + 5)), web.ago(at(2 * 86400 + 5)), web.ago(None), web.ago("")],
+                         ["just now", "5 min ago", "3 h ago", "2 d ago", "—", "—"])
+
     def test_the_machines_page_takes_it_from_the_fleet_script_it_follows(self):
         self.assertNotIn("function esc", web.MACHINES_JS)
 

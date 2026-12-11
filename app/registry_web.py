@@ -558,7 +558,7 @@ function profileHtml(D) {
     return '<tr><td class="who"><a href="/a/' + esc(b.handle) + '">@' + esc(b.handle) + '</a></td>'
       + '<td data-label="workspace">' + (b.workspace ? '<a href="/workspaces/' + esc(b.workspace) + '">' + esc(b.workspace) + '</a>' : '—') + '</td>'
       + '<td data-label="status"><span class="pip ' + tone + '"></span>' + esc(st.words || b.status || '') + '</td>'
-      + '<td data-label="last run" class="dim">' + (b.last_run ? esc(ago(b.last_run)) : 'never') + '<div class="by">on <a href="/machines#box-' + esc(b.host) + '">' + esc(b.host) + '</a></div></td>'
+      + '<td data-label="last run" class="dim">' + (b.last_run ? esc(ago(b.last_run)) : 'no run recorded') + '<div class="by">on <a href="/machines#box-' + esc(b.host) + '">' + esc(b.host) + '</a></div></td>'
       + '<td class="acts"><button type="button" class="reset" data-handle="' + esc(b.handle) + '" title="set its harness session aside; it reads the profile and its skills again">new session</button></td></tr>';
   }).join('');
   var n = bots.length;

@@ -274,17 +274,20 @@ def e(s) -> str:
 
 
 def ago(ts: str | None) -> str:
+    """The same words as AGO_JS (#1102): "just now" under a minute, "5 min ago", "3 h ago", "2 d ago", and "—" when there is no time."""
     if not ts:
-        return "never"
+        return "—"
     try:
         then = datetime.fromisoformat(ts)
     except ValueError:
         return ts
-    secs = (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds()
-    for limit, div, unit in ((60, 1, "s"), (3600, 60, "m"), (86400, 3600, "h")):
+    secs = max(0, (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds())
+    if secs < 60:
+        return "just now"
+    for limit, div, unit in ((3600, 60, "min"), (86400, 3600, "h")):
         if secs < limit:
-            return f"{int(secs // div)}{unit} ago"
-    return f"{int(secs // 86400)}d ago"
+            return f"{int(secs // div)} {unit} ago"
+    return f"{int(secs // 86400)} d ago"
 
 
 def render_body(body: str) -> str:
