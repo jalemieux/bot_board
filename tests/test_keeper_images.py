@@ -34,12 +34,13 @@ class KeeperImages(unittest.TestCase):
         fake(self.bin, 'docker', f'echo "$*" >> {self.log}\n'
              f'case "$1 $2" in\n'
              f' "pull -q") [ -e {self.home}/registry-down ] && {{ echo "connection refused" >&2; exit 1; }}\n'
-             f'   touch "{self.home}/have-$(basename "$3")"; exit 0 ;;\n'
+             f'   touch "{self.home}/have-$(basename "$3")" "{self.home}/pulled-$(basename "$3")"; exit 0 ;;\n'
              f' "version --format") [ -e "{self.home}/daemon-down" ] && {{ echo "failed to connect to the docker API at unix:///Users/jac/.colima/default/docker.sock; check if the path is correct and if the daemon is running" >&2; exit 1; }}\n'
              f'   echo 24.0; exit 0 ;;\n'
              f' "image inspect") [ -e "{self.home}/daemon-down" ] && exit 1\n'
              f'   img=$(eval echo "\\${{$#}}"); [ -e "{self.home}/have-$(basename "$img")" ] || exit 1\n'
-             f'   [ "$3" = --format ] && echo "$img@sha256:0123456789abcdef0123"; exit 0 ;;\n'
+             f'   case "$4" in *RepoDigests*) [ -e "{self.home}/pulled-$(basename "$img")" ] || exit 1; echo "$img@sha256:0123456789abcdef0123"; exit 0 ;; esac\n'
+             f'   [ "$3" = --format ] && echo "sha256:id-$(basename "$img")"; exit 0 ;;\n'
              f'esac\n'
              f'[ "$1" = run ] || exit 2\n'
              f'while [ $# -gt 0 ]; do case "$1" in *bot_board-harness-*) shift; break ;; esac; shift; done\n'
@@ -89,6 +90,25 @@ class KeeperImages(unittest.TestCase):
         report = self.pulled(images)
         self.assertEqual((report[0]['state'], report[0]['image']), ('ok', 'localhost/jac/bot_board-harness-claude:latest'))
         self.assertFalse([c for c in self.calls() if c.startswith('pull')], 'nothing was pulled from a registry that is not there')
+
+    def test_a_loopback_registry_that_is_not_there_still_shows_an_image_built_here(self):      # #1126
+        self.runtime('docker')
+        with open(os.path.join(self.home, '.config', 'bot_board', 'config'), 'a') as fh:
+            fh.write('BOT_HARNESS_REGISTRY=127.0.0.1:3000\n')
+        open(os.path.join(self.home, 'registry-down'), 'w').close()
+        images = self.k.Images()
+        report = self.pulled(images)
+        self.assertEqual(report[0]['state'], 'missing')
+        self.assertIn('connection refused', report[0]['detail'])
+        self.assertIn('docker build --build-arg HARNESS=claude', report[0]['detail'], 'says which command builds it')
+        self.assertIn('-t 127.0.0.1:3000/jac/bot_board-harness-claude:latest', report[0]['detail'])
+        open(os.path.join(self.home, 'have-bot_board-harness-claude:latest'), 'w').close()      # the build made it
+        report = self.pulled(images)
+        self.assertEqual((report[0]['state'], report[0]['image']), ('ok', '127.0.0.1:3000/jac/bot_board-harness-claude:latest'))
+        self.assertIn('built on this box', report[0]['detail'])
+        self.assertTrue(report[0]['digest'], 'its id stands for the digest, so a rebuild still counts as new')
+        os.remove(os.path.join(self.home, 'registry-down'))
+        self.assertEqual(self.pulled(images)[0]['detail'], '', 'a registry that answers is pulled from as before')
 
     def test_the_host_path_does_not_touch_the_runtime(self):
         images = self.k.Images()
