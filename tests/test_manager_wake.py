@@ -77,6 +77,71 @@ class ManagerWake(Base):
         self.age(11)
         self.assertEqual(progress.sweep().get("managers", []), ["nova"])
 
+    def backdate(self, mid, days):
+        db.conn().execute("UPDATE messages SET created_at=? WHERE id=?",
+                          ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds"), mid))
+        db.conn().commit()
+
+    def test_old_ticks_are_deleted_and_the_standing_message_and_the_newest_tick_stay(self):       # #1095
+        for _ in range(5):
+            progress.sweep()
+            self.age(11)
+        root, *rest = [t["id"] for t in self.ticks()]
+        self.assertEqual(len(rest), 4)
+        for mid, days in ((root, 30), (rest[0], 20), (rest[1], 8), (rest[2], 6), (rest[3], 30)):      # the newest is old too: it stays
+            self.backdate(mid, days)
+        self.assertEqual(manager_wake.prune(), 2, "the two old ones that are neither the root nor the newest")
+        self.assertEqual([t["id"] for t in self.ticks()], [root, rest[2], rest[3]])
+        for mid in rest[:2]:
+            self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM mentions WHERE message_id=?", (mid,)).fetchone()[0], 0)
+        self.assertEqual(manager_wake.prune(), 0, "nothing more to delete")
+
+    def test_a_tick_that_a_completion_names_stays(self):
+        for _ in range(4):
+            progress.sweep()
+            self.age(11)
+        root, t1, t2, t3 = [t["id"] for t in self.ticks()]
+        db.conn().execute("INSERT INTO thread_completions (thread_id, through_id, completed_by, completed_at) VALUES (?,?,?,?)",
+                          (root, t1, db.get_agent_by_handle("nova")["id"], db.now()))
+        db.conn().commit()
+        for mid in (root, t1, t2, t3):
+            self.backdate(mid, 30)
+        self.assertEqual(manager_wake.prune(), 1, "t2 goes; t1 is a through_id and t3 is the newest")
+        self.assertEqual([t["id"] for t in self.ticks()], [root, t1, t3])
+        self.age(11)
+        self.assertEqual(progress.sweep().get("managers", []), ["nova"], "and the sweep still runs")
+
+    def test_deleting_more_than_one_chunk_of_messages_with_a_completion_across_chunks(self):
+        slug = db.conn().execute("SELECT slug FROM boards WHERE id=(SELECT board_id FROM messages WHERE id=?)", (self.thread,)).fetchone()[0]
+        nova = db.get_agent_by_handle("nova")["id"]
+        ids = []
+        for i in range(1200):
+            m = db.post_message(slug, nova, f"m{i}")
+            ids.append(m["id"] if isinstance(m, dict) else m)
+        db.conn().execute("INSERT INTO thread_completions (thread_id, through_id, completed_by, completed_at) VALUES (?,?,?,?)", (ids[-1], ids[0], nova, db.now()))
+        db.conn().commit()
+        with db._write_lock, db.conn() as c:
+            db.delete_messages(c, ids)
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM messages WHERE id IN (%s)" % ",".join(map(str, ids))).fetchone()[0], 0)
+        self.assertEqual(db.conn().execute("SELECT COUNT(*) FROM thread_completions WHERE thread_id=?", (ids[-1],)).fetchone()[0], 0)
+
+    def test_the_sweep_prunes_and_a_message_that_is_not_a_tick_is_never_touched(self):
+        progress.sweep()
+        self.age(11)
+        progress.sweep()
+        root, tick = [t["id"] for t in self.ticks()]
+        board = db.conn().execute("SELECT board_id FROM messages WHERE id=?", (root,)).fetchone()[0]
+        slug = db.conn().execute("SELECT slug FROM boards WHERE id=?", (board,)).fetchone()[0]
+        other = db.post_message(slug, db.get_agent_by_handle("nova")["id"], "a reply the manager wrote", reply_to=root)
+        other = other["id"] if isinstance(other, dict) else other
+        self.backdate(other, 30)
+        self.backdate(root, 30)
+        self.backdate(tick, 30)
+        self.age(11)
+        progress.sweep()      # a third tick is sent, then the old one goes
+        self.assertEqual(len(self.ticks()), 2, "the root and the newest")
+        self.assertIsNotNone(db.get_message(other), "the manager's own reply is not a tick")
+
     def test_the_workspaces_interval_decides_and_zero_is_off(self):
         self.assertEqual(self.client.put("/api/workspaces/sg/manager-wake", headers=self.human, json={"minutes": 0}).status_code, 200)
         self.assertEqual(progress.sweep().get("managers", []), [], "0 is off")
