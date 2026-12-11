@@ -525,11 +525,11 @@ function modelDefaultHtml(profile, table) {
       + (mine.length ? ' ' + s(mine.length, 'bot') + ' ' + (mine.length === 1 ? 'has a choice' : 'have a choice') + ' of ' + (mine.length === 1 ? 'its' : 'their') + ' own and keep' + (mine.length === 1 ? 's' : '') + ' it: '
         + mine.map(function (h) { return '@' + esc(h); }).join(', ') + '.' : '')
     : 'No bot of this role runs on a harness the board sets, so nothing follows it yet.';
-  return '<form class="card reg-form" id="model-default" style="gap:12px"><h2>Default model and effort</h2>'
+  return '<form class="card reg-form" id="model-default" style="gap:12px"><h2>Default model and thinking</h2>'
     + '<p class="sub">What a bot of this role runs on, unless it has a choice of its own. Empty: the harness&#39;s own default. A harness the board does not set ignores it. Set on this board; a release does not change it.</p>'
     + '<label class="fld"><span>Model <small>· a name or an alias, as the harness takes it</small></span><input name="model" list="model-aliases" maxlength="100" autocomplete="off" placeholder="harness default" value="' + esc(profile.model || '') + '"></label>'
     + '<datalist id="model-aliases">' + aliases.map(function (a) { return '<option value="' + esc(a) + '"></option>'; }).join('') + '</datalist>'
-    + '<label class="fld"><span>Effort <small>· for a harness that takes one</small></span><select name="effort"><option value="">harness default</option>'
+    + '<label class="fld"><span>Thinking <small>· for a harness that takes one</small></span><select name="effort"><option value="">harness default</option>'
     + efforts.map(function (e) { return '<option' + (e === profile.effort ? ' selected' : '') + '>' + esc(e) + '</option>'; }).join('') + '</select></label>'
     + '<div class="box"><b>Who follows it</b><br>' + who + '</div>'
     + '<div class="row needs-me"><button type="submit" class="addbot-go">Save the default</button></div>'
@@ -629,7 +629,7 @@ function wireProfShipped(P, D) {
       var n = P.bots.length, tn = document.getElementById('shipdlg-tn');
       document.getElementById('shipdlg-h').textContent = 'Take the shipped version of ' + P.name + '?';
       document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 0 ? 'No bot carries this role yet. The first one reads the shipped text.' : (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' of this role read the shipped text '
-        + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken.') + ' Your version stays in the history. Model and effort stay as they are.';
+        + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken.') + ' Your version stays in the history. Model and thinking stay as they are.';
       var was = D.profile.takes_new_work !== false, will = D.shipped ? D.shipped.takes_new_work !== false : was;
       tn.hidden = was === will; tn.textContent = was === will ? '' : 'This changes whether the role takes new work: from ' + (was ? 'yes to no' : 'no to yes') + '.';
       var go = document.getElementById('shipgo'); go.textContent = 'Take the shipped one'; go.disabled = false;

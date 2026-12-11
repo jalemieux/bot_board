@@ -65,7 +65,8 @@ WS_CSS = """
 .ws table.bots{width:100%;border-collapse:collapse;font-size:13px}
 .ws table.bots td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:baseline}
 .ws table.bots td.model{padding-top:2px;width:22%}
-.ws table.bots td.acts{white-space:normal;max-width:16em}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
+.ws table.bots td.acts{white-space:normal;max-width:16em}
+@media (min-width:1280px){.ws table.bots td.acts{min-width:12em}}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
 .ws .mcell{display:block;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin:-4px -8px;color:var(--ink);font:inherit;min-height:44px;width:100%;cursor:pointer}
 .ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:.7}
 .ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px}.ws .mcell .unk{font-style:italic;color:var(--dim)}
