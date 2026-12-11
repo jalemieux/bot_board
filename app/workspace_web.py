@@ -64,10 +64,11 @@ WS_CSS = """
 .ws .rolehead .status{font:600 12px var(--mono)}.ws .status.good{color:var(--good)}.ws .status.bad{color:var(--accent)}
 .ws table.bots{width:100%;border-collapse:collapse;font-size:13px}
 .ws table.bots td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:baseline}
-.ws table.bots td.model{padding-top:2px;min-width:13em}
+.ws table.bots td.model{padding-top:2px;width:22%}
+.ws table.bots td.acts{white-space:normal;max-width:16em}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
 .ws .mcell{display:block;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin:-4px -8px;color:var(--ink);font:inherit;min-height:44px;width:100%;cursor:pointer}
 .ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:.7}
-.ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px;white-space:nowrap}.ws .mcell .unk{font-style:italic;color:var(--dim)}
+.ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px}.ws .mcell .unk{font-style:italic;color:var(--dim)}
 .ws .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim)}
 .ws .dot.ok{background:var(--good)}.ws .dot.warn{background:var(--warn)}.ws .dot.bad{background:var(--accent)}
 /* dialogs (#645) */
@@ -990,12 +991,6 @@ function claimsChanged(b, to, sw, fact, say) {
 // board does not set says so, and nothing reads "default" as if the board knew which model that is.
 var MODELS = null;
 function harnessModels() { return MODELS ? Promise.resolve(MODELS) : api('GET', '/api/fleet/models').then(function (r) { MODELS = r.harnesses || {}; return MODELS; }); }
-function modelFact(b, which) {
-  var m = b.model || {}, own = which === 'model' ? m.own_model : m.own_effort, v = m[which];
-  if (!m.sets || (which === 'effort' && !v && !m.efforts_offered)) return 'harness default · ' + (m.sets ? 'not set by the board' : 'the board does not set it for ' + (b.harness || 'this harness'));
-  if (!v) return 'harness default';
-  return v + ' · ' + (own && own === v ? 'set for this bot' : 'from the role ' + (m.role || ''));
-}
 // What the "Model and thinking" cell of the bots table says (#1135), as data the page draws: {codex: true} for a harness the board does not set (one sentence,
 // no button), else {l1, tag1, l2, tag2, unknown}. Where the board does not know the model it says so, and a launcher's report is "last run, 3 h ago"
 // (always with its age: "last run, 3 h ago"), never "default" alone.
@@ -1055,10 +1050,6 @@ function roleOrOwn(name, roleTitle, roleNote, ownTitle, own, onchange) {
   };
   return h('fieldset', null, h('legend', {text: 'Use'}), radio('role', roleTitle, roleNote), radio('own', ownTitle, 'Choose below.'));
 }
-function roleDefaultText(m) {
-  var parts = [m.role_model || 'harness default'].concat(m.role_effort ? ['effort ' + m.role_effort] : []);
-  return (m.role || 'its role') + ': ' + parts.join(', ') + '.';
-}
 function modelDialog(b, url, ctx) {
   var m = b.model || {}, name = '@' + b.handle;
   if (!m.sets) {
@@ -1090,8 +1081,7 @@ function drawer(b, up, ctx) {
   var facts = [['session', b.session_started ? 'started ' + ago(b.session_started) : ''], ['launcher', b.launcher || ''], ['last run', b.last_run ? ago(b.last_run) : ''],
                ['last post', b.last_post ? ago(b.last_post) : ''], ['role', b.profile || 'none'], ['channels', (b.channels || []).length ? b.channels.map(function (c) { return '#' + c; }).join(', ') : 'any'],
                ['takes new work', b.claims === 'mentioned' ? 'no, works when mentioned' : 'yes'],
-               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says'],
-               ['model', b.model ? modelFact(b, 'model') : ''], ['thinking', b.model ? modelFact(b, 'effort') : '']].filter(function (x) { return x[1]; });
+               ['runs', b.runs === 'host' ? 'on the machine' : b.runs === 'container' ? 'in a container' : 'where its machine says']].filter(function (x) { return x[1]; });
   var why = [b.problem, st.reason, up ? b.health : ''].filter(Boolean);
   why.forEach(function (t) { d.appendChild(h('p', {'class': 'warn', text: t})); });      // what is wrong comes first
   var takesFact = null;      // the "takes new work" value, changed in place by its switch

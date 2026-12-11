@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 from . import db
@@ -237,11 +238,28 @@ def _gone(handle: str) -> bool:
     return r is None or r["retired_at"] is not None
 
 
+LAST_MODELS_SECONDS = 5         # the Team tab's pages poll the fleet answer: one read of usage_runs serves them all
+_last = {"at": -1e9, "rows": {}}
+
+
+def _last_models_query() -> dict:
+    rows = db.conn().execute("SELECT handle, model, at, MAX(received_at) FROM usage_runs WHERE model IS NOT NULL AND model <> '' GROUP BY handle")
+    return {r["handle"].lower(): (r["model"], r["at"]) for r in rows}
+
+
 def last_models() -> dict:
     """{handle (lower case): (model, time of the run)} for each bot's latest run whose launcher reported a model (#1135): what the Team tab says a
-    bot "last used" when the board sets none. One query over the received-time index; a bot with no such run is not in it. Read only."""
-    try:
-        rows = db.conn().execute("SELECT handle, model, at, MAX(received_at) FROM usage_runs WHERE model IS NOT NULL AND model <> '' GROUP BY handle")
-        return {r["handle"].lower(): (r["model"], r["at"]) for r in rows}
-    except db.sqlite3.Error:
-        return {}
+    bot's "last run" was when the board sets none. One query, kept LAST_MODELS_SECONDS; a bot with no such run is not in it. Read only. It is
+    outside the usage routes' scope rules, so its caller gives it to a human reader only (fleet.hosts, `private`)."""
+    now = time.monotonic()
+    if now - _last["at"] >= LAST_MODELS_SECONDS:
+        try:
+            _last["rows"] = _last_models_query()
+        except db.sqlite3.Error:
+            _last["rows"] = {}
+        _last["at"] = now
+    return _last["rows"]
+
+
+def clear_last_models() -> None:
+    _last["at"] = -1e9

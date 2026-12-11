@@ -63,34 +63,6 @@ def node(script):
     return json.loads(r.stdout)
 
 
-DRAWER = workspace_web.WS_JS[workspace_web.WS_JS.index("function modelFact(b, which)"):workspace_web.WS_JS.index("function modelPick(")] \
-    + workspace_web.WS_JS[workspace_web.WS_JS.index("function roleDefaultText(m)"):workspace_web.WS_JS.index("function modelDialog(")]
-
-
-class DrawerFacts(unittest.TestCase):
-    def facts(self, b):
-        return node(DRAWER + f"\nconst b = {json.dumps(b)}; console.log(JSON.stringify([modelFact(b, 'model'), modelFact(b, 'effort'), roleDefaultText(b.model)]));")
-
-    def test_each_value_says_where_it_comes_from(self):
-        m = {'sets': True, 'model': 'claude-sonnet-5-5', 'effort': 'medium', 'role': 'developer-4', 'own_model': None, 'own_effort': None, 'role_model': 'claude-sonnet-5-5', 'role_effort': 'medium'}
-        self.assertEqual(self.facts({'harness': 'claude', 'model': m})[:2], ['claude-sonnet-5-5 · from the role developer-4', 'medium · from the role developer-4'])
-        m.update(model='opus', own_model='opus')
-        self.assertEqual(self.facts({'harness': 'claude', 'model': m})[:2], ['opus · set for this bot', 'medium · from the role developer-4'], 'per field, not per bot')
-
-    def test_a_value_nobody_set_is_the_harness_default_and_nothing_more(self):
-        m = {'sets': True, 'model': None, 'effort': None, 'role': 'developer-4', 'efforts_offered': True}
-        self.assertEqual(self.facts({'harness': 'claude', 'model': m})[:2], ['harness default', 'harness default'])
-
-    def test_a_harness_the_board_does_not_set_says_so_by_name(self):
-        out = self.facts({'harness': 'copilot', 'model': {'sets': False, 'why': 'x'}})
-        self.assertEqual(out[0], 'harness default · the board does not set it for copilot')
-        self.assertEqual(out[1], 'harness default · the board does not set it for copilot')
-
-    def test_opencode_has_a_model_but_the_board_sets_no_effort(self):
-        m = {'sets': True, 'model': 'anthropic/claude-sonnet-5-5', 'effort': None, 'role': 'developer-4', 'own_model': 'anthropic/claude-sonnet-5-5'}
-        self.assertEqual(self.facts({'harness': 'opencode', 'model': m})[:2], ['anthropic/claude-sonnet-5-5 · set for this bot', 'harness default · not set by the board'])
-
-
 class Css(unittest.TestCase):
     def test_a_hidden_form_stays_hidden_and_the_model_field_is_a_phone_target(self):
         self.assertIn(".ws .form[hidden]{display:none}", workspace_web.WS_CSS)       # .dlg .form's flex beat `hidden`: the fields showed under "the role's default"

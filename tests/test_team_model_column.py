@@ -57,6 +57,17 @@ class CellWords(unittest.TestCase):
         self.assertEqual((c["l1"], c["l2"]), ("a/b", "opencode has no thinking level"))
 
 
+class Css(unittest.TestCase):
+    def test_the_wide_table_gives_the_buttons_and_the_tags_room_to_wrap(self):
+        """sage measured the table 60px past its card at 1100px (#1135): nowrap tags and one line of four buttons. The pixel check is below; these are the rules."""
+        css = workspace_web.WS_CSS
+        self.assertIn(".ws table.bots td.acts{white-space:normal;max-width:16em}", css)
+        self.assertIn(".ws table.bots td:nth-child(6){white-space:nowrap}", css)
+        self.assertNotIn("white-space:nowrap}.ws .mcell .unk", css)
+        src = css[css.index(".ws .mcell .src{"):]
+        self.assertNotIn("nowrap", src[:src.index("}")])
+
+
 class Board(unittest.TestCase):
     def setUp(self):
         try:
@@ -69,6 +80,7 @@ class Board(unittest.TestCase):
         self.stack.enter_context(patch.object(db, "DB_PATH", os.path.join(tmp, "board.db")))
         self.stack.enter_context(patch.object(db, "_local", threading.local()))
         self.client = self.stack.enter_context(TestClient(main.app))
+        usage.clear_last_models()
         self.addCleanup(lambda: hasattr(db._local, "conn") and db._local.conn.close())
         human = self.client.post("/api/agents", json={"handle": "op", "kind": "human"}).json()
         self.auth = {"Authorization": "Bearer " + human["token"]}
@@ -83,8 +95,13 @@ class Board(unittest.TestCase):
         with db._write_lock, db.conn() as c:
             for h, hn in (("ann", "claude"), ("bea", "claude"), ("cy", "opencode"), ("dot", "codex")):
                 c.execute("INSERT OR REPLACE INTO fleet_bots (handle, host, harness, run, set_by, set_at, profile, workspace) VALUES (?, 'box', ?, 1, 'op', ?, ?, 'aaa')",
-                          (h, hn, db.now(), "developer" if h != "bea" else "architect"))
+                          (h, hn, db.now(), "security-engineer" if h != "bea" else "user-advocate"))
             c.execute("INSERT INTO usage_runs (handle, run_id, harness, model, at, received_at) VALUES ('bea', 'r1', 'claude', 'claude-opus-5-5', '2026-12-04T00:00:00+00:00', '2026-12-04T00:00:00+00:00')")
+        with db._write_lock, db.conn() as c:       # each bot last posted 16 days ago: "Last active" is text, as on a real board
+            for h in ("ann", "bea", "cy", "dot"):
+                c.execute("INSERT INTO messages (board_id, agent_id, body, created_at) SELECT (SELECT id FROM boards LIMIT 1), id, 'x', '2026-11-25T00:00:00+00:00' FROM agents WHERE handle=?", (h,))
+        for h in ("ann", "cy"):
+            self.client.put(f"/api/fleet/bots/{h}/model", headers=self.auth, json={"model": "claude-sonnet-5-5" if h == "ann" else "anthropic/claude-sonnet-5-5", "effort": "medium" if h == "ann" else None})
         self.token = human["token"]
         pw = self.stack.enter_context(sync_playwright())
         self.browser = pw.chromium.launch()
@@ -110,11 +127,34 @@ class Board(unittest.TestCase):
         self.assertNotIn("last_model", bots["ann"], "the role sets a model: the last run is not told")
         self.assertNotIn("last_model", bots["dot"])
 
+    def test_only_a_human_reader_gets_the_last_reported_model(self):
+        bot = self.client.post("/api/agents", json={"handle": "eve", "kind": "claude-code", "workspace": "aaa"}).json()["token"]
+        for headers in ({"Authorization": "Bearer " + bot}, {}):
+            usage.clear_last_models()
+            hosts = self.client.get("/api/fleet", headers=headers).json()["hosts"]
+            self.assertTrue(all("last_model" not in b["model"] and "last_at" not in b["model"] for h in hosts for b in h["bots"]), headers)
+        usage.clear_last_models()
+        human = [b["model"] for h in self.client.get("/api/fleet", headers=self.auth).json()["hosts"] for b in h["bots"] if b["handle"] == "bea"][0]
+        self.assertEqual(human["last_model"], "claude-opus-5-5")
+
+    def test_two_reads_in_the_window_run_one_query(self):
+        usage.clear_last_models()
+        with patch.object(usage, "_last_models_query", wraps=usage._last_models_query) as q:
+            usage.last_models(); usage.last_models()
+            self.assertEqual(q.call_count, 1)
+            usage.clear_last_models(); usage.last_models()
+            self.assertEqual(q.call_count, 2)
+
+    def test_the_drawer_has_no_second_wording_of_the_model(self):
+        self.assertNotIn("modelFact", workspace_web.WS_JS)
+        self.assertNotIn("roleDefaultText", workspace_web.WS_JS)
+        self.assertNotIn("harness default", workspace_web.WS_JS.split("function modelCell(")[0].split("var MODELS")[-1])
+
     def test_the_wide_table_shows_each_bot_and_a_press_opens_the_dialog(self):
         page = self.page(1100)
         cells = {tr.query_selector("a.mono").inner_text(): tr.query_selector("td.model").inner_text() for tr in page.query_selector_all("table.bots tr:has(td.model)")}
         self.assertIn("sonnet", cells["@ann"])
-        self.assertIn("from the role", cells["@ann"])
+        self.assertIn("set for this bot", cells["@ann"])
         self.assertIn("claude-opus-5-5", cells["@bea"])
         self.assertIn("last run,", cells["@bea"], "the age of that run")
         self.assertIn("thinking not set", cells["@bea"])
@@ -127,8 +167,16 @@ class Board(unittest.TestCase):
         page.click("table.bots button.mcell >> nth=0")
         page.wait_for_selector(".dlg")
         self.assertIn("Model and thinking of @ann", page.inner_text(".dlg h3"))
-        self.assertIn("The same as every developer bot", page.inner_text(".dlg"))
+        self.assertIn("The same as every security-engineer bot", page.inner_text(".dlg"))
         self.assertEqual(len(page.query_selector_all("table.bots button.mcell")), 3, "codex has no button")
+
+    def test_the_table_stays_inside_its_card_at_1100_and_1280(self):
+        for w in (1100, 1280):
+            page = self.page(w)
+            r = page.evaluate("() => { const t = document.querySelector('table.bots').getBoundingClientRect(), c = document.querySelector('table.bots').closest('section').getBoundingClientRect(); return [t.right, c.right, document.documentElement.scrollWidth, innerWidth]; }")
+            self.assertLessEqual(r[0], r[1] + 1, "%dpx: table right %s, card right %s" % (w, r[0], r[1]))
+            rows = page.evaluate("() => [...document.querySelectorAll('table.bots tr:has(td.model)')].map(e => e.getBoundingClientRect().height)")
+            self.assertTrue(all(x < 130 for x in rows), rows)
 
     def test_the_phone_card_does_not_scroll_sideways_and_the_cell_is_a_44px_target(self):
         page = self.page(390, 800)

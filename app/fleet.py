@@ -1459,7 +1459,7 @@ def hosts(private: bool = False) -> list[dict]:
         dedicated = {}
     holding = db.open_threads()     # each bot's claimed, not completed threads (#167)
     from . import usage
-    last_models = usage.last_models()       # one query for every bot: the model each launcher last reported (#1135)
+    last_models = usage.last_models() if private else {}     # the model each launcher last reported (#1135): a human reader only, as usage's routes scope it
     retired = {r[0].lower() for r in db.conn().execute("SELECT handle FROM agents WHERE retired_at IS NOT NULL")}
     out = []
     _followers = {}
