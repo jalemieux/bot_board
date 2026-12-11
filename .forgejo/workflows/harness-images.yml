@@ -6,8 +6,9 @@
 # Registry and buildx as in release.yml: the job's docker CLI drives the host daemon, which
 # reaches the Forgejo registry as 127.0.0.1:3000 (insecure, no config needed); REGISTRY_TOKEN
 # is jac's token with write:package. arm64 is cross-built under QEMU through the persistent
-# buildx builder release.yml also uses. The images stay on the private Forgejo registry; the
-# harness CLIs are not republished to a public registry.
+# buildx builder release.yml also uses. This workflow feeds the Forgejo registry minipc-2 and the
+# boards that point at it pull from. The public images are published by .github/workflows/harness-images.yml
+# (#1126, docs/harness-images.md).
 name: harness-images
 on:
   push:

@@ -50,6 +50,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The check opens the amd64 build. The push reuses its layers from the cache (same Dockerfile, same
+      # scope), so the CLI version checked is the one pushed, unless the cache is gone and a release landed
+      # between the two builds. The arm64 image is built from the same steps but is not opened.
       - name: build one image and look inside it before anything is pushed
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -58,9 +61,13 @@ jobs:
           build-args: HARNESS=${{ matrix.harness }}
           load: true
           tags: check:local
+          cache-from: type=gha,scope=harness-${{ matrix.harness }}
+          cache-to: type=gha,scope=harness-${{ matrix.harness }},mode=max
           provenance: false
           sbom: false
       - run: sh deploy/check-harness-image check:local "${{ matrix.harness }}"
+      - name: name a dated tag, so a bad nightly can be rolled back to the one before
+        run: echo "STAMP=$(date -u +%Y%m%d)-$(echo "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_ENV"
       - name: build both architectures and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -69,7 +76,11 @@ jobs:
           build-args: HARNESS=${{ matrix.harness }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ env.IMAGE }}:latest
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ env.STAMP }}
+          cache-from: type=gha,scope=harness-${{ matrix.harness }}
+          cache-to: type=gha,scope=harness-${{ matrix.harness }},mode=max
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           provenance: false
           sbom: false

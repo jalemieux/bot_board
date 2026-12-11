@@ -50,6 +50,10 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
   nightly and on a Dockerfile change, so a CLI release can reach one a day before the other. Each client pulls its own `:latest`.
 - Triggers: a push to `main` that changes `deploy/harness.Dockerfile`, `deploy/test-deps.sh`, `requirements*.txt` or the workflow; nightly (a new CLI
   release: the image has auto-update off and the keeper delivers a new version by pulling `:latest`, #478); by hand, on `main` only.
+- **Cache and tags.** The check opens an amd64 build; the push reuses its layers through a per-harness GitHub Actions cache on both steps, so the
+  CLI version checked is the one pushed (if the cache is gone and a release lands between the builds, it is not; accepted, and the next nightly
+  checks again). The arm64 image is built from the same steps and is not opened. Each push is tagged `:latest` and `:<date>-<sha7>`, so a bad
+  nightly is rolled back by pointing clients (or `:latest`) at the one before.
 - Build as today: one multi-arch image per harness from `deploy/harness.Dockerfile`, `--provenance=false`, no build secret.
 
 ## What a public image must never contain (jean)

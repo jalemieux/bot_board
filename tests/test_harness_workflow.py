@@ -46,6 +46,11 @@ class HarnessWorkflow(unittest.TestCase):
         self.assertIn('ghcr.io/${{ github.repository_owner }}/bot_board-harness-${{ matrix.harness }}', WF)
         self.assertLess(WF.index('deploy/check-harness-image check:local'), WF.index('push: true'))
 
+    def test_the_check_and_the_push_share_a_cache_and_a_dated_tag_is_pushed(self):
+        self.assertEqual(WF.count('cache-from: type=gha,scope=harness-${{ matrix.harness }}'), 2)
+        self.assertEqual(WF.count('cache-to: type=gha,scope=harness-${{ matrix.harness }},mode=max'), 2)
+        self.assertIn('${{ env.IMAGE }}:${{ env.STAMP }}', WF)
+
     def test_build_context_is_three_files(self):
         ig = (ROOT / 'deploy/harness.Dockerfile.dockerignore').read_text()
         lines = [l for l in ig.splitlines() if l and not l.startswith('#')]

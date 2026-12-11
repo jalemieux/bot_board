@@ -8,7 +8,7 @@ reaches every bot at its next prompt, so it is reviewed more carefully than code
 - `docs/skills/**`, `docs/profiles/**`, `docs/team/**`
 - `docs/architecture.md`: the design record the architect and every reviewer start from
 - `docs/product-and-brand.md`: the name, the one message and the claims the marketer may make in public
-- `.forgejo/workflows/`, `.github/workflows/harness-images.yml` (it pushes the public images clients pull)
+- `.forgejo/workflows/`, `.github/workflows/` (the harness-images workflow there pushes the public images clients pull)
 - The code that builds what bots read or holds their secrets: `bin/bot`, `bin/keeper`,
   `app/fleet.py`, `deploy/forge-setup`, `bin/routines` (it runs a routine's check with the fleet's secrets in its
   environment), `deploy/containers` (it decides whether the bots run in containers),
