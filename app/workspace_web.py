@@ -1346,9 +1346,9 @@ function rolesView(w, roles, hosts, reload) {
         mpart.textContent = ''; mget = null;
         harnessModels().then(function (t) {
           var spec = t[harness.value];
-          if (!spec || !spec.sets) { mpart.appendChild(h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + harness.value}), harness.value + ' runs on its own default. The board cannot set a model or an effort for it.')); mown = false; return; }
+          if (!spec || !spec.sets) { mpart.appendChild(h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + harness.value}), harness.value + ' runs on its own default. The board cannot set a model or a thinking level for it.')); mown = false; return; }
           var pk = modelPick(spec, harness.value, '', ''); pk.node.hidden = !mown; mget = pk.values;
-          mpart.appendChild(h('fieldset', null, h('legend', {text: 'Model and effort'}),
+          mpart.appendChild(h('fieldset', null, h('legend', {text: 'Model and thinking'}),
             roleOrOwn('mdl-new', (role ? role.profile : profile.value || 'its role') + '\'s default, as set on the role.', mown ? 'own' : 'role', function (v) { mown = v === 'own'; pk.node.hidden = !mown; })));
           mpart.appendChild(pk.node);
         });
@@ -1365,7 +1365,7 @@ function rolesView(w, roles, hosts, reload) {
         var mv = mown && mget ? mget() : null;
         askBot(w, host.value, harness.value, name, runs.values())
           .then(function (r) { return mv && (mv.model || mv.effort) ? api('PUT', '/api/fleet/bots/' + encodeURIComponent(r.handle) + '/model', mv).then(function () { return r; }, function (e) { r.modelFailed = e.message; return r; }) : r; })
-          .then(function (r) { close(); said(askedLine(name, host.value) + (r.modelFailed ? ' Its model and effort were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
+          .then(function (r) { close(); said(askedLine(name, host.value) + (r.modelFailed ? ' Its model and thinking were not set (' + r.modelFailed + '): set them from its drawer.' : ''), !r.modelFailed); again(); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}] : []);
     }

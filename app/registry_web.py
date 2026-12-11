@@ -570,7 +570,7 @@ function profShipHtml(D) {
   try { note = sessionStorage.getItem('bb.shipnote:profile:' + p.name) || ''; sessionStorage.removeItem('bb.shipnote:profile:' + p.name); } catch (err) {}
   var word, text, tone = '', chip = '', diff = '', acts = '';
   var fields = D.shipped && (state === 4 || state === 5) ? roleDiff(D.shipped, p) : [];
-  if (state === 1) { word = 'From the product'; text = 'This is the file that ships with bot_board. A release changes it for every bot of this role on this board, including whether it takes new work. Its model and effort are set on this board and a release does not change them. Changing a field here makes this board\'s own version.'; }
+  if (state === 1) { word = 'From the product'; text = 'This is the file that ships with bot_board. A release changes it for every bot of this role on this board, including whether it takes new work. Its model and thinking are set on this board and a release does not change them. Changing a field here makes this board\'s own version.'; }
   else if (state === 2) { word = 'This board\'s own'; text = 'Made on this board. It has no shipped version.'; }
   else if (state === 6) { word = 'Cannot read the shipped file'; tone = ' st-amber';
     text = 'The board cannot read the file that ships with this role, so it does not know whether it changed. The bots read the text this board last saved. Nothing to decide here.'; }
