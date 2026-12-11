@@ -294,11 +294,6 @@ function shipState(skill) {
   if (st === 'differs') return 5;
   return 3;
 }
-function diffHtml(parts) {
-  return parts.map(function (l) {
-    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc(diffLine(l)) + '\n</span>';
-  }).join('');
-}
 function changedLines(shipped, own) { return lineDiff(shipped, own).filter(function (l) { return l.t !== 'ctx'; }).length; }
 function shipHtml(D) {
   var skill = D.skill, n = (D.bots || []).length, bots = n === 1 ? '1 bot on it reads' : n + ' bots on it read', state = shipState(skill), note = '';
@@ -568,13 +563,8 @@ function roleDiffHtml(fields, all) {
     return '<span class="gap">@@ ' + esc(f.name) + ' @@\n</span>' + diffHtml(parts);
   }).join('');
 }
-function diffHtml(parts) {
-  return parts.map(function (l) {
-    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc(diffLine(l)) + '\n</span>';
-  }).join('');
-}
 function profShipHtml(D) {
-  var p = D.profile, n = (D.bots || []).length, bots = n === 1 ? '1 bot of this role reads' : n + ' bots of this role read', state = profShipState(p), note = '';
+  var p = D.profile, n = (D.bots || []).length, bots = n === 0 ? '' : n === 1 ? ' 1 bot of this role reads' : ' ' + n + ' bots of this role read', state = profShipState(p), note = '';
   try { note = sessionStorage.getItem('bb.shipnote:profile:' + p.name) || ''; sessionStorage.removeItem('bb.shipnote:profile:' + p.name); } catch (err) {}
   var word, text, tone = '', chip = '', diff = '', acts = '';
   var fields = D.shipped && (state === 4 || state === 5) ? roleDiff(D.shipped, p) : [];
@@ -589,12 +579,12 @@ function profShipHtml(D) {
       + (p.shipped_state === 'same' ? ' Today it is the same as the shipped one.' : '');
     acts = '<button type="button" class="act quiet needs-me" data-ship="take">Take the shipped one</button>'; }
   else if (state === 4) { word = 'The shipped one changed since your edit'; tone = ' st-amber';
-    chip = D.shipped ? '<span class="chip">' + plural(fields.length, 'field') + ' differ</span>' : '';
-    text = 'This board uses your version, so a release does not reach the bots here. The product\'s version changed after you made yours. ' + bots + ' your version.';
+    chip = D.shipped ? '<span class="chip">' + (fields.length === 1 ? '1 field differs' : fields.length + ' fields differ') + '</span>' : '';
+    text = 'This board uses your version, so a release does not reach the bots here. The product\'s version changed after you made yours.' + (bots && bots + ' your version.');
     acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
   else { word = 'Differs from the shipped one'; tone = ' st-amber';
-    chip = D.shipped ? '<span class="chip">' + plural(fields.length, 'field') + ' differ</span>' : '';
-    text = 'This copy was here before roles could ship as files, and it is not the same as the shipped one. The board cannot tell whether someone edited it or it is out of date. Decide once. ' + bots + ' this copy.';
+    chip = D.shipped ? '<span class="chip">' + (fields.length === 1 ? '1 field differs' : fields.length + ' fields differ') + '</span>' : '';
+    text = 'This copy was here before roles could ship as files, and it is not the same as the shipped one. The board cannot tell whether someone edited it or it is out of date. Decide once.' + (bots && bots + ' this copy.');
     acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
   if (D.shipped && (state === 4 || state === 5)) {
     diff = '<details id="shipdiff"><summary>Show the difference</summary><p class="legend">- the shipped one · + this board\'s version</p><pre class="diff" tabindex="0" aria-label="the shipped role against this board\'s version">' + roleDiffHtml(fields, false) + '</pre>'
@@ -636,8 +626,8 @@ function wireProfShipped(P, D) {
       }
       var n = P.bots.length, tn = document.getElementById('shipdlg-tn');
       document.getElementById('shipdlg-h').textContent = 'Take the shipped version of ' + P.name + '?';
-      document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' of this role read the shipped text '
-        + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken. Your version stays in the history. Model and effort stay as they are.';
+      document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 0 ? 'No bot carries this role yet.' : (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' of this role read the shipped text '
+        + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken.') + ' Your version stays in the history. Model and effort stay as they are.';
       var was = D.profile.takes_new_work !== false, will = D.shipped ? D.shipped.takes_new_work !== false : was;
       tn.hidden = was === will; tn.textContent = was === will ? '' : 'This changes whether the role takes new work: from ' + (was ? 'yes to no' : 'no to yes') + '.';
       var go = document.getElementById('shipgo'); go.textContent = 'Take the shipped one'; go.disabled = false;
@@ -778,10 +768,9 @@ function loadProfile() {
   if (NAME === null) { showMissing(root, 'profile', {status: 404}); return; }
   var url = '/api/profiles/' + encodeURIComponent(NAME);
   call('GET', url).then(function (first) {
-    // the file, for the difference: only a role that has one to differ from (a failure leaves the block without it)
-    var st = first.profile.shipped_state;
+    // the file, for the difference and for the dialog's line about "takes new work": any role of the board's own that has a file (a failure leaves the block without it)
     return Promise.all([first, call('GET', url + '/history'), call('GET', '/api/skills'), call('GET', '/api/fleet'), call('GET', '/api/profiles'), call('GET', '/api/profiles/templates'), call('GET', '/api/fleet/models'),
-      st === 'shipped_changed' || st === 'differs' ? call('GET', url + '/shipped').catch(function () { return null; }) : null]);
+      first.profile.source === 'override' ? call('GET', url + '/shipped').catch(function () { return null; }) : null]);
   })
   .then(function (r) {
     var D = composeProfile(r), profile = D.profile, bots = D.bots;

@@ -1103,6 +1103,11 @@ function lineDiff(a, b) {
   return out;
 }
 function diffLine(l) { return (l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  ') + showHidden(l.s); }      // the text of one line of a diff, as both pages show it
+function diffHtml(parts) {      // the lines of a diff as spans, escaped; both registry pages show them (needs esc)
+  return parts.map(function (l) {
+    return l.t === 'gap' ? '<span class="gap">…\n</span>' : '<span class="' + l.t + '">' + esc(diffLine(l)) + '\n</span>';
+  }).join('');
+}
 function diffParts(oldText, newText) {
   var lines = lineDiff(oldText, newText), keep = lines.map(function () { return false; }), out = [], gap = false;
   lines.forEach(function (l, i) { if (l.t !== 'ctx') for (var k = Math.max(0, i - 2); k <= Math.min(lines.length - 1, i + 2); k++) keep[k] = true; });

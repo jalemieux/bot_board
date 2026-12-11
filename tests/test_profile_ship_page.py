@@ -83,7 +83,17 @@ class RoleShipPage(Base):
         self.assertIn('<span class="del">- Do the zeta work well.\n</span>', html); self.assertIn('<span class="add">+ Do the zeta work.\n</span>', html)
         self.assertIn('<span class="del">- yes\n</span>', html); self.assertIn('<span class="add">+ no\n</span>', html)
         self.assertIn('data-ship="take">Take the shipped one</button>', html); self.assertIn('data-ship="keep">Keep mine</button>', html)
-        self.assertIn('your version.', html)
+        self.assertNotIn('bots of this role read', html); self.assertNotIn('The 0 bots', html, 'no bot carries it: the sentence is left out, not a zero')
+
+    def test_the_page_loads_the_file_for_every_role_of_the_boards_own_that_has_one_and_for_no_other(self):
+        self.started(); self.mine(focus='Mine.', takes_new_work=True)          # state 3: the file has not moved, and takes_new_work differs
+        base = ['/api/profiles/zeta', '/api/profiles/zeta/history', '/api/skills', '/api/fleet', '/api/profiles', '/api/profiles/templates', '/api/fleet/models', '/api/me']
+        args = (registry_web.PROFILE_PAGE_JS, '/fleet/profiles/zeta', '')
+        regpages.smoke(*args, regpages.routes_for(self.client, base + ['/api/profiles/zeta/shipped']))
+        with self.assertRaises(AssertionError, msg='the dialog needs the file to name a change to takes new work'):
+            regpages.smoke(*args, regpages.routes_for(self.client, base))
+        registry.create_profile({'name': 'only-here', 'role': 'r'}, None)       # no file: nothing to ask for
+        regpages.smoke(registry_web.PROFILE_PAGE_JS, '/fleet/profiles/only-here', '', regpages.routes_for(self.client, [u.replace('zeta', 'only-here') for u in base]))
 
     def test_a_copy_with_no_record_says_decide_once(self):
         self.started(); self.mine(focus='Mine.')
@@ -91,7 +101,7 @@ class RoleShipPage(Base):
         html = self.page()
         self.assertIn('Differs from the shipped one', html)
         self.assertIn('This copy was here before roles could ship as files', html)
-        self.assertIn('<span class="chip">1 field differ</span>', html); self.assertIn('@@ focus @@', html)
+        self.assertIn('<span class="chip">1 field differs</span>', html); self.assertIn('@@ focus @@', html)
         self.assertIn('data-ship="keep">Keep mine</button>', html)
 
     def test_a_file_the_board_cannot_read_and_a_file_that_is_gone_say_nothing_to_decide(self):

@@ -58,6 +58,17 @@ assert.equal(reloaded, 1);
         self.run_js("take.click(); assert.equal(els['shipdlg-tn'].textContent, 'This changes whether the role takes new work: from yes to no.');",
                     D="{profile: {takes_new_work: true}, shipped: {takes_new_work: false}}")
 
+    def test_a_role_with_no_bot_says_so_in_the_dialog_and_not_zero_bots(self):
+        script_before = ""
+        r = subprocess.run(["node", "-e", FAKE + registry_web.PROFILE_PAGE_JS + """
+const assert = require('node:assert/strict');
+(async () => {
+wireProfShipped({name: 'zeta', revision: 4, bots: []}, {profile: {takes_new_work: true}, shipped: {takes_new_work: true}}); await tick();
+take.click();
+assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. No bot carries this role yet. Your version stays in the history. Model and effort stay as they are.');
+})().catch(e => { console.error(e); process.exit(1); });"""], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
     def test_keep_does_not_ask_and_leaves_a_line_for_the_reload(self):
         self.run_js("""
 keep.click(); await tick();
