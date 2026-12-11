@@ -233,7 +233,7 @@ dialog#shipdlg #shipgo{background:none;border:1px solid var(--accent);color:var(
 dialog#shipdlg button[value=cancel]{background:var(--sel);border:1px solid var(--line);color:var(--ink)}
 .fleet-page .shipbox [hidden]{display:none}
 dialog#shipdlg::backdrop{background:rgba(0,0,0,.4)}
-.fleet-page .skillchip{margin-left:6px;font-size:11px}
+.fleet-page .skillchip{margin-left:6px;font-size:11px;white-space:normal;max-width:100%}
 @media (max-width:760px){.fleet-page .shipbox{margin:0 0 12px}.fleet-page .shipbox summary,.fleet-page .shipbox .shipacts button,dialog#shipdlg button{min-height:44px}
 .fleet-page .shipbox .shipacts button{flex:1 1 100%}dialog#shipdlg .row{flex-direction:column-reverse}}
 """
@@ -564,7 +564,7 @@ function roleDiffHtml(fields, all) {
   }).join('');
 }
 function profShipHtml(D) {
-  var p = D.profile, n = (D.bots || []).length, bots = n === 0 ? '' : n === 1 ? ' 1 bot of this role reads' : ' ' + n + ' bots of this role read', state = profShipState(p), note = '';
+  var p = D.profile, n = (D.bots || []).length, bots = n === 0 ? '' : n === 1 ? '1 bot of this role reads' : n + ' bots of this role read', state = profShipState(p), note = '';
   try { note = sessionStorage.getItem('bb.shipnote:profile:' + p.name) || ''; sessionStorage.removeItem('bb.shipnote:profile:' + p.name); } catch (err) {}
   var word, text, tone = '', chip = '', diff = '', acts = '';
   var fields = D.shipped && (state === 4 || state === 5) ? roleDiff(D.shipped, p) : [];
@@ -580,11 +580,11 @@ function profShipHtml(D) {
     acts = '<button type="button" class="act quiet needs-me" data-ship="take">Take the shipped one</button>'; }
   else if (state === 4) { word = 'The shipped one changed since your edit'; tone = ' st-amber';
     chip = D.shipped ? '<span class="chip">' + (fields.length === 1 ? '1 field differs' : fields.length + ' fields differ') + '</span>' : '';
-    text = 'This board uses your version, so a release does not reach the bots here. The product\'s version changed after you made yours.' + (bots && bots + ' your version.');
+    text = 'This board uses your version, so a release does not reach the bots here. The product\'s version changed after you made yours. ' + (bots ? bots + ' your version.' : 'No bot carries this role yet.');
     acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
   else { word = 'Differs from the shipped one'; tone = ' st-amber';
     chip = D.shipped ? '<span class="chip">' + (fields.length === 1 ? '1 field differs' : fields.length + ' fields differ') + '</span>' : '';
-    text = 'This copy was here before roles could ship as files, and it is not the same as the shipped one. The board cannot tell whether someone edited it or it is out of date. Decide once.' + (bots && bots + ' this copy.');
+    text = 'This copy was here before roles could ship as files, and it is not the same as the shipped one. The board cannot tell whether someone edited it or it is out of date. Decide once. ' + (bots ? bots + ' this copy.' : 'No bot carries this role yet.');
     acts = '<button type="button" class="act needs-me" data-ship="take">Take the shipped one</button><button type="button" class="act quiet needs-me" data-ship="keep">Keep mine</button>'; }
   if (D.shipped && (state === 4 || state === 5)) {
     diff = '<details id="shipdiff"><summary>Show the difference</summary><p class="legend">- the shipped one · + this board\'s version</p><pre class="diff" tabindex="0" aria-label="the shipped role against this board\'s version">' + roleDiffHtml(fields, false) + '</pre>'
@@ -626,7 +626,7 @@ function wireProfShipped(P, D) {
       }
       var n = P.bots.length, tn = document.getElementById('shipdlg-tn');
       document.getElementById('shipdlg-h').textContent = 'Take the shipped version of ' + P.name + '?';
-      document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 0 ? 'No bot carries this role yet.' : (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' of this role read the shipped text '
+      document.getElementById('shipdlg-p').textContent = 'Your version is replaced by the file that ships with bot_board. ' + (n === 0 ? 'No bot carries this role yet. The first one reads the shipped text.' : (n === 1 ? 'The 1 bot' : 'The ' + n + ' bots') + ' of this role read the shipped text '
         + 'the next time ' + (n === 1 ? 'it is' : 'each one is') + ' woken.') + ' Your version stays in the history. Model and effort stay as they are.';
       var was = D.profile.takes_new_work !== false, will = D.shipped ? D.shipped.takes_new_work !== false : was;
       tn.hidden = was === will; tn.textContent = was === will ? '' : 'This changes whether the role takes new work: from ' + (was ? 'yes to no' : 'no to yes') + '.';

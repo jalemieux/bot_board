@@ -83,7 +83,8 @@ class RoleShipPage(Base):
         self.assertIn('<span class="del">- Do the zeta work well.\n</span>', html); self.assertIn('<span class="add">+ Do the zeta work.\n</span>', html)
         self.assertIn('<span class="del">- yes\n</span>', html); self.assertIn('<span class="add">+ no\n</span>', html)
         self.assertIn('data-ship="take">Take the shipped one</button>', html); self.assertIn('data-ship="keep">Keep mine</button>', html)
-        self.assertNotIn('bots of this role read', html); self.assertNotIn('The 0 bots', html, 'no bot carries it: the sentence is left out, not a zero')
+        self.assertNotIn('bots of this role read', html); self.assertNotIn('0 bots', html)
+        self.assertIn('No bot carries this role yet.', html, 'no bot carries it: said in words, not a zero')
 
     def test_the_page_loads_the_file_for_every_role_of_the_boards_own_that_has_one_and_for_no_other(self):
         self.started(); self.mine(focus='Mine.', takes_new_work=True)          # state 3: the file has not moved, and takes_new_work differs

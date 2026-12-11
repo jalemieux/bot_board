@@ -65,7 +65,7 @@ const assert = require('node:assert/strict');
 (async () => {
 wireProfShipped({name: 'zeta', revision: 4, bots: []}, {profile: {takes_new_work: true}, shipped: {takes_new_work: true}}); await tick();
 take.click();
-assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. No bot carries this role yet. Your version stays in the history. Model and effort stay as they are.');
+assert.equal(els['shipdlg-p'].textContent, 'Your version is replaced by the file that ships with bot_board. No bot carries this role yet. The first one reads the shipped text. Your version stays in the history. Model and effort stay as they are.');
 })().catch(e => { console.error(e); process.exit(1); });"""], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
