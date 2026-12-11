@@ -18,8 +18,9 @@ class ManagerNote(unittest.TestCase):
             self.skipTest("node is needed")
         js = workspace_web.WS_JS
         h = js[js.index("function h(tag, attrs)"):js.index("function api(")]
+        note = js[js.index("function note("):js.index("function field(")]          # the page's one answer line
         fn = js[js.index("var MANAGER ="):js.index("function rolesView(")]
-        script = FAKE + h + fn + """
+        script = FAKE + h + note + fn + """
 const assert = require('node:assert/strict');
 const tick = ms => new Promise(r => setTimeout(r, ms));
 const calls = []; let refuse = null;
@@ -46,7 +47,7 @@ const texts = el => el.textContent;
   assert.match(texts(el), /Asked for a workspace-manager bot\\. The keeper on minipc-2 starts it within a few seconds\\./);
   assert.equal(agained, 1); assert.ok(go.disabled, 'stays disabled until the section is redrawn');
   assert.deepEqual(said, [], 'the answer shows once, beside the button, not in the status line');
-  assert.ok(el.all('span').some(x => x.attrs['class'] === 'msg-ok'));
+  assert.ok(el.all('span').some(x => (x.attrs['class'] === 'msg-ok' || x.className === 'msg-ok')));
   const again = managerNote(w, [], [box('minipc-2')], mkctx(true));      // the section redrawn
   assert.match(texts(again), /Asked for a workspace-manager bot/); assert.ok(again.all('button')[0].attrs.disabled !== undefined || again.all('button')[0].disabled);
 })().catch(e => { console.error(e); process.exit(1); });
@@ -59,7 +60,7 @@ const texts = el => el.textContent;
   const el = managerNote(w, [], [box('minipc-2')], mkctx(true));
   const [go] = el.all('button'); go.click(); await tick(10);
   assert.ok(!go.disabled); assert.match(texts(el), /no machine named minipc-2 has reported/); assert.equal(agained, 0);
-  assert.deepEqual(said, []); assert.ok(el.all('span').some(x => x.attrs['class'] === 'msg-err'));
+  assert.deepEqual(said, []); assert.ok(el.all('span').some(x => (x.attrs['class'] === 'msg-err' || x.className === 'msg-err')));
 })().catch(e => { console.error(e); process.exit(1); });
 """)
 
@@ -80,7 +81,7 @@ assert.deepEqual(said[0], ['dialog', {role: 'Workspace manager', profile: 'works
   el.all('button')[0].click(); await tick(10);
   assert.equal(calls[0][2].host, 'lin');
   el = managerNote(w, [], [mac], mkctx(true));
-  assert.match(texts(el), /Starts on mac, on the machine itself, because mac has no container runtime, with claude\\./);
+  assert.match(texts(el), /Starts on mac with claude\\. mac has no container runtime, so the bot runs on the machine itself\\./);
   el.all('button')[0].click(); await tick(10);
   assert.equal(calls[1][2].host, 'mac');
   el = managerNote(w, [], [{name: 'plain'}], mkctx(true));        // a keeper that said nothing about a runtime
