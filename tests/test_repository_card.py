@@ -137,10 +137,10 @@ assert.equal(fj.textContent, 'events');
         css = workspace_web.WS_CSS
         self.assertIn(".ws .repo .ev .s.no{color:var(--warn)}", css)
 
-    def test_one_function_is_named_ago_on_the_page_and_the_cards_days_are_its_own(self):
+    def test_one_function_is_named_ago_on_the_page_and_the_card_uses_it(self):
         js = workspace_web.WS_JS
         self.assertEqual(js.count("function ago("), 1, "a second `ago` would silently replace the first (sage saw '3 d ago')")
-        self.assertIn("function daysAgo(", js)
+        self.assertNotIn("function daysAgo(", js, "the card's days are `ago`'s words (#1102)")
 
     def test_the_board_says_what_it_found_before_anything_is_linked(self):
         r = run(COMMON + """
@@ -166,7 +166,7 @@ await tick(20); calls.length = 0;
 detect['acme/site'] = {result: 'both', candidates: [
   {host: 'forgejo', repository: 'acme/site', pushed_at: new Date(Date.now() - 2 * 86400000).toISOString()}, {host: 'github', repository: 'acme/site', pushed_at: new Date(Date.now() - 21 * 86400000).toISOString()}]};
 await enter(input, 'acme/site', true);
-assert.ok(sec.textContent.includes('Found on both') && sec.textContent.includes('Last updated 2 days ago') && sec.textContent.includes('Last pushed 21 days ago'));
+assert.ok(sec.textContent.includes('Found on both') && sec.textContent.includes('Last updated 2 d ago') && sec.textContent.includes('Last pushed 21 d ago'));
 assert.equal(link.disabled, true, 'no guess');
 const radios = sec.all('input').filter(i => i.attrs.type === 'radio');
 assert.equal(radios.length, 2); radios[1].handlers.change();

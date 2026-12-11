@@ -988,15 +988,15 @@ aside.thread .compose{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 # The workspace switcher's menu (#643, #644), shared by the board page and the workspace page (#660): its rows, and how
 # it opens and closes. A page supplies the data and what choosing a workspace does.
 WS_SWITCHER_JS = r"""
-function wsEsc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+/*ESC*/
 // items: [{slug, label, n}] (n: what waits on you there); links: [{href, text, cls}] shown after the workspaces
 function wsRows(items, current, links) {
   return items.map(function (x) {
     var here = x.slug === current, n = here ? 0 : Number(x.n) || 0;
-    return '<li class="' + (here ? 'here' : '') + '"><button type="button" data-ws="' + wsEsc(x.slug) + '"' + (here ? ' aria-current="true"' : '') + '>' + wsEsc(x.label || x.slug) +
+    return '<li class="' + (here ? 'here' : '') + '"><button type="button" data-ws="' + esc(x.slug) + '"' + (here ? ' aria-current="true"' : '') + '>' + esc(x.label || x.slug) +
       (here ? '<span class="here-note">you are here</span>' : n ? '<span class="n ask" aria-label="' + n + ' waiting on you">' + n + '</span>' : '') + '</button></li>';
   }).join('') + (links || []).map(function (l) {
-    return '<li' + (l.cls ? ' class="' + wsEsc(l.cls) + '"' : '') + '><a href="' + wsEsc(l.href) + '">' + wsEsc(l.text) + '</a></li>';
+    return '<li' + (l.cls ? ' class="' + esc(l.cls) + '"' : '') + '><a href="' + esc(l.href) + '">' + esc(l.text) + '</a></li>';
   }).join('');
 }
 var WSW = null;      // the switcher drawn last: the document listeners act on it, once, however often a page draws one
@@ -1049,6 +1049,7 @@ function ago(iso, now) {
   return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago';
 }
 """
+WS_SWITCHER_JS = WS_SWITCHER_JS.replace("/*ESC*/", ESC_JS, 1)      # the switcher is on both the board page and the workspace page, so each gets esc from it
 ALERT_PARTS_JS = r"""
 // The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
 // and {href, text}. DOM is built with createElement and text nodes only; a link is made only when its target is a local path (`/` not followed by
@@ -1214,7 +1215,7 @@ if (hero) $('#herox').onclick = function(){ hero.hidden = true; save('bb.heroHid
 // ---------------------------------------------------------------- helpers
 function load(k, d){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
-/*ESC*/
+// esc: from WS_SWITCHER_JS, which the page's script starts with
 function el(html){ var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 function initials(h){
@@ -2665,7 +2666,7 @@ else fetch('/api/me', {headers: {'Authorization': 'Bearer ' + ME.token}}).then(f
 liveLoop();
 })();
 """
-APP_JS = APP_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
+APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 def hero_html(base: str) -> str:
@@ -3321,8 +3322,7 @@ function sEl(tag, attrs) {
   return n;
 }
 function secretWhen(iso) {
-  var d = new Date(iso), days = Math.floor((Date.now() - d.getTime()) / 86400000);
-  var rel = isNaN(days) ? iso : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
+  var d = new Date(iso), rel = ago(iso);
   var abs = isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
   return sEl('td', {'data-label': 'When', title: iso}, rel + (abs ? ' \\u00b7 ' + abs : ''));
 }

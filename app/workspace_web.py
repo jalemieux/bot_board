@@ -10,7 +10,7 @@ the board page, #660) are built as HTML with every value escaped.
 """
 from __future__ import annotations
 
-from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, ESC_JS, AGO_JS, DIFF_JS, DIFF_CSS
+from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, AGO_JS, DIFF_JS, DIFF_CSS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
 from .work_web import WORK_CSS, WORK_JS
 
@@ -527,12 +527,8 @@ function eventsRow(host, ev) {
   var st = eventsState(host, ev);
   return h('p', {'class': 'sub ev', role: 'status'}, h('span', {'class': 's ' + st[1], text: st[0]}), ' ', eventsLine(host, ev));
 }
-function daysAgo(iso) {      // not `ago`: the page already has one, for minutes and hours
-  var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
-  return isNaN(days) ? String(iso).slice(0, 10) : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
-}
 // Forgejo's repository has no push time: its last update stands for it
-function lastPush(c) { return c.pushed_at ? (c.host === 'forgejo' ? 'Last updated ' : 'Last pushed ') + daysAgo(c.pushed_at) : ''; }
+function lastPush(c) { return c.pushed_at ? (c.host === 'forgejo' ? 'Last updated ' : 'Last pushed ') + ago(c.pushed_at) : ''; }
 function clockOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
 // What the detect route found, in words, with a host badge. `choose` gets the one repository that may be linked, or nothing yet.
 // A manager who knows a Forgejo repository's name can still link it when the board could not find it (the forge down or without an
@@ -1418,7 +1414,7 @@ function newChannel(w) {
 }
 // ---- the knowledge base: a folder tree beside a reader --------------------------
 // Markdown is rendered from escaped text, so nothing a bot writes becomes markup.
-/*ESC*/
+// esc: from WS_SWITCHER_JS, which the page's script starts with
 function inline(t) {
   return esc(t)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -1636,7 +1632,7 @@ WS_CSS += ROUTINES_CSS + DIFF_CSS + WORK_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
 WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + WORK_JS + _ANCHOR, 1)
-WS_JS = WS_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*AGO*/", AGO_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
+WS_JS = WS_JS.replace("/*AGO*/", AGO_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
 
 
 def workspaces_page(name: str) -> str:

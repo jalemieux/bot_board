@@ -12,9 +12,10 @@ from app import registry_web, web, workspace_web
 
 
 class SharedEsc(unittest.TestCase):
-    SCRIPTS = {"board": web.APP_JS, "fleet": web.FLEET_JS, "roles/skills/profiles": registry_web.REG_COMMON_JS,
+    # a page's script as served: the board and the workspace page start with the switcher, which carries esc for both
+    SCRIPTS = {"board": web.WS_SWITCHER_JS + web.APP_JS, "fleet": web.FLEET_JS, "roles/skills/profiles": registry_web.REG_COMMON_JS,
                "skill": registry_web.SKILL_PAGE_JS, "profile": registry_web.PROFILE_PAGE_JS, "roles page": registry_web.ROLES_JS,
-               "new profile": registry_web.NEW_PROFILE_JS, "team and knowledge": workspace_web.WS_JS}
+               "new profile": registry_web.NEW_PROFILE_JS, "team and knowledge": web.WS_SWITCHER_JS + workspace_web.WS_JS}
 
     def test_each_script_has_the_one_definition_and_the_marker_is_gone(self):
         for name, js in self.SCRIPTS.items():
@@ -22,6 +23,7 @@ class SharedEsc(unittest.TestCase):
                 self.assertEqual(js.count(web.ESC_JS.strip()), 1)
                 self.assertEqual(len(re.findall(r"function esc\s*\(", js)), 1, "no second definition, in any spelling")
                 self.assertNotIn("/*ESC*/", js)
+                self.assertEqual(js.count("replace(/[&<>\"']/g"), 1, "no other function that escapes the same five characters, under any name")
 
     def test_each_script_that_shows_a_time_has_the_one_ago_in_sages_words(self):
         from app import usage_web
