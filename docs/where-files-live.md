@@ -135,16 +135,19 @@ the skill pages' "used by" read) and the role of each profile (`roles_of_profile
 
 **The move, once** (a `registry_meta` marker, as for skills): a row whose six fields equal its file after normalisation becomes
 `use_shipped = 1` with a revision; a row that differs stays an override with no recorded hash (`differs`) and shows drift. A row
-saved by hand is never touched: the test covers `workspace-manager` at revision 5, which a person saved. No row is deleted and no
-text is lost.
+that differs is never changed and one that equals its file is moved (nothing is lost, History keeps the row's text). Two tests: `workspace-manager`
+at revision 5, which a person saved, as it is (it equals the file: moved), and the same row with one word changed (it stays an
+override, `differs`). No row is deleted.
 
 **What a bot sees.** A profile's text reaches a bot in the guide the board composes for it, and `X-Agents-Revision` is a hash of
 that text, so a changed file moves it with no step by a person; the test asserts it. `GET /api/profiles/drift` lists the overrides
 that differ or whose file moved. `GET /api/profiles` and `/{name}` keep their fields and gain `source` (`shipped`, `override`,
 `mine`), `shipped_state` and `shipped_hash`.
 
-**Safety.** As for skills: only a name that passes `_check_name` reaches the filesystem, joined to the fixed directory; the file is
-read as text, never evaluated, a regular file inside `docs/profiles`, within the size cap; the two new routes sit behind the same
+**Safety.** As for skills, with a reader of its own: unit A adds a reader by name for profiles (`shipped_profile(name)`) and never passes a
+request's name to `_template(path)`, which has no guards. Only a name that passes `_check_name` reaches the filesystem, joined to the fixed
+directory; the file is read as text, never evaluated, a regular file inside `docs/profiles` (not a symlink), within the size cap, with the
+hash and the text from one read, and a file that does not parse is `unreadable`; the two new routes sit behind the same
 permission as `PUT /api/profiles/<name>` and are checked on the server.
 
 ## Rollout, and the issues it splits into
