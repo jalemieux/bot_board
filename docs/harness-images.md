@@ -38,9 +38,11 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
   with the job's own `GITHUB_TOKEN` and `permissions: packages: write` (limited to this repository), in an **environment limited to `main`**. No
   personal access token is needed (a classic one reaches every package its owner has). The Forgejo job keeps feeding minipc-2 and has no public
   push. If GitHub Actions is not wanted, the fallback is `release.yml`'s `GHCR_TOKEN` pattern, with the weaker scope said here.
-- **How `main` reaches GitHub.** Forgejo is the source; GitHub is a push mirror with sync off (`docs/forgejo-setup.md`: interval `0`,
-  `sync_on_commit: false`), so a person pushes `main` to it (or turns the sync on for `main` only) and the images lag `main` by as long as the
-  mirror does. GitHub refuses a push that adds or changes a file under `.github/workflows/` unless the pushing token has the `workflow` scope.
+- **How `main` reaches GitHub.** Forgejo is the source; GitHub is its push mirror. The mirror has synced since the cutover
+  (3 Nov); `docs/forgejo-setup.md` described the first set-up, with sync off, and says so. On 11 Dec GitHub's `main` and Forgejo's were the same commit,
+  and an earlier change to `.github/workflows/tests.yml` (#1067) had reached GitHub, which refuses such a push without the `workflow` scope, so the
+  mirror's credential already has it (wren, 29029; the mirror's own settings were not read). A new workflow file therefore reaches GitHub when it
+  merges here, and the images lag `main` by the mirror's delay.
 - **Conditions on the mirror and the job (jean).** The mirror's `main` is written only by that push; triggers are `push` (to `main`), `schedule` and
   `workflow_dispatch` only (never `pull_request` or `pull_request_target`); permissions are `contents: read` and `packages: write` and nothing
   else; the environment is limited to `main`; every action is pinned by commit SHA.
@@ -76,6 +78,6 @@ Each is reviewed by the architect and the security engineer on its commit; the k
 
 ## Open
 
-- **A person, once:** make the four GHCR packages public; create the `main`-only environment; give the mirror's token the `workflow` scope (or
-  add the workflow to GitHub by hand) and push `main` to the mirror.
+- **A person, once:** make the four GHCR packages public; create the `main`-only environment; check once that the mirror still syncs and that its credential has the `workflow` scope
+  (fine-grained, limited to the mirror repository, kept only as the mirror credential), or add the workflow to GitHub by hand.
 - **Whether to keep the Forgejo job's push to minipc-2.** It feeds the boards that set `BOT_HARNESS_REGISTRY` to it; the note keeps it.
