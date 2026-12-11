@@ -117,8 +117,9 @@ def _can_work() -> set:
     return out
 
 
-def _docs_only(files: list) -> bool:
-    return bool(files) and all(f.startswith("docs/") or f.endswith(".md") for f in files)
+def _docs_only(files: list, changed) -> bool:
+    """Only when every changed file was read (the forge pages its answer): the count read equals the pull request's `changed_files`."""
+    return bool(files) and changed == len(files) and all(f.startswith("docs/") or f.endswith(".md") for f in files)
 
 
 def assess(p: dict, required: list) -> dict:
@@ -134,7 +135,7 @@ def assess(p: dict, required: list) -> dict:
             reasons.append(f"the {role} said {r['verdict']}")
         elif not r["on_head"]:
             reasons.append(f"the {role}'s good is on {r['commit']}, not the head")
-    if p["ci"] == "none" and _docs_only(p["files"]):
+    if p["ci"] == "none" and _docs_only(p["files"], p.get("changed_files")):
         pass            # a docs-only change runs no CI: absence is not a failure
     elif p["ci"] != "success":
         reasons.append(f"CI is {p['ci']}")
@@ -188,13 +189,14 @@ def _fetch(ws, full: str) -> dict:
         owner = _label(x.get("labels"), "bot:")
         p = {"number": x["number"], "title": str(x.get("title") or "")[:120], "head": head, "owner": owner,
              "owner_can_work": owner.lower() in working, "thread": _label(x.get("labels"), "thread:"),
-             "mergeable": x.get("mergeable"), "updated": x.get("updated_at") or "", "reviews": {}, "files": [], "ci": "unknown"}
+             "mergeable": x.get("mergeable"), "changed_files": x.get("changed_files"), "updated": x.get("updated_at") or "", "reviews": {}, "files": [], "ci": "unknown"}
         try:
             if down or left() <= 1:
                 raise forge.ForgeError("not read: the forge did not answer" if down else "not read: the build ran out of time")
             t = min(5, left())
             p["reviews"] = latest_by_role(forge.pull_reviews(full, x["number"], timeout=t), roles, head)
-            p["files"] = [f.get("filename") for f in forge.pull_files(full, x["number"], timeout=min(5, max(left(), 1))) if isinstance(f, dict)][:FILES_CAP]
+            p["files"] = [f.get("filename") for f in forge.pull_files(full, x["number"], timeout=min(5, max(left(), 1))) if isinstance(f, dict)
+                          and isinstance(f.get("filename"), str)][:FILES_CAP]
             p["ci"] = _ci(full, head) if head else "unknown"
         except forge.ForgeError as e:
             p["error"] = str(e)[:160]

@@ -122,9 +122,10 @@ class Build(unittest.TestCase):
     def pull(self, **k):
         return mock.patch.object(forge, "open_pulls", lambda f, n, **kw: [dict({"number": 7, "head": {"sha": "h7"}, "mergeable": True, "labels": [{"name": "bot:bert"}]}, **k)])
 
-    def state(self, files=None, ci="none"):
+    def state(self, files=None, ci="none", changed=None):
         self.ci["h7"] = ci
-        with self.pull(), mock.patch.object(forge, "pull_files", lambda f, n, **k: [{"filename": x} for x in files]):
+        self.files = files
+        with self.pull(changed_files=changed if changed is not None else len(files)), mock.patch.object(forge, "pull_files", lambda f, n, **k: [{"filename": x} for x in files]):
             readiness.clear_cache()
             return readiness.build(self.ws)["pulls"][0]["assessment"]
 
@@ -132,6 +133,12 @@ class Build(unittest.TestCase):
         self.assertEqual(self.state(["docs/a.md", "README.md"])["state"], "owner merges")
         self.assertIn("CI is none", self.state(["docs/a.md", "app/x.py"])["reasons"])
         self.assertIn("CI is failure", self.state(["docs/a.md"], ci="failure")["reasons"])
+        self.assertIn("CI is none", self.state(["docs/a.md"], ci="none", changed=51)["reasons"], "a page of files short of the count is not docs-only")
+
+    def test_only_string_filenames_are_kept(self):
+        with self.pull(), mock.patch.object(forge, "pull_files", lambda f, n, **k: [{"filename": 5}, {"filename": "a.md"}, {}]):
+            readiness.clear_cache()
+            self.assertEqual(readiness.build(self.ws)["pulls"][0]["files"], ["a.md"])
 
     def test_mergeable_not_known_yet_is_a_reason(self):
         self.ci["h7"] = "success"
