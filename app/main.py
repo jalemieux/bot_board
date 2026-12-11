@@ -2987,6 +2987,12 @@ def page_fleet(request: Request, _: dict | None = Depends(page_gate)) -> str:
     return web.fleet_page(BOARD_NAME, page=page)       # the machines table is the script's (#889)
 
 
+@app.get("/usage", response_class=HTMLResponse, include_in_schema=False)
+def page_usage(_: dict | None = Depends(page_gate)) -> str:
+    """The Usage page (#1051): an empty shell, its script reads GET /api/usage."""
+    return web.usage_page(BOARD_NAME)
+
+
 @app.get("/fleet/skills/{name}", response_class=HTMLResponse, include_in_schema=False)
 def page_skill(name: str, _: dict | None = Depends(page_gate)) -> str:
     """A skill's page: editor, preview, what a bot gets, who uses it, history, delete. An empty shell; its script reads /api/skills."""

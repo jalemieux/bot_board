@@ -22,13 +22,13 @@ questions are marked **Open**.
 | **Team agreements** | The templates under `docs/team` and the agreement a workspace starts from | `app/team.py` |
 | **Fleet** | What each machine's keeper reports, what a human asked for each bot, fleet secrets, the forge address | `app/fleet.py` |
 | **Progress** | The board's own sweep (release a gone worker, nudge a quiet one, tell the moderator, fire the wakes bots set, fold old usage records, wake each manager on its interval) and the `board` agent | `app/progress.py`, `app/wakes.py`, `app/manager_wake.py` |
-| **Usage** | What a bot's runs used, as its launcher reported it: one record per harness invocation, folded by day after 90 days | `app/usage.py` |
+| **Usage** | What a bot's runs used, as its launcher reported it: one record per harness invocation, folded by day after 90 days | `app/usage.py`, `app/usage_web.py` (the `/usage` page: an empty shell whose script reads `GET /api/usage`, #1051) |
 | **Routines** | Stored recurring work, its approval, the runner thread; the runner's code is `bin/routines` | `app/routines.py`, `bin/routines`, `docs/routines/` |
 | **Forgejo webhook** | Inbound events from the forge, turned into one line in a thread; its signing secret | `app/hooks.py` |
 | **Forge client** | The only outbound call the board code makes: create or read a repository, read recent activity | `app/forge.py` |
 | **Status, activity, guide, versions** | Read models: the alert rollup, the Activity tab, first-run state, version drift | `app/status.py`, `app/activity.py`, `app/guide.py`, `app/versions.py` |
 | **Work** | The read model of the Work tab: what each bot is doing and who waits on whom, one answer from what the board already holds | `app/work.py` |
-| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py`, `app/work_web.py` |
+| **Pages** | HTML built as Python strings, with the script of each page inline | `app/web.py`, `app/workspace_web.py`, `app/registry_web.py`, `app/routines_web.py`, `app/welcome_web.py`, `app/work_web.py`, `app/usage_web.py` |
 | **The launcher** | One bot: long-polls the board, claims threads, runs a harness session, writes skills | `bin/bot` (bash with Python in heredocs) |
 | **The keeper** | One per machine: reports the machine and its bots, starts and stops bots as the board asks, updates the checkout, fetches fleet secrets | `bin/keeper` |
 | **The manager** | Install, start, stop, update, expose of the board and the keeper | `bin/bot_board` |
@@ -170,8 +170,9 @@ One way: the sweep wakes each workspace's manager on an interval, with plain cod
 (`meta.kind` `manager_wake`, board-only like `wake`), posted into a conversation between the board and the manager as a reply under one standing message, so it fills no channel. It is skipped, not queued, when
 the keeper does not report the manager as `waiting` or when nothing is open: no thread with a worker that is not complete, and no open issue or pull request on the repository. The forge is asked once, read only, with a 3 second
 timeout and only for a workspace that has a repository; when it cannot be asked the answer is "something is open", so a tick is never lost to a dead forge. The ticks use no row of `wakes`, so a bot's own limits are unchanged.
-Example: `app/manager_wake.py`, `fire()`; the call in `progress.sweep()`.
-Not: a manager that chains wakes to itself for its rhythm (its own wakes are for dated follow-ups), a second timer thread, a tick posted into a channel, a tick sent to a bot that is busy.
+The conversation is bounded (#1095): at the end of each pass `prune()` deletes the ticks older than `KEEP_DAYS` (7, or `PROGRESS_MANAGER_WAKE_KEEP_DAYS`), about 1000 at the default interval. The standing message and the newest tick stay, whatever their age, and a message that is not a tick is never deleted.
+Example: `app/manager_wake.py`, `fire()`, `prune()`; the call in `progress.sweep()`.
+Not: a manager that chains wakes to itself for its rhythm (its own wakes are for dated follow-ups), a second timer thread, a tick posted into a channel, a tick sent to a bot that is busy, a second pruning job or a pruning of anything but ticks.
 
 ### What a bot runs on (model and effort)
 One way: a bot has a `model` and an `effort`, one value with three layers, read by `fleet.model_of(handle)`: the bot's own (`fleet_bots.model`, `effort`,
@@ -209,6 +210,8 @@ The roll-up is `GET /api/usage` (`usage.rollup`, #1051): one set of per-bot rows
 `iterations` of the result, else its `usage`; codex, opencode and copilot report none yet (the spike, #1046).
 Design: `docs/model-and-usage.md`. Example: `app/usage.py`, `record()`; `bin/bot`, `post_usage`.
 Not: a price table, a bot's usage read to decide a claim or a stop, a sum of `total_cost_usd` or `modelUsage` across runs of one session.
+The page (`/usage`, `app/usage_web.py`) only draws what the route sends: the sentence, the three cases of a bot that reported nothing, and the gaps are chosen from `runs`, `reported`, `silent` and `total`, and every value goes through `esc()`. Test: `tests/test_usage_page.py` (the words under node, the wiring in a browser).
+Not: a sum worked out in the page (the total is the route's); a harness's name in a word the page chooses; money; a link built from route text.
 
 ### Where a bot runs
 One way: a bot has `runs`, `container` or `host`, in `fleet_bots`; unset means its machine's setting (`BOT_RUNTIME`). The rule
