@@ -997,26 +997,26 @@ function modelFact(b, which) {
   return v + ' · ' + (own && own === v ? 'set for this bot' : 'from the role ' + (m.role || ''));
 }
 // What the "Model and thinking" cell of the bots table says (#1135), as data the page draws: {codex: true} for a harness the board does not set (one sentence,
-// no button), else {l1, tag1, l2, tag2, unknown}. Where the board does not know the model it says so, and a launcher's report is "its last run used it"
-// (a stopped bot: "last run, 7 d ago"), never "default" alone.
+// no button), else {l1, tag1, l2, tag2, unknown}. Where the board does not know the model it says so, and a launcher's report is "last run, 3 h ago"
+// (always with its age: "last run, 3 h ago"), never "default" alone.
 function modelCell(b, up) {
   var m = b.model || {}, harness = b.harness || 'its harness';
   if (!m.sets) return {fixed: harness + ' chooses', note: 'The board does not set the model for ' + harness + '.'};
-  var out = {l1: '', tag1: '', l2: '', tag2: '', unknown: false};
+  var out = {l1: '', tag1: '', l2: '', tag2: '', unknown: false, l2unknown: false};
   if (m.model) { out.l1 = m.model; out.tag1 = m.own_model && m.own_model === m.model ? 'set for this bot' : 'from the role'; }
-  else if (m.last_model) { out.l1 = m.last_model; out.tag1 = up ? 'its last run used it' : 'last run, ' + ago(m.last_at); }
+  else if (m.last_model) { out.l1 = m.last_model; out.tag1 = 'last run, ' + ago(m.last_at); }
   else { out.l1 = 'Not set. Its harness decides.'; out.unknown = true; }
   if (!m.efforts_offered) out.l2 = harness + ' has no thinking level';
   else if (m.effort) { out.l2 = 'thinking ' + m.effort; out.tag2 = m.own_effort && m.own_effort === m.effort ? 'set for this bot' : 'from the role'; }
-  else out.l2 = 'thinking not set';
+  else { out.l2 = 'thinking'; out.l2unknown = true; }
   return out;
 }
 function modelCellNode(b, up, ctx) {
   var c = modelCell(b, up), name = '@' + b.handle;
   if (c.fixed) return h('span', {'class': 'mcell fixed'}, h('b', {text: c.fixed}), h('span', {'class': 'l2', text: c.note}));
   var l1 = c.unknown ? h('span', {'class': 'unk', text: c.l1}) : h('span', null, h('b', {text: c.l1}), ' ', h('span', {'class': 'src', text: c.tag1}));
-  var l2 = h('span', {'class': 'l2'}, c.l2, c.tag2 ? ' ' : '', c.tag2 ? h('span', {'class': 'src', text: c.tag2}) : '');
-  var el = h('button', {type: 'button', 'class': 'mcell', 'aria-label': 'Model and thinking of ' + name + ': ' + (c.unknown ? 'not set' : c.l1) + ', ' + c.l2 + '. Change it.',
+  var l2 = h('span', {'class': 'l2'}, c.l2, c.l2unknown ? ' ' : '', c.l2unknown ? h('i', {'class': 'unk', text: 'not set'}) : '', c.tag2 ? ' ' : '', c.tag2 ? h('span', {'class': 'src', text: c.tag2}) : '');
+  var el = h('button', {type: 'button', 'class': 'mcell', 'aria-label': 'Model and thinking of ' + name + ': ' + (c.unknown ? 'not set' : c.l1) + ', ' + c.l2 + (c.l2unknown ? ' not set' : '') + '. Change it.',
                         disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'}, l1, l2);
   el.addEventListener('click', function () { modelDialog(b, '/api/fleet/bots/' + encodeURIComponent(b.handle), ctx); });
   return el;

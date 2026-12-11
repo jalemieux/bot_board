@@ -666,7 +666,7 @@ def model_view(handle: str, followers: dict | None = None, last: tuple | None = 
     board sets this harness at all, with its sentence when it does not. The lists come from harness_models, not from here. `followers` is
     role_followers(profile) when the caller has it already (hosts() asks once per profile). `last` is (model, time) of the latest run whose launcher
     reported a model (usage.last_models, #1135): given only for a bot of a harness the board sets, and only used when the board sets no model for
-    the bot, so a page can say "its last run used it" instead of "default"."""
+    the bot, so a page can say "last run, 3 h ago" instead of "default"."""
     from . import registry
     row = db.conn().execute("SELECT harness, profile, model, effort FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
     if row is None:
