@@ -1100,13 +1100,13 @@ def shipped_profile(name: str) -> dict | None:
         return hit[2]
     found = None
     try:
-        with open(path, "rb") as fh:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as fh:       # not a link swapped in since the lstat
             raw = fh.read(MAX_BODY + 4097)
         t = _parse_template(raw.decode("utf-8"), name)
         skills, seen = [], set()
         for sk in t["skills"]:
             n = str(sk.get("name", "")).strip().lower()
-            if NAME_RE.match(n) and n != "drift" and n not in seen:      # a skill the board lacks is skipped at read, as resolve() does
+            if NAME_RE.match(n) and n != "drift" and n not in seen:      # a skill the board lacks stays listed: resolve() skips it at read
                 seen.add(n)
                 skills.append({"name": n, "mandatory": bool(sk.get("mandatory"))})
         if (t["name"] == name and t["role"] and all(len(t[k]) <= 4000 for k in FIELDS) and len(raw) <= MAX_BODY):
@@ -1262,7 +1262,8 @@ def _decide_profile(name: str, base_revision: int, action: str, reason: str, age
         revision, at = row["revision"] + 1, db.now()
         if action == "keep":
             if items[0]["shipped_state"] not in ("differs", "shipped_changed"):
-                raise Conflict("nothing to keep: the shipped file has not changed since this edit")
+                raise Conflict("nothing to keep: the board's text equals the shipped file, so take the shipped one to serve it" if items[0]["shipped_state"] == "same"
+                               else "nothing to keep: the shipped file has not changed since this edit")
             c.execute("UPDATE profiles SET shipped_hash=?, revision=? WHERE name=?", (ship["hash"], revision, row["name"]))
             _record(c, row["name"], revision, {k: row[k] for k in FIELDS}, json.loads(row["skills"] or "[]"), bool(row["takes_new_work"]),
                     reason or f"kept against the shipped file as of {ship['hash'][:8]}", agent, at)

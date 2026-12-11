@@ -18,7 +18,7 @@ by every bot at its next prompt, so review the text like code that runs everywhe
 4. **Say the blast radius.** Which bots, which workspaces, from when.
 5. **Say how it reaches them.** `AGENTS.md` reaches bots when the board is rebuilt. A skill or a
    profile nobody overrode on a board reaches it when the board's checkout updates: it is read from its file. One a board
-   overrode keeps its own text until a person takes the shipped one (the page says the file moved). That includes a profile's
+   overrode keeps its own text until a person takes the shipped one (`GET /api/skills/drift` and `GET /api/profiles/drift` list it; `take-shipped` and `keep` decide a profile; the Roles page will show it in a later unit, #1123 B). That includes a profile's
    `takes_new_work`, so a change to it changes every board that did not override the profile. Name the step, or say that it is missing.
 6. **Smallest change.** A rule spelled in a new place is a copy that will drift. Link to the
    one that exists.

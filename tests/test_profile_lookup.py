@@ -107,6 +107,15 @@ class ProfileLookup(Base):
         self.assertEqual(status('take-shipped', {'base_revision': 3}, self.human), 409, 'the shipped one already')
         self.assertEqual(status('keep', {'base_revision': 3}, self.human), 409)
 
+    def test_keep_on_a_text_equal_to_the_file_says_to_take_it(self):
+        self.started()
+        same = {'role': 'Keeps the zeta.', 'responsibilities': 'Do the zeta work, wrapped at eighty columns.', 'focus': 'Small steps.', 'avoid': 'Big ones.',
+                'skills': [{'name': 'github-lifecycle'}], 'takes_new_work': False}
+        out = self.call('PUT', '/api/profiles/zeta', {**same, 'base_revision': 1, 'reason': 'same'}, auth=self.human)['profile']
+        self.assertEqual(out['shipped_state'], 'same')
+        r = self.client.post('/api/profiles/zeta/keep', json={'base_revision': 2}, headers=self.human)
+        self.assertEqual(r.status_code, 409); self.assertIn('take the shipped one', r.text)
+
     def test_the_move_changes_a_row_equal_to_its_file_and_never_one_that_differs(self):
         self.ship(); self.ship(FILE.replace('zeta', 'omega'), 'omega')
         same = {'role': 'Keeps the zeta.', 'responsibilities': 'Do the zeta work, wrapped at eighty columns.', 'focus': 'Small steps.', 'avoid': 'Big ones.',
