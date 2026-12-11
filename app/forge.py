@@ -8,6 +8,7 @@ repository (docs/workspace-repository.md). The board holds a token that can writ
   token is, whether it sees a repository). Every one goes through `_call`, the one place the token is attached."""
 from __future__ import annotations
 
+import re
 import threading
 import time
 import urllib.parse
@@ -303,6 +304,35 @@ def recent_activity(full_name: str, since: str, timeout: float | None = None) ->
         if isinstance(p, dict) and _after(p.get("updated_at"), since) and isinstance(p.get("number"), int):
             reviews[p["number"]] = _list(full_name, f"/pulls/{p['number']}/reviews", timeout)
     return {"pulls": pulls, "issues": issues, "commits": commits, "reviews": reviews}
+
+
+def _get_list(full_name: str, tail: str, timeout: float):
+    status, data = _call("GET", _repo_path(full_name, tail), read=True, timeout=timeout)
+    if status != 200 or not isinstance(data, (list, dict)):
+        raise ForgeError(f"the forge answered {status} for a read of {tail.split('?')[0].rsplit('/', 1)[-1]}")
+    return data
+
+
+def open_pulls(full_name: str, limit: int = 30, timeout: float = 5) -> list:
+    """The open pull requests, newest update first, at most `limit` (#1106). Raw forge objects; read only."""
+    return _get_list(full_name, "/pulls?" + urllib.parse.urlencode({"state": "open", "sort": "recentupdate", "limit": int(limit)}), timeout)
+
+
+def pull_reviews(full_name: str, number: int, timeout: float = 5) -> list:
+    """Every review of one pull request, raw (#1106). `number` is an integer: nothing a caller holds reaches the path."""
+    return _get_list(full_name, f"/pulls/{int(number)}/reviews?limit=50", timeout)
+
+
+def pull_files(full_name: str, number: int, timeout: float = 5) -> list:
+    """The files one pull request changes, raw (#1106)."""
+    return _get_list(full_name, f"/pulls/{int(number)}/files?limit=100", timeout)
+
+
+def commit_status(full_name: str, sha: str, timeout: float = 5) -> dict:
+    """The combined CI status of a commit, raw (#1106). `sha` must be hex."""
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", str(sha or "")):
+        raise ForgeError("not a commit id")
+    return _get_list(full_name, f"/commits/{sha}/status", timeout)
 
 
 def open_for_thread(full_name: str, thread_id: int, timeout: float | None = None) -> list[dict]:
