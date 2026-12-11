@@ -137,6 +137,12 @@ class RoleShipPage(Base):
         row = html.split('id="profile-omega"')[1].split('</tr>')[0]
         self.assertNotIn('skillchip', row, 'a role served from its file has no chip')
 
+    def test_the_state_chip_wraps_in_the_roles_table_which_makes_its_chips_nowrap(self):
+        from app import web
+        self.assertIn(".fleet-page table.profiles .chip{white-space:nowrap}", web.FLEET_CSS, 'the rule the chip must outweigh')
+        self.assertIn(".fleet-page table.profiles .skillchip{white-space:normal;max-width:100%}", registry_web.REG_CSS)
+        self.assertIn(".fleet-page table.profiles td.who{white-space:normal}", registry_web.REG_CSS)
+
     def test_the_route_gives_the_file_as_the_six_fields_and_says_404_for_none(self):
         self.started()
         d = self.client.get('/api/profiles/zeta/shipped').json()

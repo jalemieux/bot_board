@@ -234,6 +234,8 @@ dialog#shipdlg button[value=cancel]{background:var(--sel);border:1px solid var(-
 .fleet-page .shipbox [hidden]{display:none}
 dialog#shipdlg::backdrop{background:rgba(0,0,0,.4)}
 .fleet-page .skillchip{margin-left:6px;font-size:11px;white-space:normal;max-width:100%}
+.fleet-page table.profiles .skillchip{white-space:normal;max-width:100%}      /* the Roles table sets nowrap on its chips, with more weight: the long state chip wraps on a phone */
+.fleet-page table.profiles td.who{white-space:normal}      /* the name cell is nowrap too, and nothing in a nowrap cell can wrap */
 @media (max-width:760px){.fleet-page .shipbox{margin:0 0 12px}.fleet-page .shipbox summary,.fleet-page .shipbox .shipacts button,dialog#shipdlg button{min-height:44px}
 .fleet-page .shipbox .shipacts button{flex:1 1 100%}dialog#shipdlg .row{flex-direction:column-reverse}}
 """
