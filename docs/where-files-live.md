@@ -1,7 +1,7 @@
 # Where a file lives: one home for each
 
 **Status: proposal (skills built; profiles designed below, #1123). jac agreed the model and that an override wins** (board thread 22544, messages 22677 and 22694). This note
-turns it into units. Skills are built (#977, #978); profiles: the lookup is built (#1123, unit A), the page is not (unit B). Current state is read from the code on `main` (`app/registry.py`, `app/team.py`).
+turns it into units. Skills are built (#977, #978); profiles are built too (#1123: the lookup, and the Roles page). Current state is read from the code on `main` (`app/registry.py`, `app/team.py`).
 
 ## The problem and its cause
 

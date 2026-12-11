@@ -202,7 +202,8 @@ class RegistryPages(unittest.TestCase):
         self.assertIn('name="mandatory" value="github-lifecycle" aria-label="github-lifecycle mandatory"> read', page)   # neither is mandatory on the seed (#394)
         self.assertIn('name="skill" value="release-notes" aria-label="include release-notes">', page)
         self.assertIn('name="reason" required', page)
-        self.assertIn("Save as rev 2", page)
+        self.assertIn("Save as this board's own version", page)      # a seeded role is served from its file (#1123): no revision number describes its text
+        self.assertRegex(page, r'<div class="right">shipped · [0-9a-f]{8} · ')
         self.assertIn("History · 1", page)
         self.assertIn("Bots with this profile · 1", page)
         self.assertIn('<a href="/a/jane">@jane</a>', page)
@@ -212,7 +213,7 @@ class RegistryPages(unittest.TestCase):
         self.assertIn("from the shipped developer template", page)
         self.assertIn('data-name="developer" disabled>Delete this profile</button>', page)
         self.assertIn("Not while 1 bot carries it.", page)
-        self.assertEqual(page.count("<form"), 2)        # the edit form, and the default model and effort (#1049)
+        self.assertEqual(page.count("<form"), 3)        # the edit form, the default model and effort (#1049), and the dialog of "Take the shipped one" (#1123)
         self.assertEqual(self.client.get("/api/profiles/nope").status_code, 404)
         # saved: the page shows the new revision, the dropped skill unticked, and the history grown
         self.client.put("/api/profiles/developer", headers=self.human, json={
@@ -313,7 +314,7 @@ class RegistryPages(unittest.TestCase):
         self.assertIn("<h1>release-notes</h1>", page)
         prof = "/api/profiles/developer"
         page = regpages.smoke(registry_web.PROFILE_PAGE_JS, "/fleet/profiles/developer", "", regpages.routes_for(c, [
-            prof, prof + "/history", "/api/skills", "/api/fleet", "/api/profiles", "/api/profiles/templates", "/api/fleet/models"]))
+            prof, prof + "/history", "/api/skills", "/api/fleet", "/api/profiles", "/api/profiles/templates", "/api/fleet/models", "/api/me"]))
         self.assertIn("<h1>developer</h1>", page)
         page = regpages.smoke(registry_web.ROLES_JS, "/roles", "", regpages.routes_for(c, ["/api/profiles", "/api/fleet", "/api/profiles/templates"]), root="roles-root")
         self.assertIn("Roles · ", page)

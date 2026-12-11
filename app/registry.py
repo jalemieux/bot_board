@@ -553,7 +553,8 @@ def _serving_rows(where: str, params: tuple = ()) -> list[dict]:
         if row["use_shipped"] and ship:
             serve, source, state, token = _shipped_view(ship), "shipped", "shipped", "shipped:" + hash8
         elif row["use_shipped"]:
-            source, state = "shipped", "unreadable"          # the row's last text, written at the move or the last take
+            # the row's last text, written at the move or the last take: "removed" when the product no longer ships the file, "unreadable" when it is there and not served
+            source, state = "shipped", "unreadable" if present else "removed"
         elif ship:
             source, state = "override", profile_state(row, ship)
         else:

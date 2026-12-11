@@ -153,7 +153,7 @@ class ProfileLookup(Base):
         self.started()
         (Path(self.dir.name) / 'zeta.md').unlink()
         p = self.profile()
-        self.assertEqual((p['source'], p['shipped_state'], p['role'], p['token']), ('shipped', 'unreadable', 'Keeps the zeta.', 1), 'the text written when it arrived')
+        self.assertEqual((p['source'], p['shipped_state'], p['role'], p['token']), ('shipped', 'removed', 'Keeps the zeta.', 1), 'the text written when it arrived; the file is gone')
         self.ship(FILE.replace('Keeps the zeta.', ''))            # no role: not served
         self.assertEqual(self.profile()['shipped_state'], 'unreadable')
         self.ship('---\nname: other\nrole: x\n---\n')              # a name that is not its file's

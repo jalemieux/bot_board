@@ -20,7 +20,7 @@ names the key files the change touches and the ones read for a contradiction. Th
 `review-instructions` skill. The human is not a gate for it.
 
 A merge delivers a change to a skill or a profile to every board that has not overridden it, at the board's next update
-(`docs/where-files-live.md`); a board that overrode it keeps its own text until a person takes the shipped one (the drift lists say which). The review
+(`docs/where-files-live.md`); a board that overrode it keeps its own text until a person takes the shipped one (the skill's or role's page, and the drift lists, say which). The review
 names which of the two applies, and that a change to a profile's `takes_new_work` reaches every board that did not override it.
 
 To add or remove a file here, open a pull request. This list is itself a key file.
