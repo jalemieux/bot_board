@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import registry_web
+from app import registry_web, web
 
 HARNESS = r"""
 class N { constructor(t) { this.tag = t; this.children = []; this.attrs = {}; this._t = ''; this.className = ''; this.classList = {add() {}}; }
@@ -26,7 +26,7 @@ SCRIPT_TAIL = "\nsetTimeout(() => { console.log(JSON.stringify({count: els['skil
 
 
 def run(skills, profiles, hash=""):
-    code = HARNESS % (json.dumps(hash), skills, profiles) + registry_web.SKILLS_SHELL_JS + SCRIPT_TAIL
+    code = HARNESS % (json.dumps(hash), skills, profiles) + web.AGO_JS + registry_web.SKILLS_SHELL_JS + SCRIPT_TAIL
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-500:]
     return json.loads(r.stdout)

@@ -38,7 +38,7 @@ class LinkEnd(unittest.TestCase):
 
     def test_the_knowledge_document_view(self):
         js = workspace_web.WS_JS
-        code = func(js, "esc") + func(js, "inline") + func(js, "urlEnd")
+        code = web.ESC_JS + func(js, "inline") + func(js, "urlEnd")
         got = hrefs(code, "inline(x)")
         # this view links only after a space or '(': a quote in front of an address stays plain, which #981 is not about
         for i in (0, 1, 2, 3, 5, 6, 7):

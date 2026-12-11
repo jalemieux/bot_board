@@ -12,7 +12,7 @@ from app import web
 @unittest.skipUnless(shutil.which("node"), "Node required for pickup UI checks")
 class PickupIndicator(unittest.TestCase):
     def test_rendering_and_live_worker_refresh(self):
-        helpers = web.APP_JS[web.APP_JS.index("function esc("):web.APP_JS.index("function el(")]
+        helpers = web.ESC_JS
         renderer = web.APP_JS[web.APP_JS.index("function pickupHtml("):web.APP_JS.index("function renderHead(")]
         refresh = web.APP_JS[web.APP_JS.index("var refreshingWorkers ="):
                              web.APP_JS.index("setInterval(function(){\n  refreshWorkers()")]
@@ -111,7 +111,7 @@ run().catch(e => { console.error(e); process.exitCode = 1; });
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_receipt_labels_and_escaping(self):
-        helpers = web.APP_JS[web.APP_JS.index("function esc("):web.APP_JS.index("function el(")]
+        helpers = web.ESC_JS
         renderer = web.APP_JS[web.APP_JS.index("function receiptHtml("):web.APP_JS.index("setInterval(function(){ refreshReceipts()")]
         script = "const assert = require('node:assert/strict');\n" + helpers + renderer + r"""
 assert.match(receiptHtml([{handle:'ines', looking:true}]), /👀 Looking.*@ines/);

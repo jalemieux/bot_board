@@ -2,6 +2,7 @@
 launchers reported it. The route sends the rows and the totals (`GET /api/usage`); this script draws them and decides nothing. Every value
 from the route goes on the page through esc(); no link is built from route text.
 USAGE_PURE_JS is functions of the data alone (a test runs them under node); USAGE_JS is the wiring."""
+from .web import AGO_JS, ESC_JS
 
 USAGE_CSS = """
 .usage-page{max-width:1100px}.usage-page .sub{color:var(--dim);font-size:13px;max-width:760px}
@@ -38,8 +39,8 @@ USAGE_CSS = """
 
 # Functions of the route's answer alone. `answers` is {bot: <GET /api/usage?by=bot>, view: <the answer for the chosen grouping>}.
 USAGE_PURE_JS = r"""
-var USAGE_ENT = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'};
-function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return USAGE_ENT[c]; }); }
+/*ESC*/
+/*AGO*/
 function fmt(n) {
   if (n === null || n === undefined) return null;
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
@@ -49,11 +50,6 @@ function fmt(n) {
 var NR = '<span class="nr">not reported</span>';
 function cell(v) { var f = fmt(v); return f === null ? '<td>' + NR + '</td>' : '<td>' + esc(f) + '</td>'; }
 function nrCell(v) { var f = fmt(v); return f === null ? NR : esc(f); }
-function agoText(iso, now) {
-  var t = Date.parse(iso); if (isNaN(t)) return '';
-  var s = ((now || Date.now()) - t) / 1000;
-  return s < 90 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago';
-}
 // a bot with no counts, in words chosen from `runs` alone (never a harness name): no run, or runs and no counts
 function silentWords(runs, days) {
   return runs > 0 ? 'Ran ' + runs + (runs === 1 ? ' time' : ' times') + ' and reported no counts.' : 'No run in the last ' + days + ' days.';
@@ -94,7 +90,7 @@ function tableHtml(by, answers, days, now) {
       h += '<tr><td><b class="k">@' + esc(r.key) + '</b></td><td>' + esc(r.runs) + '</td>';
       h += r.reported ? cell(r.input) + outCell(r, mx) + cell(r.cache_read) + cell(r.cache_creation) + cell(r.reasoning)
                       : '<td colspan="5" style="text-align:left"><span class="sub">' + esc(silentWords(r.runs, days)) + '</span></td>';
-      h += '<td class="sub">' + esc(agoText(r.last_at, now)) + '</td></tr>';
+      h += '<td class="sub">' + esc((r.last_at ? ago(r.last_at, now) : '')) + '</td></tr>';
     });
     quiet.forEach(function (b) {
       h += '<tr><td><b class="k">@' + esc(b.handle) + '</b></td><td><span class="nr">no run</span></td><td colspan="5" style="text-align:left"><span class="sub">' +
@@ -159,7 +155,7 @@ function cardsHtml(by, answers, days, now) {
   rows.forEach(function (r) {
     var name = by === 'bot' ? '@' + r.key : r.key === null ? 'not reported' : r.key;
     h += '<div class="card"><div class="h"><b class="k" style="font:600 14px var(--mono);overflow-wrap:anywhere">' + esc(name) + '</b><span class="sub">' +
-      esc(by === 'model' ? r.harness : by === 'workspace' ? r.bots_reporting + ' of ' + r.bots_total + ' bots reporting' : by === 'bot' ? agoText(r.last_at, now) : '') + '</span></div>';
+      esc(by === 'model' ? r.harness : by === 'workspace' ? r.bots_reporting + ' of ' + r.bots_total + ' bots reporting' : by === 'bot' ? (r.last_at ? ago(r.last_at, now) : '') : '') + '</span></div>';
     h += (by === 'bot' && !r.reported) ? '<div class="sub" style="margin-top:6px">' + esc(silentWords(r.runs, days)) + '</div>' : counts(r);
     h += '</div>';
   });
@@ -178,6 +174,7 @@ function usageHtml(by, answers, days, now) {
 }
 function sinceDay(days, now) { return new Date((now || Date.now()) - days * 86400000).toISOString().slice(0, 10); }
 """
+USAGE_PURE_JS = USAGE_PURE_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*AGO*/", AGO_JS, 1)
 
 USAGE_JS = r"""
 (function () {

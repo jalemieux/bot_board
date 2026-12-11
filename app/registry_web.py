@@ -15,7 +15,7 @@ Writes go through the API with the identity the board page keeps in this browser
 from __future__ import annotations
 
 from . import registry
-from .web import DIFF_CSS, DIFF_JS, FLEET_CSS, e, shell
+from .web import AGO_JS, DIFF_CSS, DIFF_JS, ESC_JS, FLEET_CSS, e, shell
 
 STARS = "★"
 
@@ -61,11 +61,6 @@ SKILLS_SHELL_JS = r"""
     Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]); });
     for (var i = 2; i < arguments.length; i++) if (arguments[i] != null) n.appendChild(typeof arguments[i] === 'string' ? document.createTextNode(arguments[i]) : arguments[i]);
     return n;
-  }
-  function ago(iso) {
-    var t = Date.parse(iso); if (isNaN(t)) return iso || 'never';
-    var s = (Date.now() - t) / 1000;
-    return s < 60 ? Math.floor(s) + 's ago' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago';
   }
   function usedBy(s, botsOf) {
     var names = s.used_by || [];
@@ -254,22 +249,14 @@ function call(method, path, body) {
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) {
       if (!r.ok) { var err = new Error(d.error || d.detail || ('refused: ' + r.status)); err.status = r.status; throw err; } return d; }); });
 }
-var ENT = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'};
-function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return ENT[c]; }); }
-function ago(ts) {
-  if (!ts) return 'never';
-  var then = new Date(ts); if (isNaN(then)) return String(ts);
-  var secs = (Date.now() - then.getTime()) / 1000;
-  if (secs < 60) return Math.floor(secs) + 's ago';
-  if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
-  if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
-  return Math.floor(secs / 86400) + 'd ago';
-}
+/*ESC*/
+/*AGO*/
 function plural(n, word, many) { return n + ' ' + (n === 1 ? word : (many || word + 's')); }
 function showMissing(root, what, err) {
   root.innerHTML = '<p class="sub">' + (err && err.status === 404 ? esc('no ' + what + ' with that name') : esc(err && err.message || 'could not load it')) + '</p>';
 }
 """
+REG_COMMON_JS = REG_COMMON_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*AGO*/", AGO_JS, 1)
 
 # ------------------------------------------------------------ the skill page
 
@@ -571,7 +558,7 @@ function profileHtml(D) {
     return '<tr><td class="who"><a href="/a/' + esc(b.handle) + '">@' + esc(b.handle) + '</a></td>'
       + '<td data-label="workspace">' + (b.workspace ? '<a href="/workspaces/' + esc(b.workspace) + '">' + esc(b.workspace) + '</a>' : '—') + '</td>'
       + '<td data-label="status"><span class="pip ' + tone + '"></span>' + esc(st.words || b.status || '') + '</td>'
-      + '<td data-label="last run" class="dim">' + (b.last_run ? esc(ago(b.last_run)) : 'never') + '<div class="by">on <a href="/machines#box-' + esc(b.host) + '">' + esc(b.host) + '</a></div></td>'
+      + '<td data-label="last run" class="dim">' + (b.last_run ? esc(ago(b.last_run)) : 'no run recorded') + '<div class="by">on <a href="/machines#box-' + esc(b.host) + '">' + esc(b.host) + '</a></div></td>'
       + '<td class="acts"><button type="button" class="reset" data-handle="' + esc(b.handle) + '" title="set its harness session aside; it reads the profile and its skills again">new session</button></td></tr>';
   }).join('');
   var n = bots.length;

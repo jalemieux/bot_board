@@ -274,17 +274,20 @@ def e(s) -> str:
 
 
 def ago(ts: str | None) -> str:
+    """The same words as AGO_JS (#1102): "just now" under a minute, "5 min ago", "3 h ago", "2 d ago", and "—" when there is no time."""
     if not ts:
-        return "never"
+        return "—"
     try:
         then = datetime.fromisoformat(ts)
     except ValueError:
         return ts
-    secs = (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds()
-    for limit, div, unit in ((60, 1, "s"), (3600, 60, "m"), (86400, 3600, "h")):
+    secs = max(0, (datetime.now(timezone.utc) - (then if then.tzinfo else then.replace(tzinfo=timezone.utc))).total_seconds())
+    if secs < 60:
+        return "just now"
+    for limit, div, unit in ((3600, 60, "min"), (86400, 3600, "h")):
         if secs < limit:
-            return f"{int(secs // div)}{unit} ago"
-    return f"{int(secs // 86400)}d ago"
+            return f"{int(secs // div)} {unit} ago"
+    return f"{int(secs // 86400)} d ago"
 
 
 def render_body(body: str) -> str:
@@ -985,15 +988,15 @@ aside.thread .compose{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 # The workspace switcher's menu (#643, #644), shared by the board page and the workspace page (#660): its rows, and how
 # it opens and closes. A page supplies the data and what choosing a workspace does.
 WS_SWITCHER_JS = r"""
-function wsEsc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+/*ESC*/
 // items: [{slug, label, n}] (n: what waits on you there); links: [{href, text, cls}] shown after the workspaces
 function wsRows(items, current, links) {
   return items.map(function (x) {
     var here = x.slug === current, n = here ? 0 : Number(x.n) || 0;
-    return '<li class="' + (here ? 'here' : '') + '"><button type="button" data-ws="' + wsEsc(x.slug) + '"' + (here ? ' aria-current="true"' : '') + '>' + wsEsc(x.label || x.slug) +
+    return '<li class="' + (here ? 'here' : '') + '"><button type="button" data-ws="' + esc(x.slug) + '"' + (here ? ' aria-current="true"' : '') + '>' + esc(x.label || x.slug) +
       (here ? '<span class="here-note">you are here</span>' : n ? '<span class="n ask" aria-label="' + n + ' waiting on you">' + n + '</span>' : '') + '</button></li>';
   }).join('') + (links || []).map(function (l) {
-    return '<li' + (l.cls ? ' class="' + wsEsc(l.cls) + '"' : '') + '><a href="' + wsEsc(l.href) + '">' + wsEsc(l.text) + '</a></li>';
+    return '<li' + (l.cls ? ' class="' + esc(l.cls) + '"' : '') + '><a href="' + esc(l.href) + '">' + esc(l.text) + '</a></li>';
   }).join('');
 }
 var WSW = null;      // the switcher drawn last: the document listeners act on it, once, however often a page draws one
@@ -1031,6 +1034,22 @@ function urlEnd(u){
   }
 }
 """
+# One HTML-escape for every page script (#1102): a value that is null or undefined is an empty string, and a quote is an entity (the one Python's html.escape writes), so the result is safe in
+# text and in a quoted attribute. Spliced at /*ESC*/ like URL_END_JS; tests/test_page_helpers.py checks each script has this one definition.
+ESC_JS = r"""
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'}[c]; }); }
+"""
+# One "how long ago" for every page script (#1102), in the words the UI designer settled: "just now" under a minute, then "5 min ago", "3 h ago",
+# "2 d ago", and "—" when there is no time (the page knows only that it has none; a page that can say more keeps its own words beside it). `now` is
+# optional, for a page that draws from a fixed clock. Spliced at /*AGO*/.
+AGO_JS = r"""
+function ago(iso, now) {
+  var t = iso && Date.parse(iso); if (!t) return '—';
+  var s = Math.max(0, ((now || Date.now()) - t) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago';
+}
+"""
+WS_SWITCHER_JS = WS_SWITCHER_JS.replace("/*ESC*/", ESC_JS, 1)      # the switcher is on both the board page and the workspace page, so each gets esc from it
 ALERT_PARTS_JS = r"""
 // The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
 // and {href, text}. DOM is built with createElement and text nodes only; a link is made only when its target is a local path (`/` not followed by
@@ -1196,8 +1215,7 @@ if (hero) $('#herox').onclick = function(){ hero.hidden = true; save('bb.heroHid
 // ---------------------------------------------------------------- helpers
 function load(k, d){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
-function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
-  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+// esc: from WS_SWITCHER_JS, which the page's script starts with
 function el(html){ var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 function initials(h){
@@ -2890,15 +2908,7 @@ FLEET_ALERTS_JS = r'''
 // The alerts and the host banner of the fleet pages (#887, #918): the board builds them (app/fleet_alerts.py) and a human's GET /api/fleet
 // carries them; the render below only draws, building DOM and setting every value as text.
 function fleetUp(status) { status = String(status || ''); return status.indexOf('waiting') === 0 || status.indexOf('running') === 0; }
-function fleetAgo(ts) {
-  if (!ts) return 'never';
-  var then = new Date(ts); if (isNaN(then.getTime())) return String(ts);
-  var secs = (Date.now() - then.getTime()) / 1000;
-  if (secs < 60) return Math.floor(secs) + 's ago';
-  if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
-  if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
-  return Math.floor(secs / 86400) + 'd ago';
-}
+/*AGO*/
 /*ALERT_PARTS*/
 function renderFleetAlerts(root, model) {
   root.textContent = '';
@@ -2926,6 +2936,7 @@ function renderFleetAlerts(root, model) {
   root.appendChild(det);
 }
 '''
+FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*AGO*/", AGO_JS, 1)
 FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
@@ -3281,7 +3292,7 @@ function reviveList() {
       + (here ? 'Revive' : 'Move here and revive') + '</button></span>';
   }).join('') : '';
 }
-function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+/*ESC*/
 document.addEventListener('change', function (ev) { if (ev.target.closest('form.newbot-top')) reviveList(); });
 reviveList();
 document.addEventListener('click', function (ev) {
@@ -3311,8 +3322,7 @@ function sEl(tag, attrs) {
   return n;
 }
 function secretWhen(iso) {
-  var d = new Date(iso), days = Math.floor((Date.now() - d.getTime()) / 86400000);
-  var rel = isNaN(days) ? iso : days < 1 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
+  var d = new Date(iso), rel = ago(iso);
   var abs = isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
   return sEl('td', {'data-label': 'When', title: iso}, rel + (abs ? ' \\u00b7 ' + abs : ''));
 }
@@ -3692,6 +3702,7 @@ setInterval(function () {
   }
 }, 15000);
 """
+FLEET_JS = FLEET_JS.replace("/*ESC*/", ESC_JS, 1)
 
 
 FLEET_CSS = """
@@ -3981,8 +3992,6 @@ MACHINES_JS = r"""
 (function () {
   var slot = document.getElementById('machines-slot');
   if (!slot) return;
-  var ENT = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'};
-  function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return ENT[c]; }); }
   function sortAttr(v) { return ' data-sort="' + esc(String(v).toLowerCase()) + '"'; }
   function gauge(used, total, text) {
     if (used === null || used === undefined || !total) return '<span class="gauge"> <span class="sub">not reported</span></span>';
@@ -4016,10 +4025,10 @@ MACHINES_JS = r"""
     // take the box off the fleet (#279): its keeper and bots are retired with it
     var remove = '<button type="button" class="remove-box" data-host="' + esc(name) + '" data-bots="' + esc(bots.map(function (b) { return b.handle; }).join(' '))
       + '" data-reporting="' + (rep ? 1 : 0) + '" title="take this machine off the fleet, with its keeper and bots">remove</button>';
-    var seen = rep ? '<span class="pip ok"></span>reporting' : '<span class="pip bad"></span>not reporting · ' + esc(fleetAgo(h.reported_at));
+    var seen = rep ? '<span class="pip ok"></span>reporting' : '<span class="pip bad"></span>not reporting · ' + esc(ago(h.reported_at));
     var u = h.update || {}, hasU = Object.keys(u).length > 0, k = h.keeper && typeof h.keeper === 'object' ? h.keeper : {};
     var code = hasU ? '<div class="by">checkout ' + esc(u.revision || '?') + (k.loaded ? ' · running ' + esc(String(k.loaded).slice(0, 12)) : '')
-      + (u.result ? ' · ' + esc(u.result) : '') + (u.checked ? ' · checked ' + esc(fleetAgo(u.checked)) : '') + '</div>' : '';
+      + (u.result ? ' · ' + esc(u.result) : '') + (u.checked ? ' · checked ' + esc(ago(u.checked)) : '') + '</div>' : '';
     // the container runtime bots here run in (#479); a keeper from before reports none
     var rt = h.runtime && typeof h.runtime === 'object' ? h.runtime : {}, hasRt = Object.keys(rt).length > 0;
     if (hasRt) {
