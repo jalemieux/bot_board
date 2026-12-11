@@ -3520,7 +3520,6 @@ if (document.getElementById('versions-slot')) {
       initFolds(); localizeTimes();
     }).catch(function () {});
 })();
-// The filters above the bot lists; kept through the page's own reloads.
 // The hash says which tab: a tab's own name, or anything inside one, so older links such as
 // #bot-ada, #box-m1 and #secrets still land where they point, with its folded list opened.
 function showTarget() {
@@ -3631,7 +3630,7 @@ FLEET_CSS = """
 .fleet-page .chip{font:12px var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
 .fleet-page .chip span{color:var(--dim)}
 .fleet-page .abtns{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
-.fleet-page button.act,.fleet-page button.reset,.fleet-page button.restart,.fleet-page button.redo,.fleet-page button.clear-alert,.fleet-page button.drain,.fleet-page button.remove-box,.fleet-page select.move{
+.fleet-page button.act,.fleet-page button.reset,.fleet-page button.redo,.fleet-page button.clear-alert,.fleet-page button.drain,.fleet-page button.remove-box,.fleet-page select.move{
  font:12px var(--mono);border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:3px 9px;cursor:pointer}
 .fleet-page button.redo,.fleet-page .fleet-alert button.clear-alert{border-color:var(--accent);color:var(--accent)}
 .fleet-page button.redo.quiet{border-color:var(--line);color:var(--ink)}
@@ -3653,7 +3652,6 @@ FLEET_CSS = """
 .fleet-page .chip{margin:0 4px 4px 0}
 .fleet-page .mdetails{margin-top:4px;font-size:12px}.fleet-page .mdetails summary,.fleet-page .hostbox .apps summary{cursor:pointer;color:var(--dim)}
 .fleet-page .hostbox .apps{overflow-wrap:anywhere}
-.fleet-page table.bots td.doing{min-width:180px}
 .fleet-page table.bots td.acts{text-align:right;white-space:nowrap}
 .fleet-page table.bots td.acts>*{margin-left:4px}
 .fleet-page .why{color:var(--accent);font-size:12px;margin-top:3px;overflow-wrap:anywhere;
@@ -3760,8 +3758,7 @@ body.out .fleet-page .acts,body.out .fleet-page .abtns,body.out .fleet-page .add
  .fleet-page table.bots tr:first-child{border-top:0}
  .fleet-page table.bots td{display:inline-block;border:0;padding:2px 10px 2px 0;font-size:12.5px}
  .fleet-page table.bots td.who{display:block;font-size:14px}
- .fleet-page table.bots td.doing{display:block;padding:2px 0 4px}
- .fleet-page table.bots td[data-label]:not(.doing)::before{content:attr(data-label) " ";color:var(--dim)}
+ .fleet-page table.bots td[data-label]::before{content:attr(data-label) " ";color:var(--dim)}
  .fleet-page table.bots td.acts{display:block;text-align:left;padding-top:6px;white-space:normal}
  .fleet-page table.bots td.acts>*{margin:0 4px 0 0}
  .fleet-page table.bots td.acts>button{min-height:44px;padding:0 14px;margin-bottom:6px}      /* a tap target on a phone (#958) */
