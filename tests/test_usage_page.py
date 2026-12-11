@@ -83,7 +83,9 @@ class Words(unittest.TestCase):
         out = render("chartHtml(A.view, '2026-12-10') + '|' + tableHtml('day', A, 30)", {"bot": BOT, "view": day})
         self.assertEqual(out.count("<rect"), 2)
         self.assertIn("–", out)
-        self.assertIn("no run reported", out)
+        self.assertNotIn("no run reported", out, "the table lists only days with a row; the chart marks the gaps")
+        self.assertEqual(out.count('<b class="k">2026-'), 2, "the two days with a row")
+        self.assertIn("Output tokens a day, 2026-12-08 to today (UTC)", out)
         model = {"by": "model", "since": "x", "truncated": False, "total": BOT["total"], "silent": [],
                  "rows": [dict(counts(runs=40), key=None, harness="copilot")]}
         table = render("tableHtml('model', A, 30)", {"bot": BOT, "view": model})
@@ -162,6 +164,8 @@ class Wiring(unittest.TestCase):
         page.click("button[data-by=day]")
         page.wait_for_selector("#usage-root[data-drawn=day]")
         self.assertEqual(page.evaluate("() => [document.documentElement.scrollWidth, innerWidth]")[0], 390)
+        self.assertFalse(page.is_visible(".usage-page .chart text"), "the chart's labels would be about 5px: the range is a line of text instead")
+        self.assertIn("to today (UTC)", page.inner_text(".usage-page .chart"))
         self.assertEqual(errors, [])
 
     def test_a_reader_without_a_login_is_told_to_sign_in(self):
