@@ -14,15 +14,17 @@ import re
 import threading
 import time
 
-from . import db, forge, workspaces
+from . import fleet, forge, workspaces
 
 PULL_CAP = 15               # pull requests read per round: the forge calls (one plus three each) do not grow with the backlog
 CACHE_SECONDS = 5
 REVIEWER_PROFILES = ("architect", "security-engineer")
 FILES_CAP = 100
+DEADLINE = 20               # seconds for one build; a pull request not reached in time says so instead of holding the worker
 
 _cache: dict = {}
 _lock = threading.Lock()
+_build_lock = threading.Lock()      # one build at a time: a second caller waits and then reads the first one's answer
 
 # A verdict opens a clause: the start of a line, after a sentence end, or after "(...):" as the architect writes it.
 _START = r"(?:^|(?<=[.!?])[ \t]+|(?<=\))[ \t]*:[ \t]*)[*_#>\s-]*"
@@ -34,12 +36,10 @@ _SIGNED = re.compile(r"\A\s*bot ([A-Za-z0-9][A-Za-z0-9_.-]{0,38})\b", re.I)
 
 def verdict(body) -> str:
     """`not yet`, `good`, or `` (no verdict) for one review text. `Not yet` at a clause start wins; else `Good to merge` at a clause
-    start; a text that mentions a withdrawal, or has neither, is no verdict (never a yes)."""
+    start; neither is no verdict (never a yes). A withdrawal is read by latest_by_role: it only counts when no clause-start good is there."""
     text = str(body or "")
     if _NOT_YET.search(text):
         return "not yet"
-    if _WITHDRAWN.search(text):
-        return ""
     return "good" if _GOOD.search(text) else ""
 
 
@@ -66,7 +66,7 @@ def latest_by_role(reviews: list, role_bots: dict, head: str) -> dict:
         body = r.get("body") or ""
         who = signer(body)
         v = verdict(body)
-        withdrawn = not v and bool(_WITHDRAWN.search(body)) and ("good to merge" in body.lower())
+        withdrawn = not v and bool(_WITHDRAWN.search(body))
         if not (v or withdrawn):
             continue
         for role, bots in role_bots.items():
@@ -84,9 +84,21 @@ def _ci(full: str, sha: str) -> str:
     return {"success": "success", "pending": "pending", "failure": "failure", "error": "failure"}.get(s, "none" if not s else s)
 
 
-def _runs(handle: str) -> bool:
-    row = db.conn().execute("SELECT run FROM fleet_bots WHERE lower(handle)=?", (handle.lower(),)).fetchone()
-    return bool(row and row["run"])
+def _can_work() -> set:
+    """Handles (lower case) of the bots that would take a message now: `fleet.bot_state`, the one reading /fleet and the Team tab share."""
+    out = set()
+    try:
+        for h in fleet.hosts():
+            for b in h["bots"]:
+                if fleet.bot_state(b, h["reporting"])["can_work"]:
+                    out.add(b["handle"].lower())
+    except Exception:       # the fleet view is a convenience here; a failure leaves every owner "not working", never a failed answer
+        pass
+    return out
+
+
+def _docs_only(files: list) -> bool:
+    return bool(files) and all(f.startswith("docs/") or f.endswith(".md") for f in files)
 
 
 def assess(p: dict, required: list) -> dict:
@@ -102,29 +114,51 @@ def assess(p: dict, required: list) -> dict:
             reasons.append(f"the {role} said {r['verdict']}")
         elif not r["on_head"]:
             reasons.append(f"the {role}'s good is on {r['commit']}, not the head")
-    if p["ci"] != "success":
+    if p["ci"] == "none" and _docs_only(p["files"]):
+        pass            # a docs-only change runs no CI: absence is not a failure
+    elif p["ci"] != "success":
         reasons.append(f"CI is {p['ci']}")
-    if p["mergeable"] is False:
+    if p["mergeable"] is None:
+        reasons.append("mergeable not known yet")
+    elif p["mergeable"] is False:
         reasons.append("it conflicts with main" + (f"; {p['owner']} rebases" if p["owner"] else ""))
     if reasons:
         return {"state": "blocked", "reasons": reasons}
     return {"state": "owner merges" if p["owner"] else "ready", "reasons": []}
 
 
+def _cached(ws_id, now):
+    with _lock:
+        hit = _cache.get(ws_id)
+    return hit[1] if hit and now - hit[0] < CACHE_SECONDS else None
+
+
 def build(ws, now: float | None = None) -> dict:
     """The answer for workspace `ws`. Raises forge.ForgeError when the forge cannot be asked at all, ValueError when the workspace has
-    no Forgejo repository. Served from a cache for CACHE_SECONDS."""
+    no Forgejo repository. Served from a cache for CACHE_SECONDS; one build at a time, so a second caller after the cache ran out waits and
+    reads the first one's answer."""
     full = workspaces.repository(ws)
     if not full or workspaces.repository_host(ws) != "forgejo":
         raise ValueError("the workspace has no Forgejo repository")
     now = time.monotonic() if now is None else now
+    if (hit := _cached(ws["id"], now)) is not None:
+        return hit
+    with _build_lock:
+        if (hit := _cached(ws["id"], time.monotonic() if now is None else now)) is not None:
+            return hit
+        out = _fetch(ws, full)
     with _lock:
-        hit = _cache.get(ws["id"])
-        if hit and now - hit[0] < CACHE_SECONDS:
-            return hit[1]
+        _cache[ws["id"]] = (now, out)
+    return out
+
+
+def _fetch(ws, full: str) -> dict:
+    end = time.monotonic() + DEADLINE
+    left = lambda: end - time.monotonic()
     roles = {r["profile"].lower(): [b.lower() for b in r["have"]] for r in workspaces.team(ws)["roles"] if r["profile"].lower() in REVIEWER_PROFILES}
     required = sorted(roles)
-    raw = forge.open_pulls(full, PULL_CAP + 1)
+    raw = forge.open_pulls(full, PULL_CAP + 1, timeout=min(5, max(left(), 1)))
+    working = _can_work()
     pulls = []
     for x in raw[:PULL_CAP]:
         if not isinstance(x, dict) or not isinstance(x.get("number"), int):
@@ -132,22 +166,22 @@ def build(ws, now: float | None = None) -> dict:
         head = str((x.get("head") or {}).get("sha") or "")
         owner = _label(x.get("labels"), "bot:")
         p = {"number": x["number"], "title": str(x.get("title") or "")[:120], "head": head, "owner": owner,
-             "owner_runs": _runs(owner) if owner else False, "thread": _label(x.get("labels"), "thread:"),
+             "owner_can_work": owner.lower() in working, "thread": _label(x.get("labels"), "thread:"),
              "mergeable": x.get("mergeable"), "updated": x.get("updated_at") or "", "reviews": {}, "files": [], "ci": "unknown"}
         try:
-            p["reviews"] = latest_by_role(forge.pull_reviews(full, x["number"]), roles, head)
-            p["files"] = [f.get("filename") for f in forge.pull_files(full, x["number"]) if isinstance(f, dict)][:FILES_CAP]
+            if left() <= 1:
+                raise forge.ForgeError("not read: the build ran out of time")
+            t = min(5, left())
+            p["reviews"] = latest_by_role(forge.pull_reviews(full, x["number"], timeout=t), roles, head)
+            p["files"] = [f.get("filename") for f in forge.pull_files(full, x["number"], timeout=min(5, max(left(), 1))) if isinstance(f, dict)][:FILES_CAP]
             p["ci"] = _ci(full, head) if head else "unknown"
         except forge.ForgeError as e:
             p["error"] = str(e)[:160]
         p["assessment"] = assess(p, required) if "error" not in p else {"state": "blocked", "reasons": ["the forge could not be read for it"]}
         pulls.append(p)
-    out = {"repository": full, "required": required, "pulls": pulls, "truncated": len(raw) > PULL_CAP,
-           "as_signed": "Reviewers are as their text signs them: the forge has one account for the fleet, so any bot can sign as another.",
-           "note": "Advisory. The team agreement wins where it differs from this assessment."}
-    with _lock:
-        _cache[ws["id"]] = (now, out)
-    return out
+    return {"repository": full, "required": required, "pulls": pulls, "truncated": len(raw) > PULL_CAP,
+            "as_signed": "Reviewers are as their text signs them: the forge has one account for the fleet, so any bot can sign as another.",
+            "note": "Advisory. The team agreement wins where it differs from this assessment."}
 
 
 def clear_cache() -> None:

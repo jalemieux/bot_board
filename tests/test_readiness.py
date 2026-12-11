@@ -19,6 +19,8 @@ REVIEWS = {   # real review endings and openings, shortened
     "not yet then good mid-sentence": "bot gina, board thread 1. Architect review (docs/architecture.md): not yet, five changes, then good to merge, and the merge waits.",
     "conditional": "bot gina, board thread 1. After that one edit: good to merge, with the merge waiting on the wake.",
     "withdrawn": "bot gina, board thread 1\n\nMy good to merge on 36ebaf6 is withdrawn: the diff changed since.",
+    "withdrawn no words": "bot gina, board thread 1\n\nMy verdict on 36ebaf6 is withdrawn.",
+    "not yet withdrawn then good": "bot gina, board thread 1\n\nMy earlier Not yet is withdrawn. Good to merge now.",
     "comment": "bot gina, board thread 1\n\nA question: why a dash and not a zero?",
 }
 
@@ -34,6 +36,15 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(v["conditional"], "", "a good that starts after a colon of prose is not a verdict")
         self.assertEqual(v["withdrawn"], "")
         self.assertEqual(v["comment"], "")
+        self.assertEqual(v["withdrawn no words"], "")
+        self.assertEqual(v["not yet withdrawn then good"], "good", "a clause-start good wins over a withdrawal word")
+
+    def test_a_withdrawal_without_the_words_good_to_merge_still_withdraws(self):
+        roles = {"architect": ["gina"]}
+        rs = [{"id": 1, "body": REVIEWS["gina good after colon"], "commit_id": "x"}, {"id": 2, "body": REVIEWS["withdrawn no words"], "commit_id": "x"}]
+        self.assertEqual(readiness.latest_by_role(rs, roles, "x")["architect"]["verdict"], "withdrawn")
+        rs.append({"id": 3, "body": REVIEWS["not yet withdrawn then good"], "commit_id": "x"})
+        self.assertEqual(readiness.latest_by_role(rs, roles, "x")["architect"]["verdict"], "good")
 
     def test_signer(self):
         self.assertEqual(readiness.signer(REVIEWS["jean good"]), "jean")
@@ -70,6 +81,7 @@ class Build(unittest.TestCase):
         db.init(); fleet.init(); workspaces.init(); registry.init()
         self.addCleanup(self.tmp.cleanup)
         readiness.clear_cache()
+        p = mock.patch.object(fleet, "hosts", lambda: []); p.start(); self.addCleanup(p.stop)
         self.ws = {"id": 1}
         team = {"roles": [{"profile": "architect", "have": ["gina"]}, {"profile": "security-engineer", "have": ["jean"]},
                           {"profile": "developer", "have": ["bert"]}]}
@@ -95,6 +107,43 @@ class Build(unittest.TestCase):
         r9 = got[9]["assessment"]["reasons"]
         self.assertIn("CI is pending", r9)
         self.assertIn("it conflicts with main; bert rebases", r9)
+
+    def pull(self, **k):
+        return mock.patch.object(forge, "open_pulls", lambda f, n, **kw: [dict({"number": 7, "head": {"sha": "h7"}, "mergeable": True, "labels": [{"name": "bot:bert"}]}, **k)])
+
+    def state(self, files=None, ci="none"):
+        self.ci["h7"] = ci
+        with self.pull(), mock.patch.object(forge, "pull_files", lambda f, n, **k: [{"filename": x} for x in files]):
+            readiness.clear_cache()
+            return readiness.build(self.ws)["pulls"][0]["assessment"]
+
+    def test_docs_only_needs_no_ci_but_code_does(self):
+        self.assertEqual(self.state(["docs/a.md", "README.md"])["state"], "owner merges")
+        self.assertIn("CI is none", self.state(["docs/a.md", "app/x.py"])["reasons"])
+        self.assertIn("CI is failure", self.state(["docs/a.md"], ci="failure")["reasons"])
+
+    def test_mergeable_not_known_yet_is_a_reason(self):
+        self.ci["h7"] = "success"
+        with self.pull(mergeable=None):
+            readiness.clear_cache()
+            self.assertIn("mergeable not known yet", readiness.build(self.ws)["pulls"][0]["assessment"]["reasons"])
+
+    def test_owner_can_work_comes_from_bot_state(self):
+        hosts = [{"reporting": True, "bots": [{"handle": "Bert"}, {"handle": "other"}]}]
+        with mock.patch.object(fleet, "hosts", lambda: hosts), mock.patch.object(
+                fleet, "bot_state", lambda b, r: {"can_work": b["handle"] == "Bert"}):
+            readiness.clear_cache()
+            self.assertTrue(readiness.build(self.ws)["pulls"][0]["owner_can_work"])
+        with mock.patch.object(fleet, "hosts", lambda: hosts), mock.patch.object(
+                fleet, "bot_state", lambda b, r: {"can_work": False}):
+            readiness.clear_cache()
+            self.assertFalse(readiness.build(self.ws)["pulls"][0]["owner_can_work"])
+
+    def test_a_build_past_its_deadline_reads_no_more(self):
+        with mock.patch.object(readiness, "DEADLINE", -1):
+            readiness.clear_cache()
+            ans = readiness.build(self.ws)
+        self.assertTrue(all(p["assessment"]["state"] == "blocked" and "not read" in p["error"] for p in ans["pulls"]))
 
     def test_required_reviewers_come_from_the_roles_table(self):
         with mock.patch.object(workspaces, "team", lambda ws: {"roles": [{"profile": "developer", "have": ["bert"]}]}):
