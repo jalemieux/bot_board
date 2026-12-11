@@ -145,6 +145,10 @@ class Wiring(unittest.TestCase):
         self.assertIn("Ran 1 time and reported no counts.", text)
         self.assertIn("No run in the last 30 days.", text)
         self.assertIn("Usage", page.inner_text("nav.links"), "the top bar has the page")
+        page.click("button[data-by=day]")
+        page.wait_for_selector("#usage-root[data-drawn=day]")
+        self.assertIn("A day with no report is a dash, not a zero.", page.inner_text(".usage-page .chart .sub"))
+        self.assertNotIn("has no bar", page.inner_text(".usage-page .chart .sub"), "one caption per width")
         page.click("button[data-by=model]")
         page.wait_for_selector("#usage-root[data-drawn=model]")
         self.assertIn("claude-sonnet-5-5", page.inner_text("#usage-body"))
@@ -165,7 +169,10 @@ class Wiring(unittest.TestCase):
         page.wait_for_selector("#usage-root[data-drawn=day]")
         self.assertEqual(page.evaluate("() => [document.documentElement.scrollWidth, innerWidth]")[0], 390)
         self.assertFalse(page.is_visible(".usage-page .chart text"), "the chart's labels would be about 5px: the range is a line of text instead")
-        self.assertIn("to today (UTC)", page.inner_text(".usage-page .chart"))
+        caption = page.inner_text(".usage-page .chart .sub")
+        self.assertIn("to today (UTC)", caption)
+        self.assertIn("A day with no report has no bar.", caption)
+        self.assertNotIn("is a dash", caption, "one caption per width")
         self.assertEqual(errors, [])
 
     def test_a_reader_without_a_login_is_told_to_sign_in(self):
