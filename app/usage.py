@@ -235,3 +235,13 @@ def _gone(handle: str) -> bool:
     """A handle with usage rows that is no longer a live bot: retired, or never registered here."""
     r = db.conn().execute("SELECT retired_at, kind FROM agents WHERE handle=?", (handle,)).fetchone()
     return r is None or r["retired_at"] is not None
+
+
+def last_models() -> dict:
+    """{handle (lower case): (model, time of the run)} for each bot's latest run whose launcher reported a model (#1135): what the Team tab says a
+    bot "last used" when the board sets none. One query over the received-time index; a bot with no such run is not in it. Read only."""
+    try:
+        rows = db.conn().execute("SELECT handle, model, at, MAX(received_at) FROM usage_runs WHERE model IS NOT NULL AND model <> '' GROUP BY handle")
+        return {r["handle"].lower(): (r["model"], r["at"]) for r in rows}
+    except db.sqlite3.Error:
+        return {}
