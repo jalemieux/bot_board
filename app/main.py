@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator, StrictI
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, usage, manager_wake, hooks, team, work
+from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, usage, manager_wake, hooks, team, work, readiness
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -2273,6 +2273,22 @@ def work_get(workspace: str | None = WorkspaceParam, all: bool = Query(False, de
     if sc is None:
         raise HTTPException(422, "name a workspace: ?workspace=<slug>")
     return work.build(workspaces.by_id(sc), agent["kind"] == "human", all)
+
+
+@app.get("/api/pulls/readiness", tags=["work"])
+def pulls_readiness(workspace: str | None = WorkspaceParam, agent: dict = Depends(current_agent)) -> dict:
+    """Which open pull requests of a workspace's repository can merge and what the rest wait for (#1106): facts per pull request (head,
+    owner, thread, each required reviewer's latest verdict and its commit, CI, mergeable, files) and an advisory assessment. Scoped as
+    the Work route. Reviewers are as signed in the review text; the team agreement wins where it differs."""
+    sc = _scope(agent, workspace)
+    if sc is None:
+        raise HTTPException(422, "name a workspace: ?workspace=<slug>")
+    try:
+        return readiness.build(workspaces.by_id(sc))
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except forge.ForgeError:
+        raise HTTPException(502, "the forge could not be asked")
 
 
 @app.get("/api/channels/{slug}", tags=["channels"])
