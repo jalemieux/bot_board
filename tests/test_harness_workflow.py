@@ -53,7 +53,9 @@ class HarnessWorkflow(unittest.TestCase):
 
     def test_both_builds_install_the_version_resolved_once(self):
         self.assertEqual(WF.count('HARNESS_VERSION=${{ env.HARNESS_VERSION }}'), 2)
-        self.assertIn("grep -Eq '^[0-9][0-9A-Za-z.+-]*$'", WF)
+        self.assertIn('[[ $v =~ ^[0-9][0-9A-Za-z.+-]*$ ]]', WF)
+        self.assertNotIn('grep -Eq', WF.split('resolve the CLI version')[1].split('load: true')[0])
+        self.assertIn('shell: bash', WF.split('resolve the CLI version')[1].split('run:')[0])
         self.assertLess(WF.index('npm view'), WF.index('load: true'))
 
     def test_the_comment_names_the_ruleset_as_the_control(self):
@@ -64,6 +66,16 @@ class HarnessWorkflow(unittest.TestCase):
     def test_check_script_has_the_generic_secret_name_match(self):
         s = (ROOT / 'deploy/check-harness-image').read_text()
         self.assertIn("(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL)[A-Z_]*=", s)
+
+    def test_the_harness_to_package_map_is_the_same_in_three_places(self):
+        pairs = {'claude': '@anthropic-ai/claude-code', 'codex': '@openai/codex',
+                 'opencode': 'opencode-ai', 'copilot': '@github/copilot'}
+        docker = (ROOT / 'deploy/harness.Dockerfile').read_text()
+        script = (ROOT / 'deploy/check-harness-image').read_text()
+        for h, pkg in pairs.items():
+            self.assertRegex(WF, r'%s\)\s+pkg=%s ;;' % (h, re.escape(pkg)))
+            self.assertRegex(script, r'%s\)\s+pkg=%s ;;' % (h, re.escape(pkg)))
+            self.assertRegex(docker, r'%s\)\s+(?:npm_config_ignore_scripts=false )?npm install -g "%s\$\{v\}"' % (h, re.escape(pkg)))
 
     def test_build_context_is_three_files(self):
         ig = (ROOT / 'deploy/harness.Dockerfile.dockerignore').read_text()

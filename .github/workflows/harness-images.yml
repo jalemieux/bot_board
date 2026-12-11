@@ -57,6 +57,7 @@ jobs:
       # see a new release. The version is resolved here and passed as HARNESS_VERSION to both builds: the
       # layer changes exactly when a release lands, and the checked and pushed images hold the same version.
       - name: resolve the CLI version both builds install
+        shell: bash
         run: |
           case "${{ matrix.harness }}" in
             claude)   pkg=@anthropic-ai/claude-code ;;
@@ -65,7 +66,8 @@ jobs:
             copilot)  pkg=@github/copilot ;;
           esac
           v=$(npm view "$pkg" version)
-          printf '%s' "$v" | grep -Eq '^[0-9][0-9A-Za-z.+-]*$' || { echo "unexpected version: $v" >&2; exit 1; }
+          # the whole string, not a line of it: a second line would become a second variable in GITHUB_ENV
+          [[ $v =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "unexpected version" >&2; exit 1; }
           echo "HARNESS_VERSION=$v" >> "$GITHUB_ENV"
       # The check opens the amd64 build. The push reuses its layers from the cache and installs the same
       # pinned version. The arm64 image is built from the same steps but is not opened.
