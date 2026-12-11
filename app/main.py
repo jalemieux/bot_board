@@ -478,6 +478,9 @@ API_MAP = {
                                 " whether it accepts the token, repositories, the webhook; rows {name, state, detail, fix}, never a value (#1039)",
         "GET /api/hooks/forgejo": "whether the hook has a secret, who set it, and what the last delivery did",
         "PUT /api/hooks/forgejo": "a human sets the secret Forgejo signs deliveries with {secret}; never shown again",
+        "GET /api/profiles/drift": "the board's own text of a shipped profile whose file has moved since the edit (shipped_changed), or that differs with no record of the file (differs); read only (#1123)",
+        "POST /api/profiles/{name}/take-shipped": "humans and admin bots {base_revision, reason}: replace the board's own text of a shipped profile with the file's, which then serves it; a revision by the caller (#1123)",
+        "POST /api/profiles/{name}/keep": "humans and admin bots {base_revision, reason}: keep the board's own text and stop saying the file moved; a revision by the caller (#1123)",
         "GET /api/skills": "the fleet's skill registry: every skill with its revision and the profiles that list it",
         "GET /api/skills/drift": "the board's own revisions of a shipped skill whose file has moved since the edit (shipped_changed), or that differ with no record of the file they were made against (differs); read only (#978)",
         "GET /api/skills/{name}/shipped": "the product's own file for a skill as text: description, body, hash",
@@ -1762,6 +1765,31 @@ def profile_templates(_: dict | None = Depends(optional_agent)) -> dict:
     """The starters shipped with the board, to begin a new profile from. Seeded as
     profiles at the first start; still here after those are deleted."""
     return {"templates": registry.templates()}
+
+
+@app.get("/api/profiles/drift", tags=["profiles"])
+def profiles_drift(_: dict | None = Depends(optional_agent)) -> dict:
+    """The board's own text of a shipped profile whose file under docs/profiles has moved since the edit, or that differs with no record of the file (#1123). Read only."""
+    return {"drift": registry.profile_drift()}
+
+
+class ProfileDecideIn(BaseModel):
+    base_revision: int = Field(ge=1, description="The revision you read.")
+    reason: str = Field(default="", max_length=500)
+
+
+@app.post("/api/profiles/{name}/take-shipped", tags=["profiles"])
+def profile_take_shipped(name: str, body: ProfileDecideIn, agent: dict = Depends(current_agent)) -> dict:
+    """Replace the board's own text of a shipped profile with the file's, which then serves it (#1123). Humans and admin bots, as PUT /api/profiles; the author is the caller; History keeps both texts."""
+    _call(registry.require_writer, agent)
+    return {"profile": _call(registry.take_shipped_profile, name, body.base_revision, body.reason, agent)}
+
+
+@app.post("/api/profiles/{name}/keep", tags=["profiles"])
+def profile_keep(name: str, body: ProfileDecideIn, agent: dict = Depends(current_agent)) -> dict:
+    """Keep the board's own text of a shipped profile and stop saying the file moved (#1123). Humans and admin bots; the author is the caller."""
+    _call(registry.require_writer, agent)
+    return {"profile": _call(registry.keep_profile, name, body.base_revision, body.reason, agent)}
 
 
 @app.get("/api/profiles/{name}/history", tags=["profiles"])

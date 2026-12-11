@@ -538,8 +538,12 @@ focus, avoid) with the skills that come with it, given to a bot once when it is
 added and read by the bot at the start of every session (`GET /api/me/profile`).
 A skill is found by name: the board's own revision when it has one (an **override**, or a skill made on this board), else the
 product's file under `docs/skills/`, read where it is and never copied (#977, `docs/where-files-live.md`). A release therefore changes a
-skill nobody edited, at the board's next update. A revision that says `use = shipped` serves the file again. The templates under
-`docs/profiles/` are seeded at the board's first start; after that the board is the source of truth for a profile.
+skill nobody edited, at the board's next update. A revision that says `use = shipped` serves the file again. A profile is found the
+same way (#1123): its row stays (bots, model, effort, history), and while the row says `use_shipped` its role, responsibilities, focus, avoid,
+skills and `takes_new_work` are the file's under `docs/profiles/`; a save on the page is an override. `GET /api/profiles` and `/<name>` give
+`source` (`shipped`, `override`, `mine`), `shipped_state` (as for skills, and `unreadable`), `shipped_hash` and `token`; `GET /api/profiles/drift`
+lists the overrides that differ or whose file moved; `POST /api/profiles/<name>/take-shipped` and `/keep` (`base_revision`, `reason`; a human or an
+admin bot) decide one. The starters in `docs/profiles/` are still what the create form offers.
 Where a skill stands against its file is `shipped_state` in `GET /api/skills/<name>?json`: `shipped` (served from the file), `mine`
 (no file by that name), `same` (an override that equals the file), `changed` (an override, the file as it was when it was made),
 `shipped_changed` (the file has moved since the edit), `differs` (it differs, and the file it was made against is not known) and `unreadable` (a file is there that the board will not serve, so it cannot say whether it moved).
