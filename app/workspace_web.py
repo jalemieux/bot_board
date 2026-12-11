@@ -10,7 +10,7 @@ the board page, #660) are built as HTML with every value escaped.
 """
 from __future__ import annotations
 
-from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, ESC_JS, DIFF_JS, DIFF_CSS
+from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, ESC_JS, AGO_JS, DIFF_JS, DIFF_CSS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
 from .work_web import WORK_CSS, WORK_JS
 
@@ -805,11 +805,7 @@ function agreementCard(w, doc) {
   more.addEventListener('click', function () { open = !open; box.classList.toggle('short', !open); more.setAttribute('aria-expanded', String(open)); more.textContent = open ? 'Show less' : 'Read the whole agreement'; });
   return h('section', null, h('h2', null, 'Team agreement', h('small', {text: 'revision ' + doc.revision + (doc.author ? ', last edited by ' + doc.author : '') + (doc.created_at ? ', ' + doc.created_at.slice(0, 10) : '')})), box, more);
 }
-function ago(iso) {
-  var t = iso && Date.parse(iso); if (!t) return '—';
-  var s = Math.max(0, (Date.now() - t) / 1000);
-  return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago';
-}
+/*AGO*/
 // A modal dialog: a title, some nodes, buttons. Escape and the Cancel button close it, and focus returns to what opened it.
 function dialog(title, nodes, buttons) {
   var opener = document.activeElement, ov = h('div', {'class': 'ovl'}), box = h('div', {'class': 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dlgt'});
@@ -1640,7 +1636,7 @@ WS_CSS += ROUTINES_CSS + DIFF_CSS + WORK_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
 WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + WORK_JS + _ANCHOR, 1)
-WS_JS = WS_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
+WS_JS = WS_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*AGO*/", AGO_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
 
 
 def workspaces_page(name: str) -> str:

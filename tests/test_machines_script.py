@@ -67,7 +67,7 @@ class MachinesScript(unittest.TestCase):
     def test_a_machine_that_is_not_reporting_says_how_long_ago(self):
         html = machinespage.machines([host(reporting=False, reported_at='2020-01-01T00:00:00+00:00')])['html']
         self.assertIn('<span class="pip bad"></span>not reporting · ', html)
-        self.assertRegex(html, r'not reporting · \d+d ago')
+        self.assertRegex(html, r'not reporting · \d+ d ago')
 
     def test_the_route_sends_a_shell_with_no_machine_in_it(self):
         page = web.fleet_page('board', page='machines')

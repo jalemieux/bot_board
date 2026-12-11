@@ -308,8 +308,8 @@ through `web.e`.
 Not: a route that reads the data and renders it into the HTML, or embeds a first copy for the script.
 A function two pages need is written once, as a Python constant of script text, and spliced into each page's script at a marker; it is not copied.
 Example: `web.URL_END_JS` (where a link ends), spliced into the board page's script and the workspace page's (`/*URL_END*/`); likewise `ALERT_PARTS_JS`
-(an alert's text), `DIFF_JS` (a line diff), `WS_SWITCHER_JS` (the workspace menu) and `FLEET_ALERTS_JS`. A test reads each script and checks that the
-one definition is in both.
+(an alert's text), `DIFF_JS` (a line diff), `WS_SWITCHER_JS` (the workspace menu), `FLEET_ALERTS_JS`, `ESC_JS` (`esc`, HTML-escape, `/*ESC*/`) and `AGO_JS` (`ago`, "just now",
+"5 min ago", "3 h ago", "2 d ago", "—" for no time, `/*AGO*/`; #1102). A test reads each script and checks that the one definition is in each (`tests/test_page_helpers.py`).
 Not: the same function written in two scripts, "because they are two pages".
 The spliced text is a constant of the code, never a value from a request, a file or the database; a value still goes through `web.e`.
 Example: `_app_page` (the board page, #862): it embeds the board's name, its limits and the header chip's count (page chrome); the

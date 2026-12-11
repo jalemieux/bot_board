@@ -1036,6 +1036,16 @@ function urlEnd(u){
 ESC_JS = r"""
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'}[c]; }); }
 """
+# One "how long ago" for every page script (#1102), in the words the UI designer settled: "just now" under a minute, then "5 min ago", "3 h ago",
+# "2 d ago", and "—" when there is no time (the page knows only that it has none; a page that can say more keeps its own words beside it). `now` is
+# optional, for a page that draws from a fixed clock. Spliced at /*AGO*/.
+AGO_JS = r"""
+function ago(iso, now) {
+  var t = iso && Date.parse(iso); if (!t) return '—';
+  var s = Math.max(0, ((now || Date.now()) - t) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago';
+}
+"""
 ALERT_PARTS_JS = r"""
 // The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
 // and {href, text}. DOM is built with createElement and text nodes only; a link is made only when its target is a local path (`/` not followed by
@@ -2894,15 +2904,7 @@ FLEET_ALERTS_JS = r'''
 // The alerts and the host banner of the fleet pages (#887, #918): the board builds them (app/fleet_alerts.py) and a human's GET /api/fleet
 // carries them; the render below only draws, building DOM and setting every value as text.
 function fleetUp(status) { status = String(status || ''); return status.indexOf('waiting') === 0 || status.indexOf('running') === 0; }
-function fleetAgo(ts) {
-  if (!ts) return 'never';
-  var then = new Date(ts); if (isNaN(then.getTime())) return String(ts);
-  var secs = (Date.now() - then.getTime()) / 1000;
-  if (secs < 60) return Math.floor(secs) + 's ago';
-  if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
-  if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
-  return Math.floor(secs / 86400) + 'd ago';
-}
+/*AGO*/
 /*ALERT_PARTS*/
 function renderFleetAlerts(root, model) {
   root.textContent = '';
@@ -2930,6 +2932,7 @@ function renderFleetAlerts(root, model) {
   root.appendChild(det);
 }
 '''
+FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*AGO*/", AGO_JS, 1)
 FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
@@ -4019,10 +4022,10 @@ MACHINES_JS = r"""
     // take the box off the fleet (#279): its keeper and bots are retired with it
     var remove = '<button type="button" class="remove-box" data-host="' + esc(name) + '" data-bots="' + esc(bots.map(function (b) { return b.handle; }).join(' '))
       + '" data-reporting="' + (rep ? 1 : 0) + '" title="take this machine off the fleet, with its keeper and bots">remove</button>';
-    var seen = rep ? '<span class="pip ok"></span>reporting' : '<span class="pip bad"></span>not reporting · ' + esc(fleetAgo(h.reported_at));
+    var seen = rep ? '<span class="pip ok"></span>reporting' : '<span class="pip bad"></span>not reporting · ' + esc(ago(h.reported_at));
     var u = h.update || {}, hasU = Object.keys(u).length > 0, k = h.keeper && typeof h.keeper === 'object' ? h.keeper : {};
     var code = hasU ? '<div class="by">checkout ' + esc(u.revision || '?') + (k.loaded ? ' · running ' + esc(String(k.loaded).slice(0, 12)) : '')
-      + (u.result ? ' · ' + esc(u.result) : '') + (u.checked ? ' · checked ' + esc(fleetAgo(u.checked)) : '') + '</div>' : '';
+      + (u.result ? ' · ' + esc(u.result) : '') + (u.checked ? ' · checked ' + esc(ago(u.checked)) : '') + '</div>' : '';
     // the container runtime bots here run in (#479); a keeper from before reports none
     var rt = h.runtime && typeof h.runtime === 'object' ? h.runtime : {}, hasRt = Object.keys(rt).length > 0;
     if (hasRt) {

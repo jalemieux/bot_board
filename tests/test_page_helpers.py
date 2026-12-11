@@ -23,6 +23,24 @@ class SharedEsc(unittest.TestCase):
                 self.assertEqual(len(re.findall(r"function esc\s*\(", js)), 1, "no second definition, in any spelling")
                 self.assertNotIn("/*ESC*/", js)
 
+    def test_each_script_that_shows_a_time_has_the_one_ago_in_sages_words(self):
+        from app import usage_web
+        scripts = dict(self.SCRIPTS, usage=usage_web.USAGE_PURE_JS)
+        for name in ("roles page", "team and knowledge", "usage", "fleet"):
+            with self.subTest(script=name):
+                self.assertEqual(scripts[name].count(web.AGO_JS.strip()), 1)
+                self.assertEqual(len(re.findall(r"function (?:ago|fleetAgo|agoText)\s*\(", scripts[name])), 1, "no second one under another name")
+        self.assertEqual(len(re.findall(r"function (?:ago|agoText|fleetAgo)\s*\(", web.APP_JS)), 0, "the board page has no ago of its own")
+
+    @unittest.skipUnless(shutil.which("node"), "node is needed")
+    def test_ago_says_just_now_then_min_h_d_and_a_dash_for_no_time(self):
+        out = subprocess.run(["node", "-e", web.AGO_JS + """
+const now = Date.parse('2026-12-11T12:00:00Z'), at = s => new Date(now - s * 1000).toISOString();
+console.log(JSON.stringify([ago(at(5), now), ago(at(59), now), ago(at(60), now), ago(at(300), now), ago(at(3 * 3600), now), ago(at(2 * 86400), now), ago(null, now), ago('', now), ago('nonsense', now), ago(at(-30), now)]));"""],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.strip(), '["just now","just now","1 min ago","5 min ago","3 h ago","2 d ago","—","—","—","just now"]')
+
     def test_the_machines_page_takes_it_from_the_fleet_script_it_follows(self):
         self.assertNotIn("function esc", web.MACHINES_JS)
 
