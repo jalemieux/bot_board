@@ -1349,7 +1349,7 @@ function rolesView(w, roles, hosts, reload) {
           if (!spec || !spec.sets) { mpart.appendChild(h('div', {'class': 'found caution'}, h('b', {'class': 't', text: 'Not available for ' + harness.value}), harness.value + ' runs on its own default. The board cannot set a model or a thinking level for it.')); mown = false; return; }
           var pk = modelPick(spec, harness.value, '', ''); pk.node.hidden = !mown; mget = pk.values;
           mpart.appendChild(h('fieldset', null, h('legend', {text: 'Model and thinking'}),
-            roleOrOwn('mdl-new', (role ? role.profile : profile.value || 'its role') + '\'s default, as set on the role.', mown ? 'own' : 'role', function (v) { mown = v === 'own'; pk.node.hidden = !mown; })));
+            roleOrOwn('mdl-new', 'The same as every ' + (role ? role.profile : profile.value || 'role') + ' bot', 'The role\'s default, as set on the role.', 'Only for the new bot', mown ? 'own' : 'role', function (v) { mown = v === 'own'; pk.node.hidden = !mown; })));
           mpart.appendChild(pk.node);
         });
       };
