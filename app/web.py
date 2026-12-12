@@ -3290,6 +3290,7 @@ function saveSecret(name, value, done) {
   secretNote('');
   secretCall('PUT', name, {value: value}).then(function () {
     done(); listSecrets();
+    if (name === 'GH_TOKEN') ghCheckRun('');
     var ok = document.getElementById('secretok'); ok.textContent = 'Saved ' + name + '. Bots use it from their next run.'; ok.focus();
   }, function (e) { if (e) secretNote(e.message); });
 }
@@ -3349,6 +3350,54 @@ function machineLine(boxes) {
   return sEl('p', {'class': 'sub', id: 'secretmachines', text: got + ' of ' + boxes.length + (boxes.length === 1 ? ' machine has' : ' machines have') + ' the current secrets' +
     (behind.length ? '; ' + behind.join(', ') + (behind.length === 1 ? ' is' : ' are') + ' behind' : '') + (unknown ? '; ' + unknown + ' unknown' : '') + '.'});
 }
+// The check on GH_TOKEN (#993, docs/github-token.md): what the board can see of the token with read calls, shown under the list. It runs after
+// GH_TOKEN is saved and from the Check button, and takes one typed repository. The secret routes do not know about GitHub: the page makes this
+// second call. The answer is shown, not kept: it is only held here so a redraw of the list does not lose it.
+var ghPanel = null, ghAnswer = null, ghBusy = false;
+var GH_STATE = {works: 'Works', missing: 'Cannot read an area', not_reached: 'Not reached', refused: 'Refused', not_checked: 'Not checked'};
+function ghCheckCall(repository) {
+  if (!ME) return Promise.reject(new Error('Sign in on the board page first.'));
+  return fetch('/api/github/check' + (repository ? '?repository=' + encodeURIComponent(repository) : ''), {headers: {'Authorization': 'Bearer ' + ME.token}})
+  .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || d.detail || ('refused: ' + r.status)); return d; }); });
+}
+function ghRowEl(r) {
+  var who = r.workspace ? r.repository + ' (' + r.workspace + ')' : r.repository;
+  return sEl('div', {'class': 'gh-row'},
+    sEl('p', {'class': 'gh-head'}, sEl('span', {'class': 'chip gh-' + r.state, text: GH_STATE[r.state] || r.state}), ' ', sEl('span', {'class': 'mono', text: who})),
+    sEl('p', {'class': 'sub gh-detail', text: r.detail}));
+}
+function ghShow() {
+  if (!ghPanel) return;
+  var d = ghAnswer, box = ghPanel;
+  box.textContent = '';
+  box.appendChild(sEl('h3', {text: 'Check GH_TOKEN'}));
+  if (ghBusy) { box.appendChild(sEl('p', {'class': 'sub', text: 'Checking\u2026'})); return; }
+  if (!d) { box.appendChild(sEl('p', {'class': 'sub', text: 'Use Check on the GH_TOKEN row to see which repositories it reaches and what it can read.'})); }
+  else if (d.error) { box.appendChild(sEl('p', {'class': 'secret-err', role: 'alert', text: d.error})); }
+  else if (d.token === 'not_set') { box.appendChild(sEl('p', {text: d.detail})); }
+  else {
+    if (!d.rows.length) box.appendChild(sEl('p', {'class': 'sub', text: 'No workspace has a GitHub repository linked yet.'}));
+    d.rows.forEach(function (r) { box.appendChild(ghRowEl(r)); });
+    if (d.more) box.appendChild(sEl('p', {'class': 'sub', text: d.more + ' more linked ' + (d.more === 1 ? 'repository was' : 'repositories were') + ' not checked.'}));
+    if (d.others) box.appendChild(sEl('p', {'class': 'sub', text: 'The token also reaches ' + (d.others.or_more ? '100 or more' : d.others.count) + ' other ' + (d.others.count === 1 && !d.others.or_more ? 'repository' : 'repositories') + '.'}));
+    if (d.typed) box.appendChild(ghRowEl(d.typed));
+    box.appendChild(sEl('p', {'class': 'sub gh-write', text: d.write}));      // said once, after the rows
+  }
+  if (!d || d.token === 'set') {
+    var inp = sEl('input', {autocomplete: 'off', 'aria-label': 'Repository to check', placeholder: 'owner/name'});
+    var go = sEl('button', {type: 'button', text: 'Check a repository', disabled: ''});
+    inp.addEventListener('input', function () { go.disabled = !inp.value.trim(); });
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && inp.value.trim()) go.click(); });
+    go.addEventListener('click', function () { ghCheckRun(inp.value.trim()); });
+    box.appendChild(sEl('div', {'class': 'gh-ask'}, inp, go));
+  }
+}
+function ghCheckRun(repository) {
+  if (ghBusy) return;
+  ghBusy = true; ghShow();
+  ghCheckCall(repository).then(function (d) { ghAnswer = d; }, function (e) { ghAnswer = {error: e && e.message ? e.message : 'The check did not run.'}; })
+  .then(function () { ghBusy = false; ghShow(); });
+}
 function listSecrets() {
   var box = document.getElementById('secretlist');
   if (!box) return;      // only the Configuration page has the list
@@ -3365,6 +3414,11 @@ function listSecrets() {
       rep.addEventListener('click', function () { replaceRow(x, cell, acts); });
       rm.addEventListener('click', function () { removeSecret(x); });
       acts.appendChild(rep); acts.appendChild(rm);
+      if (x.name === GH_NAME) {
+        var chk = sEl('button', {type: 'button', text: 'Check', 'aria-label': 'Check ' + x.name});
+        chk.addEventListener('click', function () { ghCheckRun(''); });
+        acts.appendChild(chk);
+      }
       // where the boxes stand (#557): who has the board's current set, and whose own environment also holds this name
       var clash = boxes.filter(function (b) { return (b.collisions || []).indexOf(x.name) >= 0; }).map(function (b) { return b.host; });
       var nameCell = sEl('td', {'class': 'mono secret-name', text: x.name});
@@ -3398,6 +3452,9 @@ function listSecrets() {
     var head = sEl('tr', null, sEl('th', {text: 'Name'}), sEl('th', {text: 'Value'}), sEl('th', {text: 'Set by'}), sEl('th', {text: 'When'}), sEl('th', {'class': 'sr-only', text: 'Actions'}));
     var line = machineLine(boxes); if (line) box.appendChild(line);
     box.appendChild(sEl('table', {'class': 'secrets'}, sEl('thead', null, head), body));
+    if (!ghRow) ghAnswer = null;      // no GH_TOKEN, no answer about it
+    ghPanel = ghRow || ghAnswer ? sEl('div', {'class': 'gh-check', 'aria-live': 'polite'}) : null;      // only when GH_TOKEN is set, or an answer is held
+    if (ghPanel) { box.appendChild(ghPanel); ghShow(); }
     // a link ending in #secrets (the Repository card's) lands on the GitHub token: with GH_TOKEN not set, the name field has it typed and
     // holds the focus, so the person has only the value to paste; set, the page shows its row. Once per visit, not again after a save (#992).
     if (location.hash === '#secrets' && !listSecrets.landed) {
@@ -3685,6 +3742,17 @@ FLEET_CSS = """
 .fleet-page .claude-card li button{margin-left:4px;min-height:28px}
 .fleet-page table.secrets button,.fleet-page .claude-card button,.secret-dlg button{font:12px var(--mono);border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:3px 9px;cursor:pointer}
 .fleet-page table.secrets button:hover,.fleet-page .claude-card button:hover,.secret-dlg button:hover{border-color:var(--accent)}
+.fleet-page .gh-check{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.fleet-page .gh-check h3{margin:0 0 8px;font:600 13px var(--sans)}
+.fleet-page .gh-check p{margin:6px 0;overflow-wrap:anywhere}
+.fleet-page .gh-check .gh-row .chip{white-space:normal}
+.fleet-page .gh-check .gh-works{border-color:var(--good);color:var(--good)}
+.fleet-page .gh-check .gh-missing,.fleet-page .gh-check .gh-not_reached,.fleet-page .gh-check .gh-refused{border-color:var(--warn);color:var(--warn)}
+.fleet-page .gh-check .gh-ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.fleet-page .gh-check .gh-ask input{flex:1 1 200px;min-width:0;font:13px var(--mono);padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.fleet-page .gh-check button{font:12px var(--mono);border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:3px 9px;cursor:pointer}
+.fleet-page .gh-check button:disabled{opacity:.5;cursor:default}
+body.out .gh-check{display:none}
 .fleet-page table.secrets button.danger,.secret-dlg button.danger{border-color:var(--accent);color:var(--accent)}
 .fleet-page table.secrets button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .fleet-page table.secrets button:disabled,.secret-dlg button:disabled{opacity:.5;cursor:default}
@@ -3707,6 +3775,7 @@ FLEET_CSS = """
 .fleet-page table.secrets td[data-label]::before{content:attr(data-label) ': ';color:var(--dim)}.fleet-page table.secrets td.secret-name{font-weight:600}
 .fleet-page table.secrets td.secret-acts{text-align:left;padding-top:6px}.fleet-page table.secrets td.secret-acts button{margin:0 8px 0 0;min-height:44px}
 .fleet-page table.secrets input{min-height:44px;font-size:16px}
+.fleet-page .gh-check .gh-ask input,.fleet-page .gh-check .gh-ask button{min-height:44px;font-size:16px}      /* the check's own field and button (#993), after their desktop rules */
 }
 /* the Mac's card on a phone (#905): 44px for what a person taps, 16px in a field, as specific as the rules above and after them */
 @media (max-width:760px){

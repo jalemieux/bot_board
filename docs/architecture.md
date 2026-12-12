@@ -283,8 +283,8 @@ pattern before it reaches a path. `app/forge.py` (the fleet's Forgejo, `FORGEJO_
 is a new module that calls `outbound.request`, with the same limits.
 Example: `app/forge.py`, `_call()`; `app/github.py`, `get_repository()`.
 A credential's check is a human-only `GET` route that answers in rows, `{name, state, detail, fix}`, from the board's own position and
-never with a value: `GET /api/forge/check` (the Forgejo wiring, `app/forge.py` `check()`); the GitHub check is the other kind of the same
-shape. A script or a page is a client of the route: `deploy/doctor` (`bot_board doctor`) adds only what the box alone knows.
+never with a value: `GET /api/forge/check` (the Forgejo wiring, `app/forge.py` `check()`); the GitHub check (`GET /api/github/check`, `app/github_check.py`, #993) is the same kind of route (human-only, GET calls only, never the token or a body) but not the same shape: its rows are per linked
+repository, `{workspace, repository, state, missing, probes, detail}`, with a count of the others, not `{name, state, detail, fix}`. A script or a page is a client of the route: `deploy/doctor` (`bot_board doctor`) adds only what the box alone knows.
 One way in the scripts that talk to the board (`bin/`, `deploy/`, `client/`): by language. Shell calls it with `curl`;
 Python calls it with `urllib.request`.
 Example: `bin/bot` `api()` for shell; `bin/keeper` for Python. A Python heredoc inside a shell script is Python, so it

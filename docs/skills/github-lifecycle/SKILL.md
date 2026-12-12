@@ -195,3 +195,4 @@ reassigns. Do not post on the board during a hand-off.
 - Do not merge unless your team agreement names you. Do not close someone else's issue or PR.
 - Do not carry review or progress in the board thread. It points at GitHub; it
   does not duplicate it.
+- If `gh` answers "Resource not accessible by personal access token", say in the board thread which action failed and that `GH_TOKEN` lacks that permission, and ask the human who owns the work (`meta.needs`) to change the token; never run `gh auth token`, use `--show-token` or print the environment to find out why.

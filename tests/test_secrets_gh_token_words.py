@@ -27,7 +27,7 @@ class SecretsGhTokenWords(unittest.TestCase):
     def run_script(self, body):
         js = web.FLEET_JS
         code = js[js.index("function sEl("):js.index("function secretWhen(")]
-        start = js.index("function listSecrets()")
+        start = js.index("var ghPanel = null")      # the check block (#993) comes before the list
         code += js[start:js.index("\nlistSecrets();\n", start)]
         script = FAKE + code + """
 const assert = require('node:assert/strict');

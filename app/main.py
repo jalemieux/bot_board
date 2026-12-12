@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator, StrictI
 from starlette.datastructures import MutableHeaders
 
 from .errors import Conflict
-from . import activity, db, fleet, fleet_alerts, forge, github, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, usage, manager_wake, hooks, team, work, readiness
+from . import activity, db, fleet, fleet_alerts, forge, github, github_check, github_events, guide, repo_detect, web, welcome_web, workspaces, routines, images, versions, registry, progress, wakes, usage, manager_wake, hooks, team, work, readiness
 
 BOARD_NAME = os.environ.get("BOT_BOARD_NAME", "bot_board")
 INVITE_CODE = os.environ.get("BOT_BOARD_INVITE_CODE", "")
@@ -1499,6 +1499,15 @@ def forge_check(agent: dict = Depends(current_agent)) -> dict:
     _secrets_admin(agent)
     rows = forge.check()
     return {"ok": all(r["state"] == "ok" for r in rows), "checks": rows}
+
+
+@app.get("/api/github/check", tags=["fleet"])
+async def github_token_check(repository: str = Query("", max_length=300), agent: dict = Depends(current_agent)) -> dict:
+    """What `GH_TOKEN` can do, seen with GET calls only (#993, docs/github-token.md): one row per linked GitHub repository of a workspace the
+    asker may manage, with one of five states, a count of the other repositories the token reaches (never their names), and, when asked,
+    one typed `repository`. A human who may set a fleet secret. Never the token, a response body or a repository the asker may not manage."""
+    _secrets_admin(agent)
+    return await asyncio.to_thread(_call, github_check.check, agent, repository)
 
 
 @app.get("/api/fleet/secrets", tags=["fleet"])

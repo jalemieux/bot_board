@@ -273,3 +273,83 @@ def get_comment(owner: str, name: str, comment_id: int) -> dict | None:
 
 def get_review(owner: str, name: str, number: int, review_id: int) -> dict | None:
     return _object(owner, name, "pulls/%d/reviews/%d" % (int(number), int(review_id)))
+
+
+# ---------------------------------------------------------------- the check (#993, docs/github-token.md, "What the board can and cannot see")
+# What a person's `GH_TOKEN` can do, seen with GET calls only: whether GitHub accepts it, whether it reaches a repository, and whether it can
+# READ each area the board needs. Whether it can write is not visible and is never probed. A probe keeps the status code and one permission
+# header and nothing of the body; permission names are from a fixed set.
+AREAS = (("metadata", "Metadata", ""), ("issues", "Issues", "/issues?per_page=1"), ("pull_requests", "Pull requests", "/pulls?per_page=1"))
+PERMISSION_NAMES = frozenset(a[0] for a in AREAS)
+_PERMISSION_HEADER = "x-accepted-github-permissions"
+REACHED_PAGE = 100
+
+
+def token_mark() -> str:
+    """A short hash of GH_TOKEN as it is now ("" when not set): a cache key that is not the token, and that changes with it."""
+    token()
+    return _seen
+
+
+def has_token() -> bool:
+    return bool(token())
+
+
+def _permission(got: dict) -> str:
+    """The one permission header, cut down to `name=level` pairs from the fixed set: whatever else GitHub puts there is dropped."""
+    out = []
+    for part in (got.get(_PERMISSION_HEADER) or "").replace(",", ";").split(";"):
+        key, _, level = part.strip().partition("=")
+        if key.strip() in PERMISSION_NAMES and level.strip() in ("read", "write"):
+            out.append(f"{key.strip()}={level.strip()}")
+    return "; ".join(out[:3])
+
+
+def probe_repository(owner: str, name: str) -> dict:
+    """What the token can read on one repository, by three GETs (Metadata, then Issues and Pull requests):
+    {"state": works | missing | not_reached | refused | not_checked, "missing": [area labels], "probes": [{"area", "status", "permission"}]}.
+    A repository the token does not reach and one that does not exist both answer 404, so both say `not_reached`: the check cannot confirm
+    that a private repository exists. Never a body, never the token."""
+    base = "/repos/%s/%s" % (urllib.parse.quote(outbound.valid_part(owner, "GitHub", GitHubError), safe=""),
+                             urllib.parse.quote(outbound.valid_part(name, "GitHub", GitHubError), safe=""))
+    probes, missing, off = [], [], []
+    for area, label, tail in AREAS:
+        if low():
+            return {"state": "not_checked", "missing": missing, "probes": probes, "why": "reserve"}
+        try:
+            _waiting()
+            status, _data, got = _get(base + tail, keep=(_PERMISSION_HEADER, "retry-after"), limit=2_000_000)
+            _checked(status, got, label)
+        except GitHubError as exc:
+            if exc.why == "token_rejected":
+                return {"state": "refused", "missing": [], "probes": probes, "why": ""}
+            return {"state": "not_checked", "missing": missing, "probes": probes, "why": "rate" if exc.why == "rate_limited" else "unreachable"}
+        probes.append({"area": area, "status": status, "permission": _permission(got)})
+        if status == 404 and area == "metadata":
+            return {"state": "not_reached", "missing": [], "probes": probes, "why": ""}
+        if status == 410:
+            off.append(label)           # the repository has this area turned off: not the token's doing
+        elif status in (403, 404):
+            missing.append(label)       # what GitHub answers a token that lacks the read permission
+        elif status != 200:
+            return {"state": "not_checked", "missing": missing, "probes": probes, "why": "unreachable"}      # a 5xx or anything else says nothing of the token
+    state = "missing" if missing else "works"
+    return {"state": state, "missing": missing, "probes": probes, "why": "", "off": off}
+
+
+def count_other(linked: set) -> dict:
+    """How many repositories the token reaches besides the linked ones (lower-case `owner/name`), never their names: {"count", "or_more"}
+    from one page of `GET /user/repos` ("100 or more" when the page is full), or {"count": None} when that cannot be told."""
+    none = {"count": None, "or_more": False}
+    if low():
+        return none
+    try:
+        _waiting()
+        status, data, got = _get("/user/repos?per_page=%d" % REACHED_PAGE, keep=("retry-after",), limit=EVENTS_MAX_BYTES)
+        _checked(status, got, "repositories")
+    except GitHubError:
+        return none
+    if status != 200 or not isinstance(data, list):
+        return none
+    names = [str(r.get("full_name") or "").lower() for r in data if isinstance(r, dict)]
+    return {"count": len([n for n in names if n not in linked]), "or_more": len(names) >= REACHED_PAGE}

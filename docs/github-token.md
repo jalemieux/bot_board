@@ -1,7 +1,7 @@
 # One GitHub token: `GH_TOKEN`
 
 **Status: decided by jac** (board thread 22829, message 22911: "one gh token, and for now the user is responsible for creating it
-and assigning it the correct roles"). Nothing here is built yet. It replaces section 5 of `docs/github-events.md`
+and assigning it the correct roles"). Units 1 and 2 are built; unit 3 (the check and the skill sentence) is built in #993, with the behaviours below untried against a real token (see "Rollout", 3). It replaces section 5 of `docs/github-events.md`
 (the board's own read-only token); the rest of that note stands. Current state is read from the code on `main`.
 
 ## The problem and its cause
