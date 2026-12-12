@@ -3746,6 +3746,7 @@ FLEET_CSS = """
 .fleet-page .gh-check h3{margin:0 0 8px;font:600 13px var(--sans)}
 .fleet-page .gh-check p{margin:6px 0;overflow-wrap:anywhere}
 .fleet-page .gh-check .gh-row .chip{white-space:normal}
+.fleet-page .gh-check .gh-row{margin-top:10px}      /* a detail does not look like part of the next row (sage) */
 .fleet-page .gh-check .gh-works{border-color:var(--good);color:var(--good)}
 .fleet-page .gh-check .gh-missing,.fleet-page .gh-check .gh-not_reached,.fleet-page .gh-check .gh-refused{border-color:var(--warn);color:var(--warn)}
 .fleet-page .gh-check .gh-ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}

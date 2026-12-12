@@ -78,9 +78,10 @@ documented behaviour and my reading of it; each is checked against a real token 
   is to use it, and the board makes no write call (a deliberate bad request to see whether GitHub answers 403 or 422 would be a write method
   with a write token, and relies on GitHub's order of checks: not done). So a missing write permission shows only when a bot first writes.
 
-What the check tells the person, in words that match: "GH_TOKEN works. It reaches these repositories. It can read Metadata, Issues and
-Pull requests on them. Whether it can write cannot be checked; a missing write permission shows when a bot first pushes, opens or
-labels, and `gh` then says it is not accessible by the token." The hint under the name field says the same about writing.
+What the check tells the person, in words that match: one row per repository (a chip, the repository and its workspace, and under it
+"GH_TOKEN can read Metadata, Issues and Pull requests", or the area it cannot read), a count of the other repositories it reaches, and one
+closing line: "Whether it can write cannot be checked; a missing write permission shows when a bot first pushes, opens or labels." The
+hint under the name field says the same about writing. (Built in #993; the closing line is said once, not in each row.)
 
 **Where it runs.** A human-only `GET /api/github/check` (the old route was `/api/github/token`, and does not come back): it uses
 `github.token()`, makes only `GET` calls, answers the four results above and never the token, with each linked GitHub repository as a row.
