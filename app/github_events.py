@@ -336,8 +336,11 @@ def start(interval: int = 60) -> threading.Thread:
     def loop():
         while True:
             time.sleep(max(60, interval))
-            if not db.still_here(path):
+            state = db.thread_state(path)
+            if state == "stop":
                 return
+            if state == "skip":
+                continue
             try:
                 poll_all()
             except Exception as e:      # never let the thread die

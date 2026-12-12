@@ -22,7 +22,7 @@ class WantedThread(unittest.TestCase):
         self.assertFalse(t.is_alive(), "the thread of a replaced database ended")
         self.assertEqual(passes, [], "and made no pass against the new one")
 
-    def test_the_thread_ends_when_its_database_file_is_gone_and_does_not_recreate_it(self):
+    def test_a_missing_file_makes_the_thread_wait_and_never_end_or_recreate_it(self):
         import os
         import tempfile
         passes = []
@@ -30,10 +30,17 @@ class WantedThread(unittest.TestCase):
             path = os.path.join(tmp, "board.db")
             with patch.object(db, "DB_PATH", path):
                 t = forge.start_wanted(0.05)
-                t.join(timeout=2)                      # the file never existed: the thread ends at its first look
-                self.assertFalse(t.is_alive())
-            self.assertEqual(passes, [])
-            self.assertFalse(os.path.exists(path))
+                time.sleep(0.3)
+                self.assertTrue(t.is_alive(), "a restore that removes the file and copies another in does not stop the loop")
+                self.assertEqual(passes, [])
+                open(path, "w").close()            # the copy arrives
+                deadline = time.time() + 3
+                while not passes and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(passes, "and the loop goes on")
+            t.join(timeout=3)                       # the path is another one now: it ends
+            self.assertFalse(t.is_alive())
+            self.assertEqual([f for f in os.listdir(tmp)], ["board.db"])
 
     def test_it_keeps_running_while_the_path_is_the_same(self):
         passes = []
@@ -47,7 +54,7 @@ class WantedThread(unittest.TestCase):
                 time.sleep(0.05)
             self.assertTrue(t.is_alive())
             self.assertGreaterEqual(len(passes), 2)
-        time.sleep(0.2)            # the path is back to the real one and the file is gone: the thread ends
+        time.sleep(0.2)            # the path is back to the real one: the thread ends
         t.join(timeout=3)
         self.assertFalse(t.is_alive())
 

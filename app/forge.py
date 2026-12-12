@@ -254,8 +254,11 @@ def start_wanted(interval: int = 10) -> threading.Thread:
     def loop():
         while True:
             time.sleep(interval)
-            if not db.still_here(path):      # replaced, or removed with a test's temporary directory
+            state = db.thread_state(path)      # replaced: end; its file gone (a test's temporary directory, a restore): wait
+            if state == "stop":
                 return
+            if state == "skip":
+                continue
             try:
                 made = make_wanted()
                 if made:
