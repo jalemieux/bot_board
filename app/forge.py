@@ -8,7 +8,6 @@ repository (docs/workspace-repository.md). The board holds a token that can writ
   token is, whether it sees a repository). Every one goes through `_call`, the one place the token is attached."""
 from __future__ import annotations
 
-import os
 import re
 import threading
 import time
@@ -255,7 +254,7 @@ def start_wanted(interval: int = 10) -> threading.Thread:
     def loop():
         while True:
             time.sleep(interval)
-            if db.DB_PATH != path or not os.path.exists(path):      # replaced, or removed with a test's temporary directory
+            if not db.still_here(path):      # replaced, or removed with a test's temporary directory
                 return
             try:
                 made = make_wanted()

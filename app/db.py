@@ -280,6 +280,13 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def still_here(path: str) -> bool:
+    """Whether `path` is still the board's database and its file is there. A background thread of the app captures the path at its start and ends when
+    this is false (#1145): in production it never is; a test that starts the app gets a new database for each test, and the thread of an earlier one used
+    to keep reading the next one's (or to re-create a file in a removed temporary directory)."""
+    return DB_PATH == path and os.path.exists(path)
+
+
 def conn() -> sqlite3.Connection:
     c = getattr(_local, "conn", None)
     if c is None:

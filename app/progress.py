@@ -439,10 +439,14 @@ def rescue(tid: int) -> bool:
 
 def start(interval: int = 300) -> threading.Thread:
     """Sweep inside the board, as a daemon thread, every `interval` seconds; the first
-    pass waits one interval so a board that just started hears from its keepers first."""
+    pass waits one interval so a board that just started hears from its keepers first. It ends when its database is replaced or removed (#1145)."""
+    path = db.DB_PATH
+
     def loop():
         while True:
             time.sleep(interval)
+            if not db.still_here(path):
+                return
             try:
                 done = sweep()
                 if done["released"] or done["nudged"] or done["attention"]:

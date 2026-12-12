@@ -331,9 +331,13 @@ def poll_all() -> dict:
 
 def start(interval: int = 60) -> threading.Thread:
     """Poll inside the board, as a daemon thread, every `interval` seconds (never under a minute: GitHub asks for that)."""
+    path = db.DB_PATH       # the thread ends when its database is replaced or removed (#1145)
+
     def loop():
         while True:
             time.sleep(max(60, interval))
+            if not db.still_here(path):
+                return
             try:
                 poll_all()
             except Exception as e:      # never let the thread die

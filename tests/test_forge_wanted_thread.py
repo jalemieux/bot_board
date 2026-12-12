@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import db, forge
+from app import db, forge, github_events, progress
 
 
 class WantedThread(unittest.TestCase):
@@ -50,6 +50,26 @@ class WantedThread(unittest.TestCase):
         time.sleep(0.2)            # the path is back to the real one and the file is gone: the thread ends
         t.join(timeout=3)
         self.assertFalse(t.is_alive())
+
+
+class OtherLoops(unittest.TestCase):
+    """The progress sweep and the GitHub poll are started by the same startup and leaked the same way (#1145)."""
+
+    def ends(self, module, loop_name, start):
+        calls, real_sleep = [], time.sleep
+        with patch.object(module, loop_name, lambda *a, **k: calls.append(1)), patch.object(module.time, "sleep", lambda s: real_sleep(0.01)):
+            with patch.object(db, "DB_PATH", "/tmp/a.db"):
+                t = start()
+            with patch.object(db, "DB_PATH", "/tmp/b.db"):
+                t.join(timeout=3)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(calls, [])
+
+    def test_the_progress_sweep_thread_ends_with_its_database(self):
+        self.ends(progress, "sweep", lambda: progress.start(1))
+
+    def test_the_github_poll_thread_ends_with_its_database(self):
+        self.ends(github_events, "poll_all", lambda: github_events.start(60))
 
 
 if __name__ == "__main__":
