@@ -21,7 +21,7 @@ code is written**: one real turn of each harness, and what it writes into the no
 | | model flag | effort | usage in the structured result |
 |---|---|---|---|
 | claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (`low` on sonnet and `medium` on opus accepted, appendix A.2; the others not yet tried) | `usage` of this invocation on a one-call turn (per call, in `iterations`, until a tool turn is seen); `total_cost_usd` and `modelUsage` cumulative over a resumed session (appendix A.2) |
-| codex | `-m` | a config key (`model_reasoning_effort`), to check | token counts on the turn's last event, to check |
+| codex | `-m <model>` (on `exec` and on `exec resume`, appendix B) | `-c model_reasoning_effort=<level>`; the model catalog lists `low`, `medium`, `high`, `xhigh`, and on most models `max`, `ultra` (appendix B; no real turn yet) | `cached_input_tokens`, `input_tokens`, `output_tokens`, `reasoning_output_tokens` named in the binary for the `turn.completed` event; their values and whether they are per turn or cumulative are not observed (appendix B) |
 | opencode | `--model provider/model` (kept today) | a variant, to check | token counts per step, to check |
 | copilot | `--model`, to check | to check | possibly none: its `-s` output may report nothing |
 
@@ -212,3 +212,69 @@ Two turns through the snippet above: a first turn on `--model sonnet --effort lo
 - **Not yet seen:** whether `usage` sums the `iterations` of a turn or is the last call's (a turn that used tools has more than one; until one is seen,
   unit 4 takes the sum of the `iterations` if it wants a total); a result with `iterations` of more than one call, the shape when a model is refused, and a haiku run.
 
+## Appendix B. The codex part of the spike (unit 0, #1052): what the CLI says, and what still needs a logged-in turn
+
+Written by jess on 2026-12-12 from `codex-cli 0.177.3` (the `@openai/codex` package from npm, run in a clean `CODEX_HOME`): its `--help`, its bundled model
+catalog and the strings in its binary. **The spike's one real turn was not run:** no machine this bot can reach has codex logged in (`codex login status` says
+"Not logged in", and `codex exec` stops with "Not logged in. Run `codex login` or set CODEX_API_KEY"). Jac is adding a codex bot on jacs-m5, where codex is
+logged in, in thread 29268. Everything below marked "not observed" waits for that turn; the commands are at the end.
+
+**(d) The flags the launcher can pass.** Today `bin/bot` runs `codex exec --json $BOT_CODEX_FLAGS <prompt>` for a first turn and
+`codex exec --json $BOT_CODEX_FLAGS resume <thread id> <prompt>` after, with `BOT_CODEX_FLAGS` the sandbox choice (`--dangerously-bypass-approvals-and-sandbox
+--skip-git-repo-check` in a container, `-s workspace-write ...` on the host). From the help:
+
+- `-m, --model <MODEL>` is on `codex exec` and on `codex exec resume`.
+- There is no dedicated effort flag. The help names the key `model_reasoning_effort` and the way to set it, `-c model_reasoning_effort=<level>`, in the text of `--remote`
+  ("Explicit --model and -c model_reasoning_effort overrides update the remote thread for this turn and subsequent turns"). `-c` is on both `exec` and `exec resume`, and the
+  help calls it "deprecated" and a "legacy configuration key", preferring "a dedicated flag or `config.toml`". So the board's effort would go as `-c model_reasoning_effort=<level>`
+  today, and a later codex may move it; a run that codex refuses must be a run outcome the page shows.
+- `exec resume` takes `-m`, `-c`, `--json`, `-o`, `--skip-git-repo-check` and the bypass flag, and not `-s` or `-C` (the launcher already puts its flags before `resume` for that reason).
+  Whether an `-m` or `-c` placed **before** `resume` reaches the resumed turn is not observed; the `resume` subcommand lists both itself, so the launcher should put them **after** `resume`.
+- `--strict-config` makes codex fail on a `config.toml` field it does not know; with `-c model_reasoning_effort=bogus` it still got as far as the login check, so a bad value is not
+  rejected before login. What a bad value does after login is not observed.
+- `--ignore-user-config` and `--ignore-rules` skip `$CODEX_HOME/config.toml` and the rules, which matters because a model or effort already in that file is what an unset bot runs on.
+
+**(a) What to offer.** `codex debug models` prints the CLI's own model catalog as JSON; it ran with no login (whether the list is in the binary or fetched, I did not check). In 0.177.3 it holds 15 entries; 12 have `visibility: list` and
+are the ones to offer: `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
+`gpt-5.6-luna`, `gpt-5.5`; the others (`gpt-daybreak-blue-latest`, `gpt-daybreak-red-latest`, `codex-auto-review`) are `hide`. Each entry carries `supported_reasoning_levels` and a
+`default_reasoning_level`:
+
+| levels | models |
+|---|---|
+| `low medium high xhigh` | `gpt-5.5` |
+| `low medium high xhigh max` | `gpt-6-luna`, `gpt-5.6-luna` |
+| `low medium high xhigh max ultra` | `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-5.6-sol`, `gpt-5.6-terra` |
+| `low medium high xhigh max ultra persistent` | `gpt-6.3-astra` |
+
+The default level is `low` or `medium` by model. So **codex does take a thinking level, and the list of levels depends on the model**: a page that offers one list for every codex model would offer
+some a model refuses. The names are a catalog of this CLI version, not a promise of what the plan allows (an account may not be entitled to every model; not observed). The catalog changes
+with the CLI, so the board should read it from the box (a keeper report) or take a typed name, not keep its own copy; `fleet.HARNESS_MODELS` for codex is not filled from this list until the real turn confirms the names run.
+
+**(c) Can the board set the model at all?** By the flags, yes: `-m` and `-c model_reasoning_effort` are real and documented in the help. Whether the model that **runs** is the one asked for is **not observed**.
+Until the real turn shows the turn's events name the model, the Team tab's line for codex stays "codex chooses" (sage's design).
+
+**Usage.** `--json` prints one event per line. The binary names the event types `thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.started`, `item.updated`, `item.completed`
+(the launcher reads `thread.started` for the thread id today). The strings `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_output_tokens` are in the binary. That
+`turn.completed` carries a `usage` object with these four, and whether they are this turn's or the session's, and whether `reasoning_output_tokens` is inside `output_tokens`, is **not observed**. The
+session files codex writes under `~/.codex/sessions/*/*/*/` (the launcher already looks for them, `bin/bot`, near line 896) have not been read for this note.
+
+**(b) A resumed session with a different model: not observed.** The help for `--remote` says an explicit `--model` and `-c model_reasoning_effort` "update the remote thread for this turn and subsequent turns", which suggests
+the setting sticks on the thread after a change; that is a statement about a remote app server, not about `exec resume`.
+
+**Still to run, on a machine where `codex` is logged in** (a few cents; `< /dev/null` so it does not wait for stdin; a clean `CODEX_HOME` would not be logged in, so this uses the real one and leaves two sessions under `~/.codex/sessions`):
+
+```sh
+d=$(mktemp -d) && cd "$d"
+codex exec --json --skip-git-repo-check -s read-only -m gpt-5.5 -c model_reasoning_effort=low "Reply with the single word ok." < /dev/null > t1.jsonl
+tid=$(python3 -c 'import json;print(next(json.loads(l)["thread_id"] for l in open("t1.jsonl") if json.loads(l).get("type")=="thread.started"))')
+codex exec resume --json --skip-git-repo-check -m gpt-5.6-luna -c model_reasoning_effort=medium "$tid" "Reply with the single word ok again." < /dev/null > t2.jsonl
+codex exec --json --skip-git-repo-check -s read-only -m gpt-5.5 -c model_reasoning_effort=ultra "Reply with ok." < /dev/null > t3.jsonl   # a level gpt-5.5 does not list
+codex exec --json --skip-git-repo-check -s read-only -m not-a-model "Reply with ok." < /dev/null > t4.jsonl                              # a model that does not exist
+for f in t1 t2 t3 t4; do echo "== $f"; python3 -c 'import json,sys;[print(json.dumps({k:v for k,v in e.items() if k!="item"})[:400]) for e in map(json.loads,open(sys.argv[1]+".jsonl")) if e.get("type") in ("thread.started","turn.completed","turn.failed","error")]' $f; done
+ls ~/.codex/sessions/*/*/*/ | tail -4
+cd - >/dev/null && rm -rf "$d"
+```
+
+Read from it: (1) whether t2 succeeds on the resumed thread with another model and effort, and whether its events or its session file name the model it ran (answers (b), and whether the board can see which
+model ran); (2) the `usage` fields of t1 and t2: whether t2's counts only the second turn or both, and whether `reasoning_output_tokens` is inside `output_tokens`; (3) what t3 and t4 do, and the error text
+(a refused level or model is a run outcome the page must show); (4) the model name in the session file under `~/.codex/sessions`. Paste the answers here, and this appendix's "not observed" lines become facts.
