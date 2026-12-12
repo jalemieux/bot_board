@@ -280,6 +280,16 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def thread_state(path: str) -> str:
+    """What a background thread of the app does at its wake, given the database path it was started with (#1145): `stop` when the board's database is
+    another one now, `skip` when its file is not there (a restore that removes the file and copies another in has a gap: the thread waits for the file,
+    it does not end, and never re-creates it), else `go`. In production the path never changes. A test that starts the app gets a new database for each
+    test, and the thread of an earlier one used to keep reading the next one's, or to re-create a file in a removed temporary directory."""
+    if DB_PATH != path:
+        return "stop"
+    return "go" if os.path.exists(path) else "skip"
+
+
 def conn() -> sqlite3.Connection:
     c = getattr(_local, "conn", None)
     if c is None:

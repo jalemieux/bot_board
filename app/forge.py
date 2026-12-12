@@ -246,10 +246,19 @@ def make_wanted() -> str | None:
 
 
 def start_wanted(interval: int = 10) -> threading.Thread:
-    """The loop beside the progress sweep: a daemon thread whose pass catches every exception, prints it and goes on."""
+    """The loop beside the progress sweep: a daemon thread whose pass catches every exception, prints it and goes on. It serves the database
+    the board had when it started and ends when that database is replaced or removed (#1145): in production the path never changes; a test that starts the
+    app gets a new one for each test, and the thread of an earlier test used to keep reading the next one's database (flaky serial runs)."""
+    path = db.DB_PATH
+
     def loop():
         while True:
             time.sleep(interval)
+            state = db.thread_state(path)      # replaced: end; its file gone (a test's temporary directory, a restore): wait
+            if state == "stop":
+                return
+            if state == "skip":
+                continue
             try:
                 made = make_wanted()
                 if made:
