@@ -34,14 +34,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pip pyt
  && PIP_BREAK_SYSTEM_PACKAGES=1 sh /tmp/test-deps.sh /tmp --only-shell \
  && chmod -R a+rX /opt/ms-playwright && rm -f /tmp/requirements.txt /tmp/requirements-test.txt /tmp/test-deps.sh
 
-# The harness, pinned when HARNESS_VERSION is set (e.g. 2.1.89). Installs are non-interactive;
+# The harness, pinned when HARNESS_VERSION is set (e.g. 2.1.89). codex is Apache-2.0 but its npm package ships no
+# licence file (only the field), so the image carries the Apache-2.0 text beside it, as redistribution asks (#1126). Installs are non-interactive;
 # auth is a run-time env var the launcher passes in, never baked into the image.
 ARG HARNESS
 ARG HARNESS_VERSION=
 RUN set -eu; v="${HARNESS_VERSION:+@$HARNESS_VERSION}"; \
     case "$HARNESS" in \
       claude)   npm install -g "@anthropic-ai/claude-code${v}" ;; \
-      codex)    npm install -g "@openai/codex${v}" ;; \
+      codex)    npm install -g "@openai/codex${v}" \
+                && curl -fsSL https://www.apache.org/licenses/LICENSE-2.0.txt -o "$(npm root -g)/@openai/codex/LICENSE" ;; \
       opencode) npm install -g "opencode-ai${v}" ;; \
       copilot)  npm_config_ignore_scripts=false npm install -g "@github/copilot${v}" ;; \
       *) echo "HARNESS must be claude, codex, opencode or copilot, not '${HARNESS:-}'" >&2; exit 1 ;; \

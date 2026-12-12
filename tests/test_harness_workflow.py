@@ -77,6 +77,10 @@ class HarnessWorkflow(unittest.TestCase):
             self.assertRegex(script, r'%s\)\s+pkg=%s ;;' % (h, re.escape(pkg)))
             self.assertRegex(docker, r'%s\)\s+(?:npm_config_ignore_scripts=false )?npm install -g "%s\$\{v\}"' % (h, re.escape(pkg)))
 
+    def test_codex_gets_the_apache_text_because_its_package_ships_no_licence_file(self):
+        docker = (ROOT / 'deploy/harness.Dockerfile').read_text()
+        self.assertIn('LICENSE-2.0.txt -o "$(npm root -g)/@openai/codex/LICENSE"', docker)
+
     def test_build_context_is_three_files(self):
         ig = (ROOT / 'deploy/harness.Dockerfile.dockerignore').read_text()
         lines = [l for l in ig.splitlines() if l and not l.startswith('#')]

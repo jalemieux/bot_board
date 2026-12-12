@@ -18,7 +18,7 @@ that cannot reach minipc-2 has no place to pull from. #1127 made an image built 
    package; multi-arch as now. A package is made public once, by a person.
 2. **What is public: the four images**, `ghcr.io/jalemieux/bot_board-harness-<claude|codex|opencode|copilot>:latest`, as built today. A client pulls
    them and builds nothing. jac answered the redistribution question with yes (28965). The CLIs' own licence files stay in the images
-   (`node_modules`), which is what codex (Apache-2.0) and opencode (MIT) ask for; claude-code and copilot ship under their vendors' terms, which are the
+   (`node_modules`), which is what opencode (MIT) asks for; codex (Apache-2.0) publishes no licence file in its npm package (only the field), so its image gets the Apache-2.0 text beside it, from apache.org, at build; claude-code and copilot ship under their vendors' terms, which are the
    ones jac accepted.
 3. **A client's default and the override.** With no `BOT_HARNESS_REGISTRY`, the images are `ghcr.io/jalemieux/bot_board-harness-<harness>:latest`.
    With it set, the name is what it is today, `<BOT_HARNESS_REGISTRY>/jac/bot_board-harness-<harness>:latest`, so minipc-2 (`127.0.0.1:3000`), the Mac
