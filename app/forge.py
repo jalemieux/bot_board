@@ -8,6 +8,7 @@ repository (docs/workspace-repository.md). The board holds a token that can writ
   token is, whether it sees a repository). Every one goes through `_call`, the one place the token is attached."""
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -247,14 +248,14 @@ def make_wanted() -> str | None:
 
 def start_wanted(interval: int = 10) -> threading.Thread:
     """The loop beside the progress sweep: a daemon thread whose pass catches every exception, prints it and goes on. It serves the database
-    the board had when it started and ends when that database is replaced (#1145): in production the path never changes; a test that starts the
+    the board had when it started and ends when that database is replaced or removed (#1145): in production the path never changes; a test that starts the
     app gets a new one for each test, and the thread of an earlier test used to keep reading the next one's database (flaky serial runs)."""
     path = db.DB_PATH
 
     def loop():
         while True:
             time.sleep(interval)
-            if db.DB_PATH != path:
+            if db.DB_PATH != path or not os.path.exists(path):      # replaced, or removed with a test's temporary directory
                 return
             try:
                 made = make_wanted()
