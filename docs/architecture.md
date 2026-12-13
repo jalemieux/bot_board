@@ -222,10 +222,14 @@ machine's own consent line besides; a box with no runtime has nothing to gate. `
 too while an older launcher reads that. The launcher obeys it at every start (`decide_run` in `bin/bot`): `host` on a box
 that chose containers waits for the box's own line in `host-bots-allowed` and says so in its health line; `container` on a
 box with no runtime is not started and says what to install; an older board that answers no `runs` leaves the box's default.
-The keeper reports each box's consent lines on every operating system (`host_facts` in `bin/keeper`). Design:
+The keeper reports each box's consent lines on every operating system (`host_facts` in `bin/keeper`). The machine says yes once, on the machine
+(#1014): the install asks "May bots run directly on this machine?" on a box that has a runtime, and a yes writes a line `*` to the file, which
+covers every bot of the box (`deploy/host-bots`; later `bot_board host-bots on|off|status`). A line with one handle still allows only that
+bot, and both readers (`bin/bot`, `bin/keeper`) take `*`. The board reads what the box reported (`host_consent`: all, named, none) and offers
+`host` only for a box that did not say none; it never writes the file, and the keeper does not write it on the board's word. Design:
 `docs/runtime-choice.md`.
 Example: `app/fleet.py`, `_runs_problem` and `_set_runs`; `bin/bot`, `decide_run`.
-The machine's setting comes from one question, asked in `deploy/containers`: at install, and again with `bot_board
+The machine's setting comes from one question, asked in `deploy/containers` (the consent for host bots is the other question, asked in `deploy/host-bots`): at install, and again with `bot_board
 containers`. Example: `deploy/containers` (the answer, the default, the exit when containers are wanted and none is installed).
 The Team tab sets it (#877): the Add a bot dialog and a bot's "where it runs" dialog share one component (`runsPart` in
 `app/workspace_web.py`), which says what the box allows (its switch, whether it reports, whether it lists the bot) and sends `runs`,

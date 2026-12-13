@@ -469,6 +469,17 @@ class ContainerRun(unittest.TestCase):
         self.assertEqual(L.read("runmode"), "host")
         self.assertNotIn("waiting for consent", L.read("health"))
 
+    def test_a_star_line_is_consent_for_every_bot_and_the_waiting_line_names_the_command(self):      # #1014
+        board, L = self.host_bot(consent=False)
+        L.start()
+        L.wait_for(lambda: "waiting for consent" in L.read("health"), "the waiting health line")
+        self.assertIn("run bot_board host-bots on", L.read("health"))
+        self.assertEqual(L.prompts(), [])
+        (Path(L.tmp.name) / ".config" / "bot_board" / "host-bots-allowed").write_text("someone-else\n *  \n")      # spaces around it are fine
+        L.wait_for(lambda: len(L.prompts()) >= 1, "the first turn once the machine said yes for every bot", timeout=30)
+        self.assertEqual(L.read("runmode"), "host")
+        self.assertNotIn("waiting for consent", L.read("health"))
+
     def test_a_host_codex_bot_does_not_inherit_the_bypass_flag_a_box_set_for_its_containers(self):
         board, L = self.host_bot(harness="codex")
         L.env["BOT_CODEX_FLAGS"] = "--dangerously-bypass-approvals-and-sandbox --skip-git-repo-check"     # the box's own setting

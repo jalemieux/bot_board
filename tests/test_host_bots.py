@@ -90,6 +90,34 @@ class HostBots(unittest.TestCase):
         self.make(handle="edie")                                 # an existing bot is converted (#875)
         self.assertTrue(self.report("mac")["edie"]["host_flag"])
 
+    def consent(self, box, allowed):
+        body = {"bots": [], "os": self.OS[box], "runtime": {"setting": "docker", "state": "ok"}}
+        if allowed is not None:
+            body["host_allowed"] = allowed
+        self.client.put(f"/api/fleet/hosts/{box}", headers=self.keepers[box], json=body).raise_for_status()
+
+    def test_a_machine_that_has_not_agreed_is_refused_a_host_bot_and_told_the_command(self):      # #1014
+        self.switch("mac", True)
+        self.consent("mac", [])
+        why = self.make(expected=409).json()["error"]
+        self.assertIn("has not agreed to run bots directly", why)
+        self.assertIn("bot_board host-bots on", why)
+        self.assertIn("cannot do it for the machine", why)
+        for allowed in (["*"], ["mira"], ["someone-else"], None):       # every bot; the named bot; named bots only; an older keeper that says nothing
+            self.consent("mac", allowed)
+            self.make()
+
+    def test_what_the_machine_agreed_to_is_a_state_for_humans_only(self):      # #1014
+        self.switch("mac", True)
+        state = lambda: {h["name"]: h["host_consent"] for h in self.client.get("/api/fleet", headers=self.human).json()["hosts"]}["mac"]
+        for allowed, want in (([], "none"), (["x", "y"], "named"), (["*"], "all"), (None, None)):
+            self.consent("mac", allowed)
+            self.assertEqual(state(), want, allowed)
+        self.consent("mac", ["*"])
+        anon = {h["name"]: h for h in self.client.get("/api/fleet").json()["hosts"]}["mac"]
+        self.assertNotIn("host_allowed", anon)
+        self.assertIsNone(anon["host_consent"], "a caller who may not see the list is not told")
+
     def test_the_keeper_is_told_to_run_it_on_the_host_only_while_everything_holds(self):
         self.switch("mac", True)
         self.make(host_apps=["Godot", "Blender"])

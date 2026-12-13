@@ -3042,7 +3042,7 @@ document.addEventListener('click', function (ev) {
   var b = ev.target.closest('button.host-switch'); if (!b) return;
   var on = b.dataset.on === '1';
   if (on && !confirm('Allow host bots on ' + b.dataset.host + '? A host bot runs outside a container, as the user of this machine, '
-      + 'and can read every bot token, the home folder and the ssh keys. Each one also needs its name in host-bots-allowed on the machine.')) return;
+      + 'and can read every bot token, the home folder and the ssh keys. The machine itself must also have agreed: on it, bot_board host-bots on.')) return;
   if (!on && !confirm('Turn host bots off on ' + b.dataset.host + '? Each host bot runs in a container again from its next start.')) return;
   hostCall('PUT', '/api/fleet/hosts/' + encodeURIComponent(b.dataset.host) + '/host-bots', {on: on});
 });
@@ -3638,6 +3638,7 @@ FLEET_CSS = """
 .fleet-page .hostbadge.off{background:transparent;color:var(--hostc,#b4572a);border:1px solid var(--hostc,#b4572a)}
 .fleet-page .hostbox{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line);font-size:12.5px}
 .fleet-page .hostbox .by{margin-top:3px}
+.fleet-page .hostbox .by.hostwait{color:var(--warn)}      /* the amber line of a thing that waits for a person (#1014) */
 .fleet-page .hostnew{margin-top:6px}.fleet-page .hostnew summary{cursor:pointer;color:var(--accent)}
 .fleet-page .hostform{display:grid;gap:6px;max-width:460px;margin-top:6px}
 .fleet-page .hostbox,.fleet-page .hostform{white-space:normal}
@@ -4060,7 +4061,7 @@ HOST_CARD_JS = "var HOST_WARNING = " + json.dumps(HOST_WARNING).replace("<", "\\
         pick,
         el('label', {'class': 'chk'}, el('input', {type: 'checkbox', name: 'ack', required: ''}), ' I understand this bot can read everything my user can.'),
         el('button', {type: 'submit', 'class': 'act needs-me', text: 'Start the host bot'}),
-        el('p', {'class': 'dim', text: 'After it is created, add its name as a line in ~/.config/bot_board/host-bots-allowed on the machine; it waits until then.'})));
+        h.host_consent === 'all' ? null : el('p', {'class': 'dim', text: 'After it is created, add its name as a line in ~/.config/bot_board/host-bots-allowed on the machine, or run bot_board host-bots on there for every bot; it waits until then.'})));
   }
   function card(h, workspaces, profiles) {
     var on = !!h.host_bots, mine = (h.bots || []).filter(function (b) { return b.host_flag && !b.deleted; });
@@ -4073,11 +4074,12 @@ HOST_CARD_JS = "var HOST_WARNING = " + json.dumps(HOST_WARNING).replace("<", "\\
     var found = (h.apps || []).filter(function (a) { return a && typeof a === 'object'; });
     var appText = found.map(function (a) { return ((a.name || '') + ' ' + (a.version || '')).trim(); }).join(', ') || 'none found';
     var box = el('div', {'class': 'hostbox', 'data-host': h.name}, el('b', {text: 'Host bots'}), ' ',
-      on ? el('span', null, el('span', {'class': 'pip ok'}), 'on') : 'off', ' ',
+      on ? el('span', null, el('span', {'class': 'pip ' + (h.host_consent === 'none' ? 'warn' : 'ok')}), h.host_consent === 'none' ? 'on here, waiting for the machine' : 'on') : 'off', ' ',
       el('button', {type: 'button', 'class': 'act host-switch needs-me', 'data-host': h.name, 'data-on': on ? '0' : '1', text: 'turn ' + (on ? 'off' : 'on')}),
-      who, el('div', {'class': 'by', text: 'allowed on this machine: ' + (Array.isArray(h.host_allowed) ? (h.host_allowed.join(', ') || 'nobody yet') : 'shown to signed-in humans')}),
+      who, el('div', {'class': 'by', text: 'allowed on this machine: ' + (h.host_consent === 'all' ? 'every bot' : Array.isArray(h.host_allowed) ? (h.host_allowed.join(', ') || 'nobody yet') : 'shown to signed-in humans')}),
+      h.host_consent === 'none' ? el('div', {'class': 'by hostwait'}, 'This machine has not agreed to run bots directly. On it, run ', el('code', {text: 'bot_board host-bots on'}), '. The board cannot do it for the machine.') : null,
       found.length ? el('details', {'class': 'by apps'}, el('summary', {text: found.length + ' apps found'}), appText) : null);
-    if (on && h.reporting) box.appendChild(form(h, workspaces, profiles));
+    if (on && h.reporting && h.host_consent !== 'none') box.appendChild(form(h, workspaces, profiles));      // a machine that has not agreed is offered no host bot (#1014)
     return el('tr', {'class': 'bot-drawer hostrow'}, el('td', {colspan: '7'}, box));
   }
   function place() {

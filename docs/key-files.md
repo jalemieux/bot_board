@@ -12,6 +12,7 @@ reaches every bot at its next prompt, so it is reviewed more carefully than code
 - The code that builds what bots read or holds their secrets: `bin/bot`, `bin/keeper`,
   `app/fleet.py`, `deploy/forge-setup`, `bin/routines` (it runs a routine's check with the fleet's secrets in its
   environment), `deploy/containers` (it decides whether the bots run in containers),
+  `deploy/host-bots` (it writes the machine's consent for bots that run outside a container),
   `deploy/harness.Dockerfile` and its `.dockerignore`, `deploy/check-harness-image`, `deploy/test-deps.sh` and `requirements-test.txt` (they build the image every bot
   runs in, with its secrets in the environment)
 

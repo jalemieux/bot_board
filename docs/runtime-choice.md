@@ -63,6 +63,16 @@ A bot has `runs`: `container` or `host`. Unset means the machine's default.
 
 ### 3. What a machine allows
 
+**Update (#1014, jac, 2026-12-06): the machine says yes once, at setup.** Install asks "May bots run directly on this machine?" on a machine
+that has a container runtime (`deploy/host-bots install`; no terminal means no, and nothing is written). A yes writes a line `*` to
+`~/.config/bot_board/host-bots-allowed`, which covers every bot of the machine; a line with one handle keeps allowing only that bot. After
+that the human's choice per bot on the board is the only step. A machine that said no, or was set up before this, runs
+`bot_board host-bots on` on the machine (and `off` to take the consent away). The file is only ever written on the machine: the board's switch
+does not create it and the keeper does not on the board's word, so a board login alone cannot move a bot out of its container on a
+machine whose owner never agreed. The board offers the host choice only for a machine that did not report `none`, and shows the command for
+one that did. The wait in the launcher stays as the last check, and its health line names the command. **Open for jac:** the board's own
+host-bots switch per machine (below) may now be redundant with the machine's consent; it stays until jac says to remove it.
+
 A bot that runs on the host of a machine that chose containers leaves the isolation the user asked for. So the two keys of
 #595 stay for that case, and only that case: the board says `runs: host`, and the machine consents with a line in
 `host-bots-allowed`, with the machine's host-bots switch on. Two things change from #595, both of them proposals for jac:

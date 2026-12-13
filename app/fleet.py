@@ -487,7 +487,7 @@ def want(handle: str, host: str, run: bool, harness: str | None, by: str, kill: 
     if _deleted(handle):
         return f"{handle} was deleted"
     c = db.conn()
-    boxes = {h["name"].lower(): h for h in hosts()}
+    boxes = {h["name"].lower(): h for h in hosts(private=True)}      # used here only, never returned: the consent list is a human's to see
     if host.lower() not in boxes:
         return f"no box named {host} has reported"
     find = lambda h: next((b for b in h["bots"] if b["handle"].lower() == handle.lower()), None)
@@ -576,9 +576,21 @@ def _runs_problem(box: dict, host: str, runs: str, reason: str | None, apps: lis
         return f"{host} is not reporting: set a bot to run on the host while the machine is up"
     if not host_bots_on(host):
         return f"host bots are off on {host}: a human turns them on there first"
+    if host_consent(box) == "none":
+        return (f"{host} has not agreed to run bots directly: on that machine run `bot_board host-bots on`, then ask again. "
+                f"The board cannot do it for the machine")
     if reason is None:
         return "say in one line (up to 200 characters) why the bot needs the host"
     return None
+
+
+def host_consent(box: dict) -> str | None:
+    """What the machine's own consent file says (#1014): `all` (a line `*`), `named` (some handles), `none` (no line), or None when the box
+    has not said (an older keeper, or a caller who may not see it). Only the machine writes the file; this only reads what it reported."""
+    allowed = box.get("host_allowed")
+    if not isinstance(allowed, list):
+        return None
+    return "all" if "*" in allowed else "named" if allowed else "none"
 
 
 def _set_runs(c, handle: str, host: str, runs: str, reason: str | None, apps: list[str] | None, by: str, now: str,
@@ -1479,6 +1491,7 @@ def hosts(private: bool = False) -> list[dict]:
         # the box's host-bots switch, on any operating system (#877); None on a box with no container runtime, where every bot runs on
         # the machine and there is nothing to allow
         h["host_bots"] = None if _runtime_setting(h) == "host" else on
+        h["host_consent"] = host_consent(h)      # all, named, none, or None when unknown: the machine's own agreement (#1014), for humans
         asked = {w["handle"].lower(): w for w in wanted(r["name"])}
         for b in h["bots"]:
             w = asked.pop(b["handle"].lower(), None)

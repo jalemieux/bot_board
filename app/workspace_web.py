@@ -869,7 +869,7 @@ function runsPart(o) {
   var hostPart = h('div', null, gate, fields);
   var node = h('div', {'class': 'runs-part'}, fieldset, norun, hostPart, note, block);
   var noRuntime = function () { return !!(box.runtime && box.runtime.setting === 'host'); };
-  var gateOk = function () { return !!box.reporting && box.host_bots === true; };
+  var gateOk = function () { return !!box.reporting && box.host_bots === true && box.host_consent !== 'none'; };      // a machine that has not agreed is not offered the host (#1014)
   var row = function (state, cls, text) { return h('li', null, h('b', {'class': cls, text: state}), ' ' + text); };
   function update() {
     box = o.box() || {};
@@ -882,10 +882,12 @@ function runsPart(o) {
     if (!box.reporting) rows.push(row('unknown', 'warn', name + ' is not reporting, so its host-bots switch and its apps are not known.'));
     else if (box.host_bots !== true) rows.push(row('off', 'warn', 'Host bots are off on ' + name + '. A human turns them on, on the Machines page.'));
     else rows.push(row('on', '', 'Host bots are on.'));
+    if (box.reporting && box.host_bots === true && box.host_consent === 'none') rows.push(row('no', 'warn', name + ' has not agreed to run bots directly. On it, run bot_board host-bots on, then come back here. The board cannot do it for the machine.'));
+    else if (box.reporting && box.host_bots === true && box.host_consent === 'all') rows.push(row('yes', '', name + ' has agreed: bots may run directly on it.'));
     if (o.handle && box.reporting && gateOk()) {
       var low = function (x) { return String(x).toLowerCase(); };
       rows.push(!Array.isArray(box.host_allowed) ? row('unknown', 'dim', 'whether ' + name + ' lists @' + o.handle + ': shown to signed-in humans.')
-        : box.host_allowed.map(low).indexOf(low(o.handle)) >= 0 ? row('yes', '', name + ' lists @' + o.handle + '.')
+        : box.host_allowed.map(low).indexOf(low(o.handle)) >= 0 || box.host_allowed.indexOf('*') >= 0 ? row('yes', '', name + (box.host_allowed.indexOf('*') >= 0 ? ' allows every bot, @' + o.handle + ' included.' : ' lists @' + o.handle + '.'))
         : row('no', 'warn', 'Add the line ' + o.handle + ' to ~/.config/bot_board/host-bots-allowed on ' + name + '. Until then the bot runs in a container.'));
     }
     gate.appendChild(h('ul', {'class': 'req'}, rows));
@@ -895,7 +897,7 @@ function runsPart(o) {
     apps.forEach(function (a) { appsBox.appendChild(h('label', {'class': 'check'}, h('input', {type: 'checkbox', value: a.name}), ' ' + a.name + ' ' + (a.version || ''))); });
     if (!apps.length) appsBox.appendChild(h('span', {'class': 'dim', text: /^Darwin/.test(box.os || '') ? 'none found in /Applications' : 'none reported by this machine'}));
     var texts = [];
-    if (!o.handle && !none && choice === 'host' && gateOk()) texts.push('After you start it, ' + name + ' must also allow this bot: add its handle as one line in ~/.config/bot_board/host-bots-allowed there. The Team tab shows the handle once the bot exists. Until then it runs in a container.');
+    if (!o.handle && !none && choice === 'host' && gateOk() && box.host_consent !== 'all') texts.push('After you start it, ' + name + ' must also allow this bot: add its handle as one line in ~/.config/bot_board/host-bots-allowed there. The Team tab shows the handle once the bot exists. Until then it runs in a container.');
     if (!none && choice === 'container' && /^Darwin/.test(box.os || '') && o.harness && o.harness() === 'claude')
       texts.push('A claude bot in a container on a Mac needs the fleet secret CLAUDE_CODE_OAUTH_TOKEN: a container cannot read the Keychain login. Set it on the Configuration page.');
     note.hidden = !texts.length; note.textContent = texts.join(' ');
@@ -921,7 +923,7 @@ function hostBlock(b, ctx) {
   var box = (ctx.allHosts || []).filter(function (x) { return x.name === b._host; })[0] || {}, silent = !box.reporting, url = '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/host';
   var lc = function (x) { return String(x).toLowerCase(); };
   var hidden = !silent && !Array.isArray(box.host_allowed);       // the list is for signed-in humans (#927): without it, whether the machine listed the bot is unknown, not no
-  var listed = silent || hidden || box.host_allowed.map(lc).indexOf(lc(b.handle)) >= 0;
+  var listed = silent || hidden || box.host_allowed.map(lc).indexOf(lc(b.handle)) >= 0 || box.host_allowed.indexOf('*') >= 0;      // a line * allows every bot (#1014)
   var found = {}; (box.apps || []).forEach(function (a) { if (a && a.name) found[lc(a.name)] = a.version || ''; });
   var runs = b.on_host && b.runmode === 'host' ? 'on its machine, outside a container' : b.on_host ? 'in a container now, and on its machine from its next start'
     : 'in a container (its machine\'s host switch is off, or it moved)';
@@ -931,7 +933,7 @@ function hostBlock(b, ctx) {
     silent ? h('span', {'class': 'warn'}, 'its machine is not reporting, so whether it is listed and which apps it has are not known')
            : hidden ? h('span', {'class': 'dim'}, 'whether the machine listed it is shown to signed-in humans')
            : listed ? h('span', null, 'listed in the machine\'s host-bots-allowed file ', h('b', {text: 'yes'})) : null));
-  if (!listed) d.insertBefore(h('p', {'class': 'warn'}, 'Waiting for you: add the line ', h('b', {text: b.handle}), ' to ~/.config/bot_board/host-bots-allowed on the machine.'), d.firstChild.nextSibling);
+  if (!listed) d.insertBefore(h('p', {'class': 'warn'}, 'Waiting for you: add the line ', h('b', {text: b.handle}), ' to ~/.config/bot_board/host-bots-allowed on the machine, or run bot_board host-bots on there to allow every bot.'), d.firstChild.nextSibling);
   d.appendChild(h('p', {'class': 'sub clamp'}, h('b', {text: 'Why it needs the host: '}), b.host_reason || ''));
   if ((b.host_apps || []).length) d.appendChild(h('ul', {'class': 'd-apps'}, b.host_apps.map(function (n) {
     var v = found[lc(n)];
@@ -1113,7 +1115,7 @@ function drawer(b, up, ctx) {
         var want = b.want === 'running' || (!b.want && botUp(b));      // the change must not start or stop it
         api('PUT', url, Object.assign({host: b._host, run: want, harness: b.harness || null}, part.values()))
           .then(function () { done(close, 'Asked for @' + b.handle + ' to run ' + (part.values().runs === 'host' ? 'on the machine' : 'in a container') + '. It starts a new session when it is idle.'
-            + (part.values().runs === 'host' && box.runtime && box.runtime.setting !== 'host' ? ' The machine must also list @' + b.handle + ' in its host-bots-allowed file; until it does, the bot waits and says so here and on the Machines page.' : '')); })
+            + (part.values().runs === 'host' && box.runtime && box.runtime.setting !== 'host' ? ' The machine must also list @' + b.handle + ' in its host-bots-allowed file, or have agreed for every bot (bot_board host-bots on there); until then the bot waits and says so here and on the Machines page.' : '')); })
           .catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
   });

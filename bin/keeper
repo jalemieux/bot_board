@@ -532,7 +532,8 @@ APPS_DIR = "/Applications"
 
 
 def host_allowed():
-    """The handles the Mac's owner listed in the consent file (#595), one per line, lower case."""
+    """The handles the machine's owner listed in the consent file (#595), one per line, lower case. A line `*` (#1014) means every bot
+    of this machine: it is kept as `*`, so the board can tell a machine that agreed from one that did not."""
     try:
         with open(HOST_CONSENT, encoding="utf-8", errors="replace") as fh:
             return sorted({ln.strip().lower() for ln in fh if ln.strip()})[:50]

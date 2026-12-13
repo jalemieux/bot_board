@@ -56,6 +56,12 @@ class MacFacts(unittest.TestCase):
         consent.write_text("Mira\n\n  gwen  \n")
         self.assertEqual(self.keeper.host_allowed(), ["gwen", "mira"])
 
+    def test_a_star_line_is_reported_as_every_bot(self):      # #1014
+        consent = Path(self.tmp.name) / "host-bots-allowed"
+        self.keeper.HOST_CONSENT = str(consent)
+        consent.write_text("  *  \nMira\n")
+        self.assertEqual(self.keeper.host_allowed(), ["*", "mira"])
+
     def test_a_box_that_is_not_a_mac_reports_the_handles_it_listed_and_no_apps(self):
         # #876: a bot may run on the host of any box that chose containers, so every box reports its consent lines; only a Mac has apps
         consent = Path(self.tmp.name) / "host-bots-allowed"

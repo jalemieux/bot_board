@@ -19,6 +19,10 @@
 #              BOT_BOARD_CONTAINERS=1|0) to answer it without a terminal; with none, the default is taken: yes when Docker or
 #              Podman works (and not for a claude bot on a Mac), else no. A yes with no runtime installed prints how to get one and
 #              stops (#878)
+#   host-bots [on|off|status]  whether bots may run directly on this machine, outside a container, when a human picks that for a bot on the
+#              board (#1014). install asks once on a machine with a container runtime (BOT_BOARD_HOST_BOTS=1|0 answers it without a
+#              terminal; with none the answer is no). on writes a line `*` to ~/.config/bot_board/host-bots-allowed, which covers every
+#              bot of this machine; off removes the file; status says which. Only run here: the board's switch never creates the file
 #   doctor [forge]  say whether the Forgejo is wired into the board, and what to run if it is not: which board answers here, which Forgejo is
 #              here, and the board's own view (the address, the token, whether Forgejo answers from where the board runs, whether it accepts
 #              the token, the webhook). Read only; never prints a secret. Exit 0 when all is ok (#1039)
@@ -132,6 +136,8 @@ CMD=${1:-}; shift || true
 if [ "$CMD" = repair ]; then repair_forge "$@"; exit $?; fi
 # doctor takes its own arguments: it is read only and runs from the checkout, so it needs no component
 if [ "$CMD" = doctor ]; then [ -f "$SRC/deploy/doctor" ] || die "no checkout at $SRC: install first"; exec bash "$SRC/deploy/doctor" "$@"; fi
+# host-bots takes on, off or status (#1014): not a component, and it needs only the checkout
+if [ "$CMD" = host-bots ]; then [ -f "$SRC/deploy/host-bots" ] || die "no checkout at $SRC: install first"; exec bash "$SRC/deploy/host-bots" "${1:-status}"; fi
 WHAT=""; PURGE=""; FORGE=""; EXPOSE_ADDR=""; ALL_IFACES=""; PUBLIC_OK=""
 if [ "$CMD" = expose ]; then       # expose <address> [--all-interfaces]: an address, not a component
   for a in "$@"; do

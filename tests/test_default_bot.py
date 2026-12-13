@@ -31,6 +31,7 @@ class Install(unittest.TestCase):
             (src / "bin").mkdir()
             (src / "deploy").mkdir()
             (src / "deploy/containers").write_text((ROOT / "deploy/containers").read_text())      # the question where the bots run (#878)
+            (src / "deploy/host-bots").write_text((ROOT / "deploy/host-bots").read_text())        # and whether they may run on the host (#1014)
             (src / "bin/keeper").write_text("import sys\nsys.stdout.write(%r)\n" % "".join("\t".join(r) + "\n" for r in rows))
             (src / "bin/bot").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n'
                                          + (f'echo "# default bot: {note}" >> "$BOT_CONFIG"\n' if note else "")

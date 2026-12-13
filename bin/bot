@@ -205,6 +205,9 @@ if [ "${1:-}" = install ]; then
   # (set or deliberately removed). No runtime and a yes: the install says how to get one and stops, nothing written (#878).
   if [ -n "$_fresh" ] && ! grep -qs '^BOT_RUNTIME=' "$_cfg" && [ -z "${BOT_RUNTIME:-}" ]; then
     BOT_CONFIG=$_cfg BOT_HARNESS=$_harness BOARD=$_board BOT_BOARD_QUIET=$_quiet bash "$SRC/deploy/containers" install || exit $?
+    # Host bots (#1014): on a machine that now has a runtime, ask once whether bots may run directly on it; a yes writes the consent file
+    # (a line `*`), so a bot a human sets to run on the host later needs no file edited by hand. Never asks a machine with no runtime.
+    [ ! -f "$SRC/deploy/host-bots" ] || BOT_CONFIG=$_cfg BOT_BOARD_QUIET=$_quiet bash "$SRC/deploy/host-bots" install || exit $?
   fi
   # exit 75: this machine has no systemd user manager, so no service was made; the keeper said what to do. The board part worked, so the
   # install is not a failure, and there is no default bot to wait for (#549).
@@ -1171,8 +1174,8 @@ log "bot $HANDLE ($HARNESS) standing by in $DIR${WORKSPACE:+, workspace $WORKSPA
 # containers); `container` there is not started, and the health line says to install a runtime. An older board answers no `runs`:
 # the bot runs as the box says, in its container when there is one, which is the safe direction.
 BOT_HOST_CONSENT=${BOT_HOST_CONSENT:-$CFG/host-bots-allowed}
-host_allowed() {       # a line holding the handle, spaces around it ignored, as the keeper reads the file
-  [ -f "$BOT_HOST_CONSENT" ] && sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$BOT_HOST_CONSENT" 2>/dev/null | grep -qixF "$HANDLE"
+host_allowed() {       # a line holding the handle, or `*` (every bot of this machine, #1014), spaces around it ignored, as the keeper reads the file
+  [ -f "$BOT_HOST_CONSENT" ] && sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$BOT_HOST_CONSENT" 2>/dev/null | grep -qixF -e "$HANDLE" -e '*'
 }
 RUN_MODE=native; [ -z "${BOT_RUNTIME:-}" ] || RUN_MODE=container
 decide_run() {
@@ -1196,7 +1199,7 @@ print((r if r in ("container","host") else "-") + " " + ((h.get("box") or "-") i
         log "run: the board says $HANDLE runs on its host, but this box's host-bots switch is off: it runs in its container"; return 0
       fi
       while ! host_allowed; do
-        echo "waiting for consent: the board says $HANDLE runs on its host; add the line $HANDLE to $BOT_HOST_CONSENT on this machine" >"$STATE/health"
+        echo "waiting for consent: the board says $HANDLE runs on its host, and this machine has not agreed: run bot_board host-bots on on this machine (or add the line $HANDLE to $BOT_HOST_CONSENT)" >"$STATE/health"
         [ ! -e "$STATE/stop" ] || return 0
         [ "$waited" -gt 0 ] || log "run: waiting for $HANDLE to be listed in $BOT_HOST_CONSENT before it starts on the host"
         waited=1; sleep 5

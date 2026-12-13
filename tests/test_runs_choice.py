@@ -113,6 +113,22 @@ class RunsChoice(unittest.TestCase):
         self.assertIn("Add the line bryn to ~/.config/bot_board/host-bots-allowed on jacs-m5. Until then the bot runs in a container.", missing)
         self.assertIn("whether jacs-m5 lists @bryn: shown to signed-in humans.", hidden)
 
+    def test_a_machine_that_has_not_agreed_is_not_offered_the_host_and_says_the_command(self):      # #1014
+        out = run(BOXES + """BOX.none = Object.assign({}, BOX.on, {host_allowed: [], host_consent: 'none'});
+          const p = mk('none'); choose(p, 'host'); const w = p.node.all('input').find(i => i.attrs.type === 'text'); w.value = 'a reason'; w.fire('input');
+          out.push(text(p), p.ready());""")
+        self.assertIn("jacs-m5 has not agreed to run bots directly. On it, run bot_board host-bots on, then come back here.", out[0])
+        self.assertFalse(out[1], "no way to start a host bot on a machine that did not agree")
+
+    def test_a_machine_that_agreed_for_every_bot_needs_no_line_per_bot(self):      # #1014
+        a, b = run(BOXES + """BOX.all = Object.assign({}, BOX.on, {host_allowed: ['*'], host_consent: 'all'});
+          const p = mk('all'); choose(p, 'host'); out.push(text(p));
+          out.push(text(mk('all', {handle: 'bryn', now: 'host'})));""")
+        self.assertIn("jacs-m5 has agreed: bots may run directly on it.", a)
+        self.assertNotIn("After you start it", a, "no per-bot line to add")
+        self.assertIn("jacs-m5 allows every bot, @bryn included.", b)
+        self.assertNotIn("Add the line", b)
+
     def test_a_change_is_only_a_change_when_the_choice_differs_from_now(self):
         out = run(BOXES + """const p = mk('on', {handle: 'bryn', now: 'host'}); out.push(p.changed()); choose(p, 'container'); out.push(p.changed(), p.ready(), p.values());""")
         self.assertEqual(out, [False, True, True, {"runs": "container"}])

@@ -117,6 +117,19 @@ class HostCard(unittest.TestCase):
         self.assertNotIn("nobody yet", card)
         self.assertIn("allowed on this machine: nobody yet", self.rows([mac(host_allowed=[])])[1])
 
+    def test_a_machine_that_has_not_agreed_says_so_in_its_first_line_in_amber_and_offers_no_form(self):      # #1014
+        card = self.rows([mac(host_consent="none", host_allowed=[])])[1]
+        self.assertIn("on here, waiting for the machine", card)
+        self.assertIn('class="pip warn"', card)
+        self.assertIn('class="by hostwait">This machine has not agreed to run bots directly. On it, run <code>bot_board host-bots on</code>', card)
+        self.assertNotIn('class="hostform"', card, "no host bot is offered to a machine that has not agreed")
+        agreed = self.rows([mac(host_consent="all", host_allowed=["*"])])[1]
+        self.assertIn("allowed on this machine: every bot", agreed)
+        self.assertNotIn("waiting for the machine", agreed)
+        self.assertNotIn("After it is created", agreed, "no line to add per bot when the machine allows every bot")
+        self.assertIn('<form class="hostform"', agreed)
+        self.assertIn(".fleet-page .hostbox .by.hostwait{color:var(--warn)}", open(web.__file__).read())
+
     def test_off_has_no_form_and_says_every_bot_runs_in_a_container(self):
         card = self.rows([mac(on=False, bots=[{"handle": "edie", "host_flag": False}])])[1]
         self.assertIn('data-on="1"', card)

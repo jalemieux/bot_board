@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# host-bots — whether bots may run directly on this machine, outside a container, when a human picks that for a bot on the board
+# (#1014, docs/runtime-choice.md). The machine says yes once, here; after that the human's choice per bot on the board is the only step.
+#
+#   deploy/host-bots install   at install, on a machine that has a container runtime: ask once, "May bots run directly on this machine?"
+#   deploy/host-bots on        say yes: the consent file gets a line `*`, which covers every bot of this machine
+#   deploy/host-bots off       say no: the consent file is removed, named handles included
+#   deploy/host-bots status    say what the file says: every bot, named bots only, or no consent
+#
+# The consent file is ~/.config/bot_board/host-bots-allowed (BOT_HOST_CONSENT). One handle per line allows that bot; a line `*` allows
+# every bot of this machine. It is written only here, on the machine, by the person at it: the board's switch does not create it, and the
+# keeper does not create it on the board's word, so a board login alone cannot move a bot out of its container on a machine whose owner
+# never agreed. The launcher (bin/bot) checks it at every start, as the last word. A machine with no container runtime runs every bot on
+# itself and needs no consent.
+#
+# `install` asks on /dev/tty (curl ... | bash has no stdin); with no terminal the answer is no and nothing is written, never a hang.
+# BOT_BOARD_HOST_BOTS=1 or 0 answers it. It never asks when a consent file already has a line.
+#
+# Env: BOT_CONFIG (the bots' config; the file sits beside it), BOT_HOST_CONSENT (the file itself), BOT_TTY (default /dev/tty),
+# BOT_BOARD_QUIET (notes that only inform go to the keeper's log).
+set -euo pipefail
+
+MODE=${1:-status}
+CFG=${BOT_CONFIG:-$HOME/.config/bot_board/config}
+FILE=${BOT_HOST_CONSENT:-$(dirname "$CFG")/host-bots-allowed}
+QUIET=${BOT_BOARD_QUIET:-}
+
+info() {
+  if [ -n "$QUIET" ]; then ( umask 077; mkdir -p "$(dirname "$CFG")"; echo "bot: $*" >> "$(dirname "$CFG")/keeper.log" )
+  else echo "bot: $*" >&2; fi
+}
+say() { echo "bot: $*" >&2; }
+config_value() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$CFG" 2>/dev/null | tail -1 || true; }
+lines() { [ -f "$FILE" ] && sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$FILE" 2>/dev/null | grep -v '^$' || true; }
+has_all() { lines | grep -qxF '*'; }
+state() {            # all | named | none
+  if has_all; then echo all
+  elif [ -n "$(lines)" ]; then echo named
+  else echo none; fi
+}
+
+case $MODE in
+  on)
+    mkdir -p "$(dirname "$FILE")"; chmod 700 "$(dirname "$FILE")" 2>/dev/null || true
+    if ! has_all; then ( umask 077; printf '*\n' >> "$FILE" ); fi
+    chmod 600 "$FILE" 2>/dev/null || true
+    say "bots may run directly on this machine when you choose that for a bot on the board. $FILE says * (every bot). Undo: bot_board host-bots off" ;;
+  off)
+    if [ -n "$(lines)" ]; then say "removing from $FILE:"; lines | sed 's/^/  /' >&2; fi
+    rm -f "$FILE"
+    say "no bot runs directly on this machine any more: $FILE is removed. A bot set to run here waits, then runs in its container at its next start" ;;
+  status)
+    case $(state) in
+      all) say "every bot may run directly on this machine ($FILE says *). Undo: bot_board host-bots off" ;;
+      named) say "only the bots named in $FILE may run directly on this machine: $(lines | tr '\n' ' ')" ;;
+      none) say "no bot may run directly on this machine. To allow it: bot_board host-bots on" ;;
+    esac ;;
+  install)
+    # no runtime, no consent to give: every bot runs on this machine already
+    [ -n "$(config_value BOT_RUNTIME)" ] || [ -n "${BOT_RUNTIME:-}" ] || exit 0
+    if [ "$(state)" != none ]; then info "host bots: $FILE already says who may run on this machine; left as it is (bot_board host-bots status)"; exit 0; fi
+    ANSWER=
+    case ${BOT_BOARD_HOST_BOTS:-} in
+      1|yes|true) ANSWER=yes ;; 0|no|false) ANSWER=no ;; "") ;; *) say "BOT_BOARD_HOST_BOTS is 1 or 0"; exit 2 ;;
+    esac
+    if [ -z "$ANSWER" ]; then
+      if { exec 3<"${BOT_TTY:-/dev/tty}"; } 2>/dev/null; then
+        say "Bots run in containers here. A human can still set one bot to run directly on this machine, as you, with your files and logins."
+        printf 'May bots run directly on this machine? [y/N] ' >&2
+        read -r reply <&3 || reply=
+        exec 3<&-
+        case $reply in [Yy]|[Yy][Ee][Ss]) ANSWER=yes ;; ""|[Nn]|[Nn][Oo]) ANSWER=no ;; *) say "answer y or n"; exit 2 ;; esac
+      else
+        ANSWER=no
+        info "no terminal to ask on: bots may not run directly on this machine. To allow it later: bot_board host-bots on"
+      fi
+    fi
+    if [ "$ANSWER" = yes ]; then "$0" on; else info "bots run in containers only. To allow a bot on this machine later: bot_board host-bots on"; fi ;;
+  *) echo "usage: host-bots install|on|off|status" >&2; exit 2 ;;
+esac
