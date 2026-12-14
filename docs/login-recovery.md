@@ -59,9 +59,15 @@ read from a table of requests (box, harness, request id, who, when). The keeper'
   while `waiting for you`, and dropped on any change.
 - **Where the code is stored.** In the board's memory only, for at most the ten minutes. The board stores a report whole
   (`fleet_hosts.report`), so the `login` object's link and code are taken out of the report *before* it is written, and kept in a
-  small in-memory table (box, harness, request id, state, link, code, expires) that `fleet_alerts.build` and the page read. The state
+  small in-memory table (box, harness, request id, state, link, code, expires). `fleet_alerts.build` reads only the state from it, never the link or code, so the alert list every reader gets cannot carry them; one human-only route (`require_human`, called on the press and while the login waits) is the only reader of the link and code. The state
   (`waiting for you`, `signed in`, `failed`) may be stored; the link and code never are: not in the database, a backup, a log, an
   activity line or a notice. A board restart drops a waiting code, and the person presses again.
+
+## What stays as it is
+
+- Claude, and any harness where the spike's try fails: the alert keeps its instructions (unit 1 of #1020, merged), and claude keeps the
+  shared token (`CLAUDE_CODE_OAUTH_TOKEN`).
+- The launcher's holding and resuming of messages is unchanged: it holds while logged out and carries on by itself when the login works.
 
 ## Order of work
 
