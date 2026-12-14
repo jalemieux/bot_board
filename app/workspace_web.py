@@ -103,7 +103,7 @@ WS_CSS = """
 .ws table.bots td:nth-child(7){order:3;margin-left:auto}
 .ws table.bots td.acts{flex:1 1 100%;order:4;margin-left:0;display:flex;flex-wrap:wrap;gap:6px 8px;white-space:normal}.ws table.bots td.acts button{margin-right:0}      /* the actions are their own row and wrap: four 44px buttons are wider than a phone (#1023) */
 .ws .acts a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
-.ws .acts button,.dlg-actions button,.ws .roles h2 button,.ws .rolehead button,.ws .d-acts button{min-height:44px;min-width:44px;font-size:16px}
+.ws .acts button,.dlg-actions button,.ws .roles h2 button,.ws .rolehead button,.ws .d-acts button,.ws .roles .row button{min-height:44px;min-width:44px;font-size:16px}
 .ws .dlg textarea,.ws .dlg input[type=text]{font-size:16px}.ws .dlg label.check{min-height:44px;align-items:center}.ws .dlg input[type=checkbox]{width:22px;height:22px}
 .ws .dlg select{min-height:44px;font-size:16px}.ws .dlg input[type=text]{min-height:44px}.ws .dlg input[list]{min-height:44px}
 .ws .wsw>button{min-height:44px;font-size:16px}.ws .tabs a{padding:12px 2px}

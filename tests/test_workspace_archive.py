@@ -134,7 +134,7 @@ class Page(unittest.TestCase):
     def test_the_buttons_fit_a_phone(self):
         page = self.page(390)
         self.assertTrue(page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
-        h = page.evaluate("() => document.querySelector(\"button.quiet.danger\").getBoundingClientRect().height")
+        h = page.evaluate("() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Archive workspace').getBoundingClientRect().height")
         self.assertGreaterEqual(h, 44)
 
 
