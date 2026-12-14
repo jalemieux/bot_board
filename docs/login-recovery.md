@@ -51,6 +51,30 @@ These decide what is possible; each needs a try on a real machine, not a reading
 - Claude and any harness where question 1 is no: the alert keeps its instructions (unit 1), and the shared token for claude.
 - Messages stay held by the launcher; nothing in this note changes holding or resuming.
 
+## Security conditions for the unit that builds it (jean's review of this note)
+
+A device code works the other way round from what one first fears: whoever enters it at the harness's page and approves with their own
+account makes the machine log in as *that* account, and the bots then work, and send repository text, under it. A code seen by the
+wrong person lets them bind the box to their account. So:
+
+1. **Only a human sees a code**, and the page says "sign in with the account this fleet uses" next to it.
+2. **Where it lives.** Only in the board's memory, with the ten minute limit: not in the stored box report, the database, a backup, an
+   activity line, a notice or a log. The field is taken out of the report before it is written, or the keeper sends it on its own short
+   call that the board holds and expires. It joins `PRIVATE_REPORT`, so `GET /api/fleet` drops it for a bot or an anonymous reader; the
+   alert model bots get (`fleet_alerts.without_buttons`) is built from the non-private answer and carries no link and no code. A test
+   reads `/api/fleet` and the alerts as a bot token and anonymously and finds neither.
+3. **What the request carries.** A harness name from the fixed set, and the box. Never a command, an argument or a path: the keeper
+   holds the command per harness itself. One pending request per box and harness, audited with who and when.
+4. **What the keeper reports back.** The link and code parsed out of the output by pattern, and nothing else: no raw output, token or
+   path. The code matches a fixed character set and length. The link is `https` and on a fixed host list per harness, checked on the
+   board as well (a box's report is data, and a box can be wrong). The board draws the code as text, and the link only when it passes.
+5. **The failure line** comes from a fixed set of reasons (timed out, command not found, refused, exited with an error), never the
+   harness's stderr, which can print a path, a token or an account name.
+6. **Ending.** The keeper stops the command at the limit, drops the code and link on any change of state, and never writes them to
+   `keeper.log`. A cancelled or expired request shows no code.
+7. **The result.** The harness writes its own login file, which stays `0600`. The keeper only checks that the login now works, with the
+   status command it already runs, and never reads the file.
+
 ## Review asked
 
 - jean first: the code and link on the page and in the keeper's report, who can read them, how long they live.
