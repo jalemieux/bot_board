@@ -52,6 +52,43 @@ def _cred_no_image(h: dict, c: dict) -> bool:
     return _rt_down(h) and c.get("state") == "missing" and c.get("name") in IN_IMAGE
 
 
+# What a person does to log a harness back in, by where the bot runs (#1020). A container reads the host's codex login (bin/bot mounts
+# ~/.codex/auth.json) but not claude's, whose login the container cannot see: a fleet secret takes its place, and so for copilot.
+# opencode has no fleet secret the board knows: it is told to log in on the machine.
+LOGIN_HOST = {"claude": ["run ", {"code": "claude"}, " and type ", {"code": "/login"}],
+              "codex": ["run ", {"code": "codex login"}, " (", {"code": "codex login --device-auth"}, " on a machine with no browser)"],
+              "copilot": ["run ", {"code": "copilot"}, " and type ", {"code": "/login"}],
+              "opencode": ["run ", {"code": "opencode auth login"}]}
+LOGIN_SECRET = {"claude": ("CLAUDE_CODE_OAUTH_TOKEN", "claude setup-token"), "copilot": ("COPILOT_GITHUB_TOKEN", None)}
+
+
+def _where(host: dict, b: dict) -> str:
+    """Where a bot runs: its own setting, else its machine's default (a box with no container runtime runs every bot on the host)."""
+    rt = host.get("runtime") if isinstance(host.get("runtime"), dict) else {}
+    return b.get("runs") or ("host" if rt.get("setting") == "host" else "container")
+
+
+def _login_steps(harness: str, bots: list) -> list:
+    """The parts after the diagnostic of a login alert: what to do, where, for the bots on the host and for the ones in a
+    container, then what the board does by itself. `bots` is [(box name, bot)]; a bot's `where` is set by the caller."""
+    on_host = sorted({box for box, b in bots if b.get("_where") == "host"})
+    in_box = sorted({box for box, b in bots if b.get("_where") != "host"})
+    out = []
+    if on_host:
+        out += [f" On {', '.join(on_host)}, as the user the bots run as, "] + LOGIN_HOST.get(harness, ["log ", harness, " in"]) + ["."]
+    if in_box:
+        secret = LOGIN_SECRET.get(harness)
+        if harness == "codex":
+            out += [f" On {', '.join(in_box)} the bots run in containers and read the machine's codex login: ", *LOGIN_HOST["codex"], " on the machine itself."]
+        elif secret:
+            out += [f" The bots on {', '.join(in_box)} run in containers, which cannot use a login on the machine. Set ", {"code": secret[0]}, " under ", CLAUDE_LINK]
+            out += [" (make one with ", {"code": secret[1]}, " on a machine with a browser)."] if secret[1] else ["."]
+        else:
+            out += [f" The bots on {', '.join(in_box)} run in containers: log {harness} in on the machine and then restart them."]
+    return out + [" Messages are kept. The bots carry on by themselves within a minute of the login working, and this alert goes then."] \
+        + (CLAUDE_HINT if harness == "claude" and on_host and not in_box else [])
+
+
 def build(hosts: list, claude_token: dict | None = None) -> dict:
     """{alerts, banner}: the banner is {n, items: [{handle, box, reason}]} for bots running outside a container, else None."""
     groups: dict = {}
@@ -73,7 +110,7 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
                 continue        # the runtime alert below says it
             key = (("problem" if problem else st.get("state")), b.get("harness") or "", reason)
             g = groups.setdefault(key, {"kind": key[0], "harness": key[1], "reason": reason, "bots": []})
-            g["bots"].append((h["name"], b))
+            g["bots"].append((h["name"], {**b, "_where": _where(h, b)}))
     alerts = []
     for g in groups.values():
         bots, harness, n = g["bots"], g["harness"], len(g["bots"])
@@ -98,8 +135,7 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
                            "bots": chips, "buttons": [], "href": f"/machines#box-{boxes[0]}"})
         elif g["kind"] == "needs login":
             alerts.append({"title": f"{harness} needs a login on {', '.join(boxes)}",
-                           "text": _detail(g["reason"]) + [f". On {', '.join(boxes)}, open a terminal, run ", {"code": harness},
-                                                            " and sign in; the bots carry on by themselves. Messages are kept."] + (CLAUDE_HINT if harness == "claude" else []),
+                           "text": _detail(g["reason"]) + ["."] + _login_steps(harness, bots),
                            "bots": chips, "buttons": [], "href": f"/machines#box-{boxes[0]}"})
         else:
             asked = any(b.get("want") == "running" for _, b in bots)
