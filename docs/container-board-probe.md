@@ -46,8 +46,20 @@ sees a healthy board all the while.
 - One short container start per five minutes per bot while busy, none while idle in a long poll. A probe that itself breaks (the image
   lacks `curl`, the runtime is slow) must not stop a box: a probe that cannot run is `unknown` and holds nothing, as the auth gate
   treats an unknown check.
-- The probe sends no token and posts nothing; `/healthz` is the open route the keeper's own check uses.
+- The probe sends no token and posts nothing (condition 1 below); `/healthz` is the open route the keeper's own check uses.
 - `bin/bot` and `app/fleet.py` are key files: two reviews, and a `docs/launcher-run-outcomes-and-auth.md` entry for the new gate.
+
+## Conditions for the unit that builds it (jean's review of this note)
+
+1. **The probe container carries no secret.** `container_run bot` passes `BOARD_TOKEN`, `BOT_HANDLE` and every fleet secret by name; the
+   probe must not. It uses the same network setup (the `--add-host`, the host name on a Mac, the host network) with only `BOARD` in
+   its environment, as box mode keeps secrets out of a check container.
+2. **The health line prints `host:port` only**, never userinfo, a path or a query, so a `BOARD` with credentials in it, or a board
+   address with a token in its query, never reaches a line the Machines page shows.
+3. **The reason comes from curl's exit code only**, mapped to the fixed set above, never from curl's stderr or any text the board
+   returned.
+4. **Bounded and keyed.** The request is one `GET /healthz`, no `-L` (no redirect followed), `--max-time 5`, and no body kept. The
+   cached pass is keyed by bot **and** the `BOARD` it passed for, so a changed address is probed again at once.
 
 ## What must be tried first
 
