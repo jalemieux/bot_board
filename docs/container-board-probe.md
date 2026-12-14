@@ -72,11 +72,17 @@ sees a healthy board all the while.
 1. **The probe container carries no secret.** `container_run bot` passes `BOARD_TOKEN`, `BOT_HANDLE` and every fleet secret by name; the
    probe must not. It uses the same network setup (the `--add-host`, the host name on a Mac, the host network) with only `BOARD` in
    its environment, as box mode keeps secrets out of a check container.
+   **A third mode, not a flag.** `container_run` takes `mode` (`bot` or `box`), and today the board network setup and the secrets both sit
+   under `mode = bot` (box mode has neither, because its checks do not touch the board). The unit adds `mode = probe`: it takes the
+   network setup that `bot` takes (the `--add-host`, the host name on a Mac, the host network), and none of what `bot` adds besides
+   it (`BOARD_TOKEN`, `BOT_HANDLE`, the fleet secrets, the checkout mount, the state volume, the skills), with `BOARD` the one
+   environment variable. A mode, because a flag on `bot` leaves "bot minus its secrets" as the default to forget, while a mode names
+   what it carries; the test reads the argument list `container_run probe` builds and finds no `-e` but `BOARD`.
 2. **The health line prints `host:port` only**, never userinfo, a path or a query, so a `BOARD` with credentials in it, or a board
    address with a token in its query, never reaches a line the Machines page shows.
 3. **The reason comes from curl's exit code only**, mapped to the fixed set above, never from curl's stderr or any text the board
    returned.
-4. **Bounded and keyed.** The request is one `GET /healthz`, no `-L` (no redirect followed), `--max-time 5`, and no body kept. The
+4. **Bounded and keyed.** The request is one `GET /healthz`, no `-L` (no redirect followed), `--max-time 5`, and no body kept; the host-side check takes the same limits (`-f`, no `-L`, `--max-time`, no token, nothing kept). The
    cached pass is keyed by bot **and** the `BOARD` it passed for, so a changed address is probed again at once.
 
 ## What must be tried first
