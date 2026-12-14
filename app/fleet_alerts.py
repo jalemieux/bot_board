@@ -59,11 +59,19 @@ LOGIN_HOST = {"claude": ["run ", {"code": "claude"}, " and type ", {"code": "/lo
               "codex": ["run ", {"code": "codex login"}, " (", {"code": "codex login --device-auth"}, " on a machine with no browser)"],
               "copilot": ["run ", {"code": "copilot"}, " and type ", {"code": "/login"}],
               "opencode": ["run ", {"code": "opencode auth login"}]}
+# How soon a bot is back, by harness: claude and codex have a status command, which the launcher asks every minute while logged out;
+# copilot and opencode have none, so the launcher waits out BOT_LIMIT_WAIT (ten minutes) and tries a run, and the alert goes when that run works.
+LOGIN_BACK = {"claude": "The bots carry on by themselves within a minute of the login working, and this alert goes then.",
+              "codex": "The bots carry on by themselves within a minute of the login working, and this alert goes then.",
+              "": "The board cannot check this login, so each bot tries again by itself within ten minutes of the login working, and this alert goes once that run works."}
 LOGIN_SECRET = {"claude": ("CLAUDE_CODE_OAUTH_TOKEN", "claude setup-token"), "copilot": ("COPILOT_GITHUB_TOKEN", None)}
 
 
 def _where(host: dict, b: dict) -> str:
-    """Where a bot runs: its own setting, else its machine's default (a box with no container runtime runs every bot on the host)."""
+    """Where a bot runs: what its launcher decided (`runmode`, written by the keeper), else its own setting, else its machine's
+    default (a box with no container runtime runs every bot on the host)."""
+    if b.get("runmode") in ("host", "container"):
+        return b["runmode"]
     rt = host.get("runtime") if isinstance(host.get("runtime"), dict) else {}
     return b.get("runs") or ("host" if rt.get("setting") == "host" else "container")
 
@@ -84,8 +92,9 @@ def _login_steps(harness: str, bots: list) -> list:
             out += [f" The bots on {', '.join(in_box)} run in containers, which cannot use a login on the machine. Set ", {"code": secret[0]}, " under ", CLAUDE_LINK]
             out += [" (make one with ", {"code": secret[1]}, " on a machine with a browser)."] if secret[1] else ["."]
         else:
-            out += [f" The bots on {', '.join(in_box)} run in containers: log {harness} in on the machine and then restart them."]
-    return out + [" Messages are kept. The bots carry on by themselves within about five minutes of the login working (the machine checks logins every five minutes), and this alert goes then."] \
+            out += [f" The bots on {', '.join(in_box)} run in containers, and the board does not know a way to log {harness} in inside one yet: "
+                    "a login on the machine does not reach it."]
+    return out + [" Messages are kept. " + LOGIN_BACK.get(harness, LOGIN_BACK[""])] \
         + (CLAUDE_HINT if harness == "claude" and on_host and not in_box else [])
 
 

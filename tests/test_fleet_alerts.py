@@ -132,7 +132,22 @@ class FleetAlerts(unittest.TestCase):
         runtime = dict(setting='docker', state='ok', detail='')
         words = self.login_text(host('mac', [bot('dex', health='logged out of codex since now')], runtime=runtime))
         self.assertIn('read the machine\'s codex login: run codex login', words)
-        self.assertIn('Messages are kept. The bots carry on by themselves within about five minutes of the login working (the machine checks logins every five minutes), and this alert goes then.', words)
+        self.assertIn('Messages are kept. The bots carry on by themselves within a minute of the login working, and this alert goes then.', words)
+
+    def test_what_the_launcher_decided_beats_the_setting_and_each_harness_says_how_soon(self):      # #1020, architect's review
+        runtime = dict(setting='docker', state='ok', detail='')
+        sick = lambda h, harness, **x: dict(bot(h), harness=harness, health=f'logged out of {harness} since now', **x)
+        waits = self.login_text(host('mac', [sick('ann', 'claude', runs='host', runmode='container')], runtime=runtime))
+        self.assertIn('CLAUDE_CODE_OAUTH_TOKEN', waits, 'set to host, started in a container: the login on the machine cannot help')
+        self.assertNotIn('type /login', waits)
+        ran = self.login_text(host('mac', [sick('ann', 'claude', runmode='host')], runtime=runtime))
+        self.assertIn('type /login', ran)
+        cp = self.login_text(host('mac', [sick('cy', 'copilot', runmode='host')], runtime=runtime))
+        self.assertIn('within ten minutes of the login working', cp)
+        self.assertNotIn('within a minute', cp)
+        oc = self.login_text(host('mac', [sick('oz', 'opencode', runmode='container')], runtime=runtime))
+        self.assertIn('does not know a way to log opencode in inside one yet', oc)
+        self.assertNotIn('then restart them', oc)
 
     def test_a_host_that_stopped_reporting_is_an_alert(self):
         m = model([host('offline', [bot('ghost')], reporting=False)])
