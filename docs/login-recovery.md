@@ -34,22 +34,40 @@ These decide what is possible; each needs a try on a real machine, not a reading
 
 ## Proposal, if the answers allow it (only for the harnesses where question 1 is yes)
 
-- A button on the alert, for a human only: **Sign in on <box>**. The board records a request for the box (as stop/start are
-  recorded: a row the keeper reads); it does not run anything itself.
-- The keeper runs the harness's device-login command, as the user the bots run as, and reports `login: {harness, state,
-  link, code, since}` in its next report, with state one of `waiting for you`, `signed in`, `failed: <one line>`.
-  The code and link are held only while `waiting for you`, never written to a log, and dropped from the report when the
-  state changes or after ten minutes.
-- The page shows the link and code to a human and the state. `signed in` is shown as "login works, waiting for the bots to
-  resume"; the alert goes only when the bot's own run works (the launcher's line), which is the second state the issue asks
-  for ("resumed"), and a failure shows its one line.
-- Nothing starts without a person pressing the button; a bot cannot press it; the request is signed in the audit
-  (who, when).
+**Where the state lives.** Not in `bot_state`: a login is a fact about a box and a harness, not about a bot (one code can restore
+three bots), and a new state there is a new case for every reader of it. `bot_state` stays as it is ("needs login" until the launcher
+clears the bot's line). The attempt is a **box field** in the keeper's report, and `fleet_alerts.build` joins the two, as it already
+groups bots by box and harness. While the box says `signed in` and the bots still say "needs login", "login works, bots resuming" is
+the alert's own sentence; the alert goes when the bots' lines clear ("resumed").
 
-## What stays as it is
+**The channel is the one that exists.** The board talks to a keeper in the answer to its report (`PUT /api/fleet/hosts/{name}`, every
+few seconds), which already carries `want` and `secrets`. A login request is one more list in that answer: `login: [{id, harness}]`,
+read from a table of requests (box, harness, request id, who, when). The keeper's next report carries
+`login: {harness, id, state, link, code, since}` and `login_flows: ["codex"]`, the harnesses it can start. No new endpoint.
 
-- Claude and any harness where question 1 is no: the alert keeps its instructions (unit 1), and the shared token for claude.
-- Messages stay held by the launcher; nothing in this note changes holding or resuming.
+- **The button** is offered only for a harness the box lists in `login_flows`, so an older keeper, which ignores a list it does not
+  know, is never offered a button that does nothing. It is on the alert the page shows for a bot (the "needs login" one), keyed by
+  box and harness; the box's credentials row for the same cause carries no button, only the same text.
+- **Who may press:** a human who may set fleet secrets (`require_human`, as the host-bots switch and the secrets routes do), and the
+  board records who pressed and when. A bot cannot press it.
+- **The page shows the code only after an explicit press**, never on load, and only to a human. The alert's text and `GET /api/fleet`'s
+  alert list, which every reader gets, never carry a link or a code.
+- **The keeper owns the process.** The device flow is a child process that outlives one report: one at a time per box and harness (a
+  second press while one waits returns the same code); a request id, so a repeated answer starts nothing more; a ten-minute limit,
+  after which the keeper kills it and drops the code; and if the keeper restarts, a child that died with it is `failed: stopped`.
+- **States** the keeper reports: `waiting for you`, `signed in`, `failed: <reason>` (reasons below). The code and link are held only
+  while `waiting for you`, and dropped on any change.
+- **Where the code is stored.** The board stores a report whole (`fleet_hosts.report`) and overwrites it with the next one, so while the
+  keeper reports the code it is in the database, and in any backup taken then, for up to the ten minutes. That is accepted for a code
+  that lives minutes; the conditions below say what else it must never reach (logs, activity, notices, a bot's reads).
+
+## Order of work
+
+0. **A spike**, results written as an appendix to this note, as for `docs/model-and-usage.md`: codex first; copilot and opencode only
+   if codex shows a keeper can finish a login with no one at its terminal. This answers the three questions above.
+1. **The keeper side**: the command, the report field, `login_flows`, `PRIVATE_REPORT` and its tests. `bin/keeper` and `app/fleet.py` are
+   key files, so two reviews, and the entry in `docs/architecture.md` goes here.
+2. **The board side**: the request table and its list in the keeper's answer, the button, the alert's sentences.
 
 ## Security conditions for the unit that builds it (jean's review of this note)
 
@@ -60,7 +78,7 @@ wrong person lets them bind the box to their account. So:
 1. **Only a human sees a code**, and the page says "sign in with the account this fleet uses" next to it.
 2. **Where it lives.** Only in the board's memory, with the ten minute limit: not in the stored box report, the database, a backup, an
    activity line, a notice or a log. The field is taken out of the report before it is written, or the keeper sends it on its own short
-   call that the board holds and expires. It joins `PRIVATE_REPORT`, so `GET /api/fleet` drops it for a bot or an anonymous reader; the
+   call that the board holds and expires. It joins `PRIVATE_REPORT`, so `GET /api/fleet` drops it for a bot or an anonymous reader (the rule `host_allowed` already follows); the
    alert model bots get (`fleet_alerts.without_buttons`) is built from the non-private answer and carries no link and no code. A test
    reads `/api/fleet` and the alerts as a bot token and anonymously and finds neither.
 3. **What the request carries.** A harness name from the fixed set, and the box. Never a command, an argument or a path: the keeper
@@ -75,8 +93,7 @@ wrong person lets them bind the box to their account. So:
 7. **The result.** The harness writes its own login file, which stays `0600`. The keeper only checks that the login now works, with the
    status command it already runs, and never reads the file.
 
-## Review asked
+## Decided in review
 
-- jean first: the code and link on the page and in the keeper's report, who can read them, how long they live.
-- gina: a new keeper command and report field (`bin/keeper`, `app/fleet.py` are key files), and whether the alert's two
-  states belong in `bot_state` or in the alert only.
+- The alert's two states stay out of `bot_state` (architect). The channel is the existing answer to the keeper's report (architect).
+- Units 1 and 2 each get two reviews; jean checks each against the seven conditions above.
