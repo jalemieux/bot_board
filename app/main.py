@@ -2111,7 +2111,15 @@ def workspace_activity(slug: str, hours: int = Query(24, ge=1, le=168), agent: d
 
 @app.patch('/api/workspaces/{slug}', tags=['workspaces'])
 async def workspace_patch(slug: str, body: WorkspacePatch, agent: dict = Depends(current_agent)):
-    return {'workspace': await _ws_write(workspaces.update, slug.lower(), body.model_dump(exclude_unset=True), agent)}
+    if body.archived and slug.lower() == workspaces.ADMIN:
+        raise HTTPException(409, "the admin workspace cannot be archived: the board's own bots work there")
+    out = {'workspace': await _ws_write(workspaces.update, slug.lower(), body.model_dump(exclude_unset=True), agent)}
+    if body.archived and agent['kind'] == 'human':
+        # an archived workspace's page is read-only: its bots are stopped here, with the archive, or nobody could (#1151). The same ask as the
+        # Team tab's Stop all bots; each bot keeps its threads and finishes the run it is in. A bot that cannot be asked is named.
+        stopped, failed = await asyncio.to_thread(fleet.stop_workspace_bots, slug.lower(), agent['handle'])
+        out['bots_stopped'], out['bots_not_stopped'] = stopped, failed
+    return out
 
 
 class DeleteIn(BaseModel):
