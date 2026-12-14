@@ -85,7 +85,7 @@ def _login_steps(harness: str, bots: list) -> list:
             out += [" (make one with ", {"code": secret[1]}, " on a machine with a browser)."] if secret[1] else ["."]
         else:
             out += [f" The bots on {', '.join(in_box)} run in containers: log {harness} in on the machine and then restart them."]
-    return out + [" Messages are kept. The bots carry on by themselves within a minute of the login working, and this alert goes then."] \
+    return out + [" Messages are kept. The bots carry on by themselves within about five minutes of the login working (the machine checks logins every five minutes), and this alert goes then."] \
         + (CLAUDE_HINT if harness == "claude" and on_host and not in_box else [])
 
 

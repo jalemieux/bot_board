@@ -132,7 +132,7 @@ class FleetAlerts(unittest.TestCase):
         runtime = dict(setting='docker', state='ok', detail='')
         words = self.login_text(host('mac', [bot('dex', health='logged out of codex since now')], runtime=runtime))
         self.assertIn('read the machine\'s codex login: run codex login', words)
-        self.assertIn('Messages are kept. The bots carry on by themselves within a minute of the login working, and this alert goes then.', words)
+        self.assertIn('Messages are kept. The bots carry on by themselves within about five minutes of the login working (the machine checks logins every five minutes), and this alert goes then.', words)
 
     def test_a_host_that_stopped_reporting_is_an_alert(self):
         m = model([host('offline', [bot('ghost')], reporting=False)])
