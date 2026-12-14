@@ -25,28 +25,46 @@ sees a healthy board all the while.
    `container_run bot "$HARNESS" "$DIR" sh -c 'curl -sS -f --max-time 5 -o /dev/null "$BOARD/healthz"'`. The `BOARD` it reads is the
    one inside the container (the rewritten one), so the probe tests the address a turn will use. A bot on the host is not probed: the
    launcher's own calls are its turns' calls.
-2. **What counts as failing.** curl exiting non-zero, which is any of: cannot resolve (6), refused or unreachable (7), timed out (28),
-   an HTTP error from `-f`, or the container not starting. Not a failure: the board answering slowly under 5 s. One failure is enough
-   to hold, since the next probe is a minute away; a pass is cached per bot for five minutes (as the auth gate caches per box), so a
-   busy bot does not start an extra container per message.
-3. **Where it sits.** At the top of the main loop, with the logged-out gate, before anything is fetched. On failure the launcher
-   keeps the cursor where it is, writes the health line, and polls again every `BOT_AUTH_WAIT` (60 s) until the probe passes, then
-   carries on by itself. So the delivery cursor cannot advance for a run that could not post, and no message is marked handled.
-4. **What a person sees.** The health line starts with `cannot reach the board from its container` and carries the reason from a
-   fixed set by curl's exit code (cannot resolve the name, connection refused, timed out, the container would not start) and the
-   address tried, which is the board's own, never a token. `fleet.WAITS` gets the entry, so the bot's state is "needs you" with
-   "cannot reach the board from its container" and the line as the reason, shown on the alert the Machines page already draws. The
-   fix named depends on the reason: for a name, `BOARD` and the box's DNS; for refused, whether the board listens on an address a
-   bridge container reaches; on a Mac, the runtime's host name (`host.docker.internal`, or `host.containers.internal` for podman).
-5. **A run that posts nothing despite a passing probe** (a harness that cannot post for another reason) is outside this note: the
+2. **What counts as failing: the container's verdict only.**
+   - curl's own exit codes are the container's verdict: cannot resolve (6), refused or unreachable (7), an HTTP error from `-f` (22),
+     timed out (28).
+   - The runtime's codes (125, 126, 127: no image, no runtime, no `curl`) mean the probe did not run. That is `unknown`, and holds
+     nothing; a runtime that is down already has its own alert (the box's runtime alert).
+   - **The board being down is not the container's fault.** The board is down for a few seconds at every release and deploy. When the
+     probe fails with a curl code, ask the same address from the host (a `curl` of `/healthz`, no container). If the host cannot reach
+     it either, the board is down: hold nothing, write no line, and let `fetch_new`'s own failure handling run. Only when the host
+     reaches it and the container does not is it "cannot reach the board from its container".
+3. **Where the address checks meet the probe.** `container_run` already refuses, with a sentence of its own and `return 1`, a board
+   whose name does not resolve on the host or resolves to loopback, and a loopback board a bridge container cannot reach (the checks
+   near its network setup). The unit factors those checks into one function that `container_run` and the probe both call, and the
+   probe uses its sentence for that cause: one sentence for one cause. The probe's own "cannot resolve the name" is then only for a
+   name the host resolves and the container does not.
+4. **Where it sits, and its own gate.** At the top of the main loop, before anything is fetched (`fetch_new` advances the cursor on
+   disk, and the outage gate is before it), after the logged-out gate. **Not `OUTAGE`:** that one ends when a run succeeds, so a
+   "cannot reach the board" line would outlive the fix by hours on an idle bot. A small gate of its own: on a failure write the
+   health line and wait `BOT_AUTH_WAIT` (60 s), then try again before fetching; on a pass remove the line if it is the probe's own
+   (it starts with `cannot reach the board from its container`), so the state clears at the next probe. It never overwrites or
+   removes a "logged out" or "out of" line. The cursor does not move and no message is marked handled.
+5. **What a person sees.** The health line starts with `cannot reach the board from its container` and carries the reason from the
+   fixed set (the sentence from point 3, cannot resolve the name, connection refused, timed out, HTTP error) and the address tried
+   (host and port). `fleet.WAITS` gets the entry, so the bot's state is "needs you" and the alert group the Machines page already
+   draws shows it. The fix named depends on the reason: for a name, `BOARD` and the box's DNS; for refused, whether the board
+   listens on an address a bridge container reaches; on a Mac, the runtime's host name (`host.docker.internal`, or
+   `host.containers.internal` for podman). The `bin/bot` change and the `WAITS` entry ship together: a bot with the line but a board
+   without the entry shows the generic state.
+6. **A run that posts nothing despite a passing probe** (a harness that cannot post for another reason) is outside this note: the
    probe covers the network, not the harness's behaviour. It can be a later unit if it recurs.
 
 ## Cost and risk
 
-- One short container start per five minutes per bot while busy, none while idle in a long poll. A probe that itself breaks (the image
-  lacks `curl`, the runtime is slow) must not stop a box: a probe that cannot run is `unknown` and holds nothing, as the auth gate
-  treats an unknown check.
-- The probe sends no token and posts nothing (condition 1 below); `/healthz` is the open route the keeper's own check uses.
+- **A pass is cached for five minutes per bot, and the top of the loop is reached after every empty long poll.** So an idle container
+  bot starts one short container every five minutes, a busy one at most one per five minutes. The price is deliberate: it is what makes
+  a bot with a broken network show "needs you" before a message is lost, which was the symptom in #1025 (idle, last run OK). The
+  number is the count of container bots on a box, one container per five minutes each.
+- A probe that itself breaks (the image lacks `curl`, the runtime is slow) must not stop a box: exit 125 to 127 is `unknown` and holds
+  nothing, as the auth gate treats an unknown check.
+- The probe sends no token and posts nothing (condition 1 below). `/healthz` is the open route `bot_board`'s installer, `deploy/doctor`
+  and `deploy/release.sh` already use; the keeper does not.
 - `bin/bot` and `app/fleet.py` are key files: two reviews, and a `docs/launcher-run-outcomes-and-auth.md` entry for the new gate.
 
 ## Conditions for the unit that builds it (jean's review of this note)
@@ -66,7 +84,7 @@ sees a healthy board all the while.
 On a Mac with Colima (the case in #1025), with the setting #1025 fixed set wrongly on purpose: that the probe fails as described, that
 `host.docker.internal` passes when the board listens on loopback, and the time one probe takes. I have no Mac here; this needs a
 person with one, or a bot on one. Tests in this repository use a stub runtime (as `tests/test_blocked_start.py` does) for the hold,
-the cursor and the health words.
+the cursor and the health words, and the case where the board is down (the host and the container both fail: nothing held, no health line).
 
 ## Order of work
 
