@@ -1138,7 +1138,7 @@ def _ask_what_to_build(ws: dict, host: str, n: int) -> None:
         c.execute("INSERT OR REPLACE INTO registry_meta(key,value) VALUES (?,?)", (QUESTION, db.now()))
         c.commit()
     body = (f"Your team is starting on {host}: {n} bots, two developers, an architect, a security engineer, a UI designer and a workspace manager. "
-            "Pause team on the Team page stops them all.\n\n"
+            "Stop all bots on the Team page stops them all.\n\n"
             "What are you building? Answer here in a few sentences. A developer turns it into a plan, asks the architect "
             "to review it, and shows it to you for approval before anything is built.")
     db.post_message(ws["slug"], progress.board_agent()["id"], body, meta={"kind": QUESTION, "workspace": ws["slug"]})
@@ -1334,7 +1334,7 @@ def unwant(handle: str, by: str) -> str | None:
 
 
 def stop_workspace_bots(slug: str, by: str) -> tuple[list[str], dict]:
-    """Ask for every bot of a workspace that is running (or wanted running) to stop, as the Team tab's "Stop all bots" does: each keeps its threads and
+    """Ask for every bot of a workspace that is up (`state.up`, the answer the Team tab counts) or has been asked to run and has not started to stop, as the Team tab's "Stop all bots" does: each keeps its threads and
     finishes the run it is in (#1151). Returns (handles asked, {handle: why not}). The workspace's archive calls it, so an archived workspace has no bot
     running that nobody can reach from its read-only page."""
     stopped, failed = [], {}
@@ -1342,7 +1342,7 @@ def stop_workspace_bots(slug: str, by: str) -> tuple[list[str], dict]:
         for b in box["bots"]:
             if (b.get("workspace") or "").lower() != slug.lower():
                 continue
-            if not ((b.get("status") or "").startswith(UP) or b.get("want") == "running"):
+            if not ((b.get("state") or {}).get("up") or b.get("want") == "running"):      # up: the board's one answer (bot_state); or asked to run and not started yet
                 continue
             why = want(b["handle"], box["name"], False, b.get("harness"), by)
             if why:

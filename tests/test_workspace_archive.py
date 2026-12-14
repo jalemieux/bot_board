@@ -31,7 +31,7 @@ class Archive(unittest.TestCase):
         for slug in ("aaa", "bbb"):
             self.client.post("/api/workspaces", headers=self.human, json={"slug": slug, "name": slug, "purpose": "x"}).raise_for_status()
         keeper = self.client.post("/api/agents", json={"handle": "keeper-box", "kind": "keeper"}).json()["token"]
-        bots = (("ann", "aaa", "waiting"), ("bea", "aaa", "stopped"), ("cy", "bbb", "waiting"))
+        bots = (("ann", "aaa", "waiting"), ("bea", "aaa", "stopped"), ("cy", "bbb", "waiting"), ("dee", "aaa", "stopped"))
         for h, ws, _ in bots:
             self.client.post("/api/agents", json={"handle": h, "kind": "claude-code", "workspace": ws}).raise_for_status()
         self.client.put("/api/fleet/hosts/box", headers={"Authorization": "Bearer " + keeper}, json={"bots": [
@@ -46,15 +46,28 @@ class Archive(unittest.TestCase):
     def test_archiving_stops_the_workspaces_running_bots_and_only_those(self):
         r = self.client.patch("/api/workspaces/aaa", headers=self.human, json={"archived": True, "archive_confirm": True})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["bots_stopped"], ["ann"], "ann was running; bea was stopped already; cy is of another workspace")
+        self.assertEqual(sorted(r.json()["bots_stopped"]), ["ann", "dee"], "ann is up; dee was asked to run and has not started; bea is stopped; cy is of another workspace")
         self.assertEqual(r.json()["bots_not_stopped"], {})
-        self.assertEqual(self.runs(), {"ann": 0, "bea": 0, "cy": 1})
+        self.assertEqual(self.runs(), {"ann": 0, "bea": 0, "cy": 1, "dee": 0})
         self.assertTrue(r.json()["workspace"]["archived"])
+
+    def test_the_count_in_the_dialog_is_the_count_of_up_bots_the_stop_covers(self):
+        up = [b["handle"] for h in self.client.get("/api/fleet", headers=self.human).json()["hosts"] for b in h["bots"]
+              if b.get("workspace") == "aaa" and b["state"]["up"]]
+        r = self.client.patch("/api/workspaces/aaa", headers=self.human, json={"archived": True, "archive_confirm": True})
+        self.assertTrue(set(up) <= set(r.json()["bots_stopped"]), (up, r.json()["bots_stopped"]))
+
+    def test_the_first_message_of_a_new_team_uses_the_new_words(self):
+        from app import fleet
+        import inspect
+        src = inspect.getsource(fleet)
+        self.assertNotIn("Pause team", src)
+        self.assertIn("Stop all bots on the Team page", src)
 
     def test_a_refused_archive_stops_nothing(self):
         r = self.client.patch("/api/workspaces/aaa", headers=self.human, json={"archived": True})       # no archive_confirm
         self.assertEqual(r.status_code, 422)
-        self.assertEqual(self.runs(), {"ann": 1, "bea": 0, "cy": 1})
+        self.assertEqual(self.runs(), {"ann": 1, "bea": 0, "cy": 1, "dee": 1})
 
     def test_a_rename_stops_nothing(self):
         r = self.client.patch("/api/workspaces/aaa", headers=self.human, json={"name": "A"})
