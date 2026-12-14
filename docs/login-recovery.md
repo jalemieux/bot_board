@@ -57,9 +57,11 @@ read from a table of requests (box, harness, request id, who, when). The keeper'
   after which the keeper kills it and drops the code; and if the keeper restarts, a child that died with it is `failed: stopped`.
 - **States** the keeper reports: `waiting for you`, `signed in`, `failed: <reason>` (reasons below). The code and link are held only
   while `waiting for you`, and dropped on any change.
-- **Where the code is stored.** The board stores a report whole (`fleet_hosts.report`) and overwrites it with the next one, so while the
-  keeper reports the code it is in the database, and in any backup taken then, for up to the ten minutes. That is accepted for a code
-  that lives minutes; the conditions below say what else it must never reach (logs, activity, notices, a bot's reads).
+- **Where the code is stored.** In the board's memory only, for at most the ten minutes. The board stores a report whole
+  (`fleet_hosts.report`), so the `login` object's link and code are taken out of the report *before* it is written, and kept in a
+  small in-memory table (box, harness, request id, state, link, code, expires) that `fleet_alerts.build` and the page read. The state
+  (`waiting for you`, `signed in`, `failed`) may be stored; the link and code never are: not in the database, a backup, a log, an
+  activity line or a notice. A board restart drops a waiting code, and the person presses again.
 
 ## Order of work
 
