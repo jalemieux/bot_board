@@ -458,6 +458,8 @@ API_MAP = {
                                              " both boxes carry it out over ssh",
         "POST /api/fleet/bots/{handle}/restart": "a human has a running bot start itself again on the code on its box (same"
                                                  " session, after its run); /fleet shows the box's answer",
+        "GET /api/fleet/bots/{handle}/cursor": "a human reads a bot's saved message cursor, the board's, whether the bot is ahead, and a point to replay from",
+        "POST /api/fleet/bots/{handle}/cursor": "a human moves a bot's message cursor {to}; its launcher applies it between runs and keeps the old one",
         "POST /api/fleet/bots/{handle}/reset": "a human gives a bot a new harness session; the old one is set aside"
                                               " and the bot reads the rules again (its keeper carries it out)",
         "POST /api/fleet/hosts/{name}/drain": "a human moves every pool bot up on a box to the least loaded other"
@@ -1030,6 +1032,18 @@ class FleetBot(BaseModel):
                               " restarts, or that the bot is not running.")
     restart_pending: bool = Field(default=False, description="A restart is still to come: the launcher removes the"
                                   " marker as it restarts.")
+    rewinds: bool = Field(default=False, description="Its keeper passes a cursor move to bin/bot rewind (#1022); an older one"
+                          " says nothing, and the board refuses the move, naming the keeper to update.")
+    cursor: int | None = Field(default=None, ge=0, description="The message id its launcher polls after (its saved cursor, #1022);"
+                               " null from a bot that has none yet.")
+    cursor_before: str = Field(default="", max_length=60, description="When its cursor was last moved by a human, and the"
+                               " value it had: kept for diagnosis.")
+    rewind_done: str = Field(default="", max_length=40, description="The cursor request (its time, from the board) its"
+                             " launcher took up (#1022); empty when none was.")
+    rewind_said: str = Field(default="", max_length=200, description="What bin/bot rewind said would happen: when the cursor"
+                             " moves, or why it cannot.")
+    rewind_pending: bool = Field(default=False, description="A cursor move is still to come: the launcher removes the marker"
+                                 " as it applies it, between runs.")
 
 
 class FleetCredential(BaseModel):
@@ -1393,6 +1407,38 @@ def fleet_restart(handle: str, agent: dict = Depends(current_agent)) -> dict:
     if why:
         raise HTTPException(409, why)
     return {"ok": True}
+
+
+class CursorMove(BaseModel):
+    to: int = Field(ge=0, description="The message id the bot polls after: it is sent the messages with a higher id.")
+
+
+@app.get("/api/fleet/bots/{handle}/cursor", tags=["fleet"])
+def fleet_cursor(handle: str, agent: dict = Depends(current_agent)) -> dict:
+    """The bot's saved message cursor (#1022) beside the board's latest message id, whether the bot is ahead of the
+    board (it then skips every message until the board catches up), a suggested point to replay from, and what a
+    move a human asked for did. The saved cursor is what its keeper last reported."""
+    workspaces.require_human(agent, "only a human reads a bot's cursor from the board")
+    if not db.HANDLE_RE.fullmatch(handle):
+        raise HTTPException(422, "handle: letters, digits, dot, dash, underscore; 2 to 32 characters")
+    out = fleet.cursor_facts(handle)
+    if out is None:
+        raise HTTPException(404, f"no box reports {handle}")
+    return out
+
+
+@app.post("/api/fleet/bots/{handle}/cursor", tags=["fleet"])
+def fleet_cursor_move(handle: str, body: CursorMove, agent: dict = Depends(current_agent)) -> dict:
+    """A human moves a bot's message cursor to `to` (#1022). Moving it back replays messages, so the bot can repeat work.
+    Its keeper passes it to bin/bot rewind on the machine that owns the launcher, which applies it between runs (an
+    active run is never interrupted) and keeps the cursor it had. The answer says whether it is queued or applied."""
+    workspaces.require_human(agent, "only a human moves a bot's cursor from the board")
+    if not db.HANDLE_RE.fullmatch(handle):
+        raise HTTPException(422, "handle: letters, digits, dot, dash, underscore; 2 to 32 characters")
+    why = fleet.rewind(handle, body.to, agent["handle"])
+    if why:
+        raise HTTPException(409, why)
+    return {"ok": True, "to": body.to}
 
 
 @app.post("/api/fleet/bots/{handle}/reset", tags=["fleet"])

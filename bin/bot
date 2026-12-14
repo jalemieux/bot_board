@@ -12,6 +12,7 @@
 #                                   (--handoff: first push its work in progress and say on the PR where it stands)
 #   bot kill <handle>               stop it now, ending the harness run it is in (a stuck or runaway bot)
 #   bot restart <handle>            have the bot start itself again on the bin/bot now on disk, once idle
+#   bot rewind <handle> <id>        move the bot's message cursor to message <id> (replays what came after it); between runs
 #   bot reset <handle>... | --all   a new harness session: the old one is kept aside, the bot reads the rules again
 #   bot update                      pull this checkout from its origin if it moved, check it, restart the bots on it
 #   bot pack <handle> [<file>]      everything a stopped bot is, in one archive, to move it to another box
@@ -764,6 +765,45 @@ case ${1:-} in
     echo "bot: $SAID"
     if [ -n "$ASKED" ]; then echo "$SAID" > "$S/restart.said"; echo "$ASKED" > "$S/restart.done"; fi
     exit 0 ;;
+  rewind)
+    # bot rewind <handle> <message id> [--asked <time>]: move the bot's message cursor (#1022), the
+    # `seen` file, which the launcher reads once at start and keeps in memory. A running launcher
+    # takes it between runs (a run in progress is not interrupted) and ends its idle long-poll so
+    # it takes it now; a stopped bot has the file written. The cursor it had is kept in
+    # seen.before-rewind. Moving it back replays messages, which can repeat work. --asked <time>:
+    # a human's request from the board, done once (the keeper passes it); rewind.done and
+    # rewind.said tell the keeper, and so the board, what happens next.
+    shift; ASKED=""; H=""; TO=""
+    while [ $# -gt 0 ]; do case $1 in
+      --asked) ASKED=${2:-}; shift 2 ;;
+      -*) usage ;; *) if [ -z "$H" ]; then H=$1; else TO=$1; fi; shift ;;
+    esac; done
+    [ -n "$H" ] && [ -n "$TO" ] || usage
+    case $TO in ''|*[!0-9]*) die "the message id must be a whole number, not '$TO'" ;; esac
+    TO=$((10#$TO))      # 010 is ten, never octal
+    S=$CFG/bots/$H; [ -d "$S" ] || die "no bot $H on this box (bot ps -a lists them)"
+    if [ -n "$ASKED" ] && [ "$(cat "$S/rewind.done" 2>/dev/null)" = "$ASKED" ]; then exit 0; fi
+    BEFORE=$(cat "$S/seen" 2>/dev/null || echo 0)
+    if alive "$S"; then
+      if [ ! -e "$S/can-rewind" ]; then
+        SAID="$H runs a launcher from before bot rewind: restart it first (bot restart $H), then ask again"
+        echo "bot: $SAID"
+        if [ -n "$ASKED" ]; then echo "$SAID" > "$S/rewind.said"; echo "$ASKED" > "$S/rewind.done"; fi
+        exit 1
+      fi
+      echo "$TO" > "$S/rewind"
+      [ -s "$S/poll" ] && kill "$(cat "$S/poll")" 2>/dev/null || true   # end an idle long-poll now
+      if [ -s "$S/busy" ]; then SAID="$H takes cursor $TO (was $BEFORE) when its run in $(cat "$S/busy") returns"
+      else SAID="$H takes cursor $TO (was $BEFORE) now"; fi
+    else
+      rm -f "$S/rewind"      # a request made while it ran and never taken must not overwrite this newer one at its next start
+      printf '%s %s\n' "$(date -u +%FT%TZ)" "$BEFORE" > "$S/seen.before-rewind"
+      echo "$TO" > "$S/seen"
+      SAID="$H is not running: its cursor is $TO (was $BEFORE) when it starts"
+    fi
+    echo "bot: $SAID"
+    if [ -n "$ASKED" ]; then echo "$SAID" > "$S/rewind.said"; echo "$ASKED" > "$S/rewind.done"; fi
+    exit 0 ;;
   opencode-set)
     # Works on a running bot too, so a bot the keeper runs need not be stopped for it.
     H=${2:-}; [ -n "$H" ] && [ $# -gt 2 ] || usage
@@ -1067,6 +1107,7 @@ echo "$HARNESS" > "$STATE/harness"
 # which bin/bot this bot runs: the question a box could not answer before
 LAUNCHER_VERSION=$(git -C "$(dirname "${BASH_SOURCE[0]}")" describe --tags --always --dirty 2>/dev/null || echo dev)
 echo "$LAUNCHER_VERSION" > "$STATE/version"; echo "$PROTOCOL" > "$STATE/protocol"
+: > "$STATE/can-rewind"      # this launcher takes bot rewind (#1022); one that never wrote it does not, and bot rewind says so
 # The directory the harness runs in: one per bot, under the box's pool root. A bot
 # from before (a repo bot, or a pool bot with a session at the pool root) keeps the
 # directory its session was started in, since a harness session belongs to a directory.
@@ -1989,6 +2030,15 @@ while :; do
   if [ -e "$STATE/stop" ]; then
     [ "$(cat "$STATE/stop" 2>/dev/null)" != handoff ] || handoff_turn
     log "stopping: bot stop (seen=$SEEN)" ; exit 0
+  fi
+  if [ -s "$STATE/rewind" ]; then
+    # bot rewind (#1022): between runs, so a run in progress was never cut short. The cursor it
+    # had is kept, and the next fetch asks the board from the new one.
+    TO=$(cat "$STATE/rewind"); rm -f "$STATE/rewind"
+    case $TO in ''|*[!0-9]*) log "ignored a rewind to '$TO': not a message id" ;; *)
+      printf '%s %s\n' "$(date -u +%FT%TZ)" "$SEEN" > "$STATE/seen.before-rewind"
+      log "message cursor moved by bot rewind: $SEEN -> $TO (the old one is in seen.before-rewind)"
+      SEEN=$TO; echo "$SEEN" > "$STATE/seen" ;; esac
   fi
   if [ -e "$STATE/restart" ]; then
     # bot restart: the same bot again, on the bin/bot now on disk. exec keeps the pid, so

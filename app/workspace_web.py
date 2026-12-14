@@ -77,6 +77,8 @@ WS_CSS = """
 .dlg{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:18px 20px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
 .dlg h3{margin:0 0 10px;font-size:16px}
 .dlg .form{display:flex;flex-wrap:wrap;gap:8px 16px}.dlg .form label{display:flex;gap:6px;align-items:center}
+.ws .dlg .form.cur{margin:10px 0 12px}.ws .dlg .form.cur label{font:13px var(--sans);gap:10px}.ws .dlg input[type=number]{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:13px/1.45 var(--mono);width:10em;min-height:32px;box-sizing:border-box}
+@media (max-width:700px){.ws .dlg input[type=number]{font-size:16px;min-height:44px}}
 .dlg .warn{color:var(--accent);font-weight:600}
 .dlg fieldset.runs{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:8px 12px}.dlg fieldset.runs legend{font:600 12px var(--mono);color:var(--dim);padding:0 4px}
 .dlg .runs-gate ul.req{margin:8px 0;padding-left:18px;font-size:13px}.dlg .runs-gate .warn{font-weight:600}.dlg .runs-part .form{margin:4px 0 8px}.dlg .runs-part .form.apps{max-height:150px;overflow:auto}
@@ -1089,6 +1091,18 @@ function drawer(b, up, ctx) {
   why.forEach(function (t) { d.appendChild(h('p', {'class': 'warn', text: t})); });      // what is wrong comes first
   var takesFact = null;      // the "takes new work" value, changed in place by its switch
   d.appendChild(h('div', {'class': 'd-facts'}, facts.map(function (x) { var v = h('b', {text: x[1]}); if (x[0] === 'takes new work') takesFact = v; return h('span', null, x[0] + ' ', v); })));
+  // the message cursor (#1022): the one its launcher saved beside the board's latest message, with a warning when the bot is ahead of the
+  // board (it then skips every message until the board catches up); read when the drawer is built, and again by the dialog
+  var curLine = h('p', {'class': 'sub', role: 'status'});
+  d.appendChild(curLine);
+  var showCursor = function (c) {
+    curLine.className = c.ahead ? 'warn' : 'sub';
+    curLine.textContent = c.saved === null || c.saved === undefined ? '' :
+      'Message cursor ' + c.saved + ', the board is at ' + c.board + '.' + (c.ahead ? ' The bot is ahead of the board, so it skips new messages until the board reaches ' + c.saved + '. Use message cursor… to repair it.' : '') +
+      (c.state === 'asked' ? ' A move is asked and not yet passed to the machine.' : c.state === 'queued' || c.state === 'applied' ? ' ' + c.said + '.' : '');
+    return c;
+  };
+  api('GET', '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/cursor').then(showCursor).catch(function () {});
   var vtext = function (label, v, dflt) { return h('p', {'class': 'sub clamp'}, h('b', {text: label + ': '}), v ? v : h('span', {'class': 'dim', text: 'the fleet default, until set'})); };
   d.appendChild(vtext('Voice', b.voice)); d.appendChild(vtext('Personality', b.personality));
   var held = b.open_threads || 0, list = b.open_thread_list || [];
@@ -1160,6 +1174,28 @@ function drawer(b, up, ctx) {
         el.disabled = true;
         api('PUT', url + '/voice', {voice: v.value, personality: p.value}).then(function () { done(close, 'Voice and personality of @' + b.handle + ' saved.'); }).catch(function (e) { el.disabled = false; fail(e.message); });
       }}]);
+  });
+  act('message cursor…', function () {
+    var input = h('input', {type: 'number', min: '0', step: '1', inputmode: 'numeric', 'aria-label': 'replay after message'}), info = h('p', {'class': 'sub', role: 'status', text: 'Reading its cursor…'}), go = null, max = null;
+    var valid = function () { var t = input.value.trim(); return /^\d+$/.test(t) && (max === null || Number(t) <= max); };
+    input.addEventListener('input', function () { if (go) go.disabled = !valid(); });
+    dialog('Message cursor of @' + b.handle, [info,
+      h('div', {'class': 'form cur'}, h('label', null, 'Send it the messages after ', input)),
+      h('p', {'class': 'sub', text: 'Moving the cursor back replays messages, so the bot can answer again or repeat work it did. It keeps its name, token, session and threads. A run in progress is not interrupted: the move applies when it returns, on the machine that runs it, and the cursor it had is kept there.'}),
+      h('p', {'class': 'sub'}, 'The old value is in ', h('code', {text: 'seen.before-rewind'}), ' in the bot\'s state folder on that machine.')],
+      [{text: 'Move the cursor', init: function (el) { go = el; el.disabled = true; }, run: function (el, close, fail) {
+        var n = Number(input.value.trim());
+        el.disabled = true;
+        api('POST', url + '/cursor', {to: n}).then(function () { done(close, 'Asked for the cursor of @' + b.handle + ' to move to ' + n + '. Its keeper on ' + b._host + ' does it within a few seconds; the bot takes it when its run ends.'); })
+          .catch(function (e) { el.disabled = false; fail(e.message); });
+      }}]);
+    api('GET', url + '/cursor').then(function (c) {
+      showCursor(c);
+      info.textContent = c.saved === null ? 'This machine has not reported a saved cursor for it.' : 'Saved cursor ' + c.saved + ', the board is at ' + c.board + '.' + (c.ahead ? ' It is ahead of the board.' : '') + ' Suggested: ' + c.suggested + ', the last message it was told about.' +
+        (c.running ? '' : ' It is not running: the cursor changes on disk and it takes it at its next start.') + (c.previous ? ' Last moved from: ' + c.previous + '.' : '');
+      input.value = String(c.suggested); input.max = String(c.board); max = c.board;
+      if (go) go.disabled = !valid();
+    }).catch(function (e) { info.className = 'warn'; info.textContent = e.message; });
   });
   act('new session…', function () {
     dialog('New session for @' + b.handle, [h('p', {text: 'Its harness session is set aside and it reads the rules again at its next run. It keeps its name, token and threads.'})],

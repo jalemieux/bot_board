@@ -83,6 +83,8 @@ MOVE_COLUMNS = ("move_to", "fetch")
 # the keeper runs `bot reset --asked <reset>`, which does it once per request.
 # restart: when a human asked a running bot to start itself again (#15251); the keeper runs
 # `bot restart --asked <restart>`, once per request, and reports what the launcher said.
+# rewind: a move of the bot's message cursor a human asked for (#1022), JSON {to, at, by}; the keeper runs
+# `bot rewind <to> --asked <at>`, once per request, and reports what the launcher said.
 # deleted: when a human deleted the bot (#280); its keeper stops it and removes it from the box
 # (`bot delete`), and the row goes once the box no longer reports it.
 # onhost, host_box, host_reason, host_by, host_at, host_apps: a host bot (#595), made only as a new bot on a
@@ -94,7 +96,7 @@ HOST_COLUMNS = ("onhost", "host_box", "host_reason", "host_by", "host_at", "host
 RUNS = ("container", "host")
 # model, effort: the bot's own choice of the model it runs on and how hard it thinks (#1047, docs/model-and-usage.md); model_by, model_at say who and when.
 # NULL means the role's default, else the harness's own.
-EXTRA_COLUMNS = MOVE_COLUMNS + ("kill", "threads", "retired", "reset", "restart", "deleted", "claims", "runs", "model", "effort", "model_by", "model_at") + HOST_COLUMNS
+EXTRA_COLUMNS = MOVE_COLUMNS + ("kill", "threads", "retired", "reset", "restart", "rewind", "deleted", "claims", "runs", "model", "effort", "model_by", "model_at") + HOST_COLUMNS
 THREADS = ("keep", "handoff", "retire")
 # claims: how a bot takes new threads (#622). open: any new thread that mentions nobody, as before. mentioned: only a
 # thread whose first message mentions it. A new bot gets it from its profile's "takes new work by default" (#627);
@@ -1264,6 +1266,81 @@ def restart(handle: str, by: str) -> str | None:
     return None
 
 
+def _box_bot(handle: str) -> tuple[str, dict, dict] | None:
+    """(box name, the keeper's row for the bot, the bot's fleet_bots row or {}) for a bot a reporting box has, else None."""
+    row = db.conn().execute("SELECT * FROM fleet_bots WHERE handle=?", (handle,)).fetchone()
+    boxes = {h["name"].lower(): h for h in hosts()}
+    src = row["host"] if row else next((n for n, h in boxes.items() if h["reporting"] and any(
+        b["handle"].lower() == handle.lower() and b["status"] != "moved" for b in h["bots"])), None)
+    if not src or src not in boxes or not boxes[src]["reporting"]:
+        return None
+    seen = next((b for b in boxes[src]["bots"] if b["handle"].lower() == handle.lower()), None)
+    return (src, seen, dict(row) if row else {}) if seen else None
+
+
+def cursor_facts(handle: str) -> dict | None:
+    """What a human needs to repair a bot's message cursor (#1022): the one its launcher saved (as its keeper last
+    reported it), the board's latest message id, whether the bot is ahead of the board, where to replay from, and
+    what a move that was asked for did. None when no reporting box has the bot."""
+    got = _box_bot(handle)
+    if got is None:
+        return None
+    src, bot, row = got
+    board = db.cursor()
+    saved = bot.get("cursor")
+    mine = db.conn().execute(
+        "SELECT MAX(r.message_id) m FROM message_receipts r JOIN agents a ON a.id=r.agent_id "
+        "WHERE a.handle=? COLLATE NOCASE AND r.message_id<=?", (handle, board)).fetchone()["m"]
+    try:
+        asked = json.loads(row.get("rewind") or "null") or {}
+    except ValueError:
+        asked = {}
+    state = ""
+    if asked:
+        if bot.get("rewind_done") != asked.get("at"):
+            state = "asked"          # the keeper has not passed it on yet
+        else:
+            state = "queued" if bot.get("rewind_pending") else "applied"
+    return {"handle": handle, "box": src, "saved": saved, "board": board,
+            "ahead": saved is not None and saved > board,
+            # the last message this bot was told about, else the board's latest or the saved cursor if that is lower: a point
+            # that replays what it may have missed and nothing from before its last pickup
+            "suggested": mine if mine is not None else min(board, saved if saved is not None else board),
+            "running": str(bot.get("status", "")).startswith(UP),
+            "asked": asked or None, "state": state, "said": bot.get("rewind_said", "") if state else "",
+            "previous": bot.get("cursor_before", "")}
+
+
+def rewind(handle: str, to: int, by: str) -> str | None:
+    """Record that a human wants this bot's message cursor moved to `to` (#1022). The keeper of its box carries it out
+    through bin/bot rewind, on the machine that owns the launcher, and reports what the launcher said. Like restart, it
+    inserts a fleet_bots row for a bot that has none, asking that it stay as it is. Returns None, or why not."""
+    if _deleted(handle):
+        return f"{handle} was deleted"
+    board = db.cursor()
+    if to > board:
+        return f"message {to} does not exist yet: the board's latest is {board}"
+    got = _box_bot(handle)
+    if got is None:
+        return f"no reporting box has {handle}"
+    src, bot, row = got
+    harness = bot.get("harness") or row.get("harness")
+    if harness not in HARNESSES:
+        return f"{src} does not say which harness {handle} runs"
+    if not bot.get("rewinds"):
+        return f"the keeper on {src} is older than cursor moves: update it (git pull, then bot keeper install), then ask again"
+    ask = json.dumps({"to": int(to), "at": db.now(), "by": by})
+    with db._write_lock:
+        c = db.conn()
+        if row:
+            c.execute("UPDATE fleet_bots SET rewind=? WHERE handle=?", (ask, handle))
+        else:   # nothing asked of it yet: ask that it stays as it is, running or not
+            c.execute("INSERT INTO fleet_bots (handle, host, harness, run, set_by, set_at, rewind) VALUES (?,?,?,?,?,?,?)",
+                      (handle, src, harness, int(str(bot.get("status", "")).startswith(UP)), by, db.now(), ask))
+        c.commit()
+    return None
+
+
 def drain(host: str, by: str, to: str | None = None) -> dict | str:
     """Move every pool bot up on a box to other boxes, one move() each: a full box
     emptied in one request. Each bot goes to `to`, else to the reporting box with
@@ -1519,7 +1596,7 @@ def hosts(private: bool = False) -> list[dict]:
                          problem=w["problem"], harness=b.get("harness") or w["harness"],
                          move_to=w["move_to"], fetch=w["fetch"], kill=w["kill"], profile=w.get("profile"),
                          channels=_channels(w), claims=w.get("claims") or "open", voice=w.get("voice") or "", personality=w.get("personality") or "",
-                         threads=w["threads"], retired=w["retired"], reset=w["reset"], restart=w["restart"],
+                         threads=w["threads"], retired=w["retired"], reset=w["reset"], restart=w["restart"], rewind=w["rewind"],
                          deleted=w["deleted"], **_host_fields(w, h["name"], on))
         h["bots"] += [{"handle": w["handle"], "harness": w["harness"], "status": "stopped", "serves": "",
                        "want": "running" if w["run"] else "stopped", "set_by": w["set_by"], "set_at": w["set_at"],

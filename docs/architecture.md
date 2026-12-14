@@ -55,7 +55,11 @@ person.
 **A keeper and its machine.** The keeper sends `PUT /api/fleet/hosts/{name}` every few seconds. The answer lists what
 humans asked of that machine (`fleet.wanted`) and the secrets version. The keeper starts or stops bots with `bin/bot`,
 and fetches the secrets with its own token when the version changes. A human's request from a page is a `PUT` or
-`POST` under `/api/fleet/bots`; it waits in the database until the next report.
+`POST` under `/api/fleet/bots`; it waits in the database until the next report. A request that needs a newer
+piece than the one running is refused when it is asked, never left waiting: a keeper that predates it says so by a missing
+`rewinds` flag in its report (the board answers "update the keeper"), and a launcher that predates it by a missing marker file
+in its state folder (`can-rewind`, which `bin/bot rewind` checks, so the keeper's log and the page say "restart it first"), as `PROTOCOL` does
+for what the board and keeper can tell from the version. A move of a bot's message cursor (#1022) is the example.
 
 **A skill or a profile reaches a bot.** The registry holds the text. A launcher reads `GET /api/me/profile` and writes
 each skill to disk; `X-Skills-Revision` moving tells it to do so again. A merge to `docs/skills` or `docs/profiles`

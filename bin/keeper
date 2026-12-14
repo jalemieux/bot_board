@@ -463,8 +463,24 @@ def bots():
                      # would happen, and whether the restart is still to come (the launcher removes the marker as it restarts)
                      "restart_done": read_text(os.path.join(state, "restart.done"))[:40],
                      "restart_said": read_text(os.path.join(state, "restart.said"))[:200],
-                     "restart_pending": os.path.exists(os.path.join(state, "restart"))})
+                     "restart_pending": os.path.exists(os.path.join(state, "restart")),
+                     # the message cursor it polls from, and what happened to a move of it a human asked for (#1022)
+                     "rewinds": True,      # this keeper passes the board's cursor requests on: an older one does not say so
+                     "cursor": read_int(os.path.join(state, "seen")),
+                     "cursor_before": read_text(os.path.join(state, "seen.before-rewind"))[:60],
+                     "rewind_done": read_text(os.path.join(state, "rewind.done"))[:40],
+                     "rewind_said": read_text(os.path.join(state, "rewind.said"))[:200],
+                     "rewind_pending": os.path.exists(os.path.join(state, "rewind"))})
     return rows
+
+
+def rewind_request(raw):
+    """The board's cursor request for a bot, {"to": int, "at": str}, or None when there is none or it is not one."""
+    try:
+        r = json.loads(raw) if raw else None
+        return {"to": int(r["to"]), "at": str(r["at"])[:40]} if r and int(r["to"]) >= 0 and r["at"] else None
+    except (ValueError, TypeError, KeyError):
+        return None
 
 
 def read_text(path):
@@ -984,6 +1000,7 @@ class Hands:
         self.killed = {}        # handle -> the kill request (its time) already carried out
         self.reset = {}         # handle -> the new-session request (its time) already passed to bin/bot
         self.restart = {}       # handle -> the restart request (its time) already passed to bin/bot
+        self.rewind = {}        # handle -> the cursor request (its time) already passed to bin/bot (#1022)
         self.restarting = {}    # handle -> its harness: stopped because it ignored a restart, to start again
         self.quick = {}         # handle -> how many times in a row it died soon after a start
         self.blocked = {}       # harness -> why its bots are not started now (Credentials.blocked)
@@ -1008,6 +1025,12 @@ class Hands:
                 self.restart[h] = w["restart"]
                 self.spawn(h, [BOT, "restart", h, "--asked", w["restart"]])
                 print(f"keeper: restart for {h}, asked by a human at {w['restart']}", flush=True)
+            # a message cursor a human asked to move (#1022): bin/bot rewind does it once per request
+            ask = rewind_request(w.get("rewind"))
+            if ask and self.rewind.get(h) != ask["at"] and HANDLE_RE.fullmatch(h) and h.lower() in here:
+                self.rewind[h] = ask["at"]
+                self.spawn(h, [BOT, "rewind", h, str(ask["to"]), "--asked", ask["at"]])
+                print(f"keeper: message cursor of {h} to {ask['to']}, asked by a human at {ask['at']}", flush=True)
             if not HANDLE_RE.fullmatch(h) or w["harness"] not in HARNESSES:
                 problems[h] = "not carried out: not a handle and harness this keeper accepts"
             elif w.get("deleted"):
