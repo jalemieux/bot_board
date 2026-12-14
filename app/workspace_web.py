@@ -1372,19 +1372,19 @@ function rolesView(w, roles, hosts, reload) {
       }}] : []);
     }
   };
-  // Pause or resume the whole team (#654): one stop or start asked for every bot here. A paused team is one with bots and none running.
+  // Stop or start all the bots (#654, #1151): one stop or start asked for every bot here. A stopped team is one with bots and none running.
   var anyUp = mine.some(isUp), paused = mine.length > 0 && !anyUp;
-  var pause = h('button', {type: 'button', 'class': 'quiet', text: paused ? 'Resume team' : 'Pause team', disabled: ctx.canAct && mine.length ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
+  var pause = h('button', {type: 'button', 'class': 'quiet', text: paused ? 'Start all bots' : 'Stop all bots', disabled: ctx.canAct && mine.length ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
   pause.addEventListener('click', function () {
     var run = paused, todo = mine.filter(function (b) { return isUp(b) !== run; }), n = todo.length + ' bot' + (todo.length === 1 ? '' : 's');
-    dialog((run ? 'Resume ' : 'Pause ') + n + '?', [h('p', {text: run ? 'This starts every bot of the workspace, including any you stopped by hand. The bots keep their threads.' : 'This stops every running bot of the workspace. A bot finishes the run it is in first, and reviews and merges wait until you resume.'})],
-      [{text: (run ? 'Resume ' : 'Pause ') + n, run: function (el, close) {
+    dialog((run ? 'Start ' : 'Stop ') + n + '?', [h('p', {text: run ? 'This starts every bot of the workspace, including any you stopped by hand. The bots keep their threads.' : 'This stops every running bot of the workspace. A bot finishes the run it is in first, and reviews and merges wait until you start them again.'})],
+      [{text: (run ? 'Start ' : 'Stop ') + n, run: function (el, close) {
         el.disabled = true; pause.disabled = true;
         Promise.allSettled(todo.map(function (b) { return api('PUT', '/api/fleet/bots/' + encodeURIComponent(b.handle), {host: b._host, run: run, harness: b.harness || null}); })).then(function (rs) {
           close();
           var bad = [];
           rs.forEach(function (r, k) { if (r.status === 'rejected') bad.push('@' + todo[k].handle + ': ' + r.reason.message); });
-          said((run ? 'Resume' : 'Pause') + ' asked for ' + (todo.length - bad.length) + ' of ' + todo.length + '.' + (bad.length ? ' Failed: ' + bad.join('; ') : ' The keepers do it within a few seconds' + (run ? '; the bots keep their threads.' : '; a stop waits for the run a bot is in.')), !bad.length);
+          said((run ? 'Start' : 'Stop') + ' asked for ' + (todo.length - bad.length) + ' of ' + todo.length + '.' + (bad.length ? ' Failed: ' + bad.join('; ') : ' The keepers do it within a few seconds' + (run ? '; the bots keep their threads.' : '; a stop waits for the run a bot is in.')), !bad.length);
           again();
         });
       }}]);
@@ -1392,7 +1392,7 @@ function rolesView(w, roles, hosts, reload) {
   var add = h('button', {type: 'button', text: '+ Add a bot', disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
   add.addEventListener('click', function () { ctx.add(null); });
   sec.appendChild(h('h2', null, 'Bots', h('small', {text: String(mine.length)}), pause, add));
-  if (paused) sec.appendChild(h('p', {'class': 'warn', role: 'status', text: 'The team is paused: no bot is running. Resume team starts them again, and they keep their threads.'}));
+  if (paused) sec.appendChild(h('p', {'class': 'warn', role: 'status', text: 'All bots are stopped: none is running. Start all bots starts them again, and they keep their threads.'}));
   sec.appendChild(out);
   var mgr = managerNote(w, mine, reporting, ctx, roles);
   if (mgr) sec.appendChild(mgr);
@@ -1417,6 +1417,22 @@ function rolesView(w, roles, hosts, reload) {
   var outside = mine.filter(function (b) { return !seen[b.handle]; });
   if (outside.length) group(roles.length ? 'Outside the agreement' : 'Bots', '', outside, roles.length ? 'profiles the agreement does not mention' : 'no agreement names roles yet');
   if (!mine.length && !roles.length) sec.appendChild(h('p', {'class': 'sub', text: 'No bot works here yet.'}));
+  if (w.slug !== 'admin') {      // the admin workspace's bots are the board's own: it is never archived
+    var arch = h('button', {type: 'button', 'class': 'quiet danger', text: 'Archive workspace', disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
+    arch.addEventListener('click', function () {
+      var running = mine.filter(isUp).length;
+      dialog('Archive ' + w.slug + '?', [h('p', {text: 'It stops ' + (running ? 'its ' + running + ' running bot' + (running === 1 ? '' : 's') + ' (each finishes the run it is in and keeps its threads)' : 'nothing: no bot is running') + ', makes its channels read-only, and the team cannot be changed afterwards. A person can delete an archived workspace once it has no bots.'})],
+        [{text: 'Archive workspace', danger: true, run: function (el, close, fail) {
+          el.disabled = true;
+          api('PATCH', '/api/workspaces/' + encodeURIComponent(w.slug), {archived: true, archive_confirm: true}).then(function (r) {
+            var bad = Object.keys(r.bots_not_stopped || {});
+            if (!bad.length) { location.reload(); return; }
+            close(); said('Archived, but these bots could not be asked to stop: ' + bad.map(function (x) { return '@' + x + ' (' + r.bots_not_stopped[x] + ')'; }).join('; ') + '. Stop them on the Machines page.', false);
+          }).catch(function (e) { el.disabled = false; fail(e.message); });
+        }}]);
+    });
+    sec.appendChild(h('div', {'class': 'row'}, arch, h('span', {'class': 'sub', text: 'Stops its bots and makes the workspace read-only.'})));
+  }
   sec.appendChild(h('p', {'class': 'sub'}, 'A bot\'s details button opens its channels, voice, role and new session. Machine logins are on the ', h('a', {href: '/machines', text: 'Machines page'}), '.'));
   return sec;
 }
@@ -1661,16 +1677,10 @@ function settingsSection(w) {
   var out = h('p');
   var f = h('form', null, field('Name', 'name', 'text', w.name),
     field('Purpose', 'purpose', 'textarea', w.purpose),
-    h('div', {'class': 'row'}, h('button', {type: 'submit', text: 'Save'}), h('button', {type: 'button', 'class': 'quiet', text: 'Archive workspace', 'data-arch': '1'})), out);
+    h('div', {'class': 'row'}, h('button', {type: 'submit', text: 'Save'})), out);
   f.addEventListener('submit', function (ev) {
     ev.preventDefault();
     api('PATCH', '/api/workspaces/' + encodeURIComponent(w.slug), {name: f.elements.name.value.trim(), purpose: f.elements.purpose.value.trim()})
-      .then(function () { location.reload(); }).catch(function (e) { note(out, e.message); });
-  });
-  f.addEventListener('click', function (ev) {
-    var b = ev.target.closest('button[data-arch]'); if (!b) return;
-    if (!confirm('Archive ' + w.slug + '? Its channels become read-only and its bots are released.')) return;
-    api('PATCH', '/api/workspaces/' + encodeURIComponent(w.slug), {archived: true, archive_confirm: true})
       .then(function () { location.reload(); }).catch(function (e) { note(out, e.message); });
   });
   return h('section', null, h('h2', {text: 'Settings'}), f);

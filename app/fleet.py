@@ -1333,6 +1333,25 @@ def unwant(handle: str, by: str) -> str | None:
     return None
 
 
+def stop_workspace_bots(slug: str, by: str) -> tuple[list[str], dict]:
+    """Ask for every bot of a workspace that is running (or wanted running) to stop, as the Team tab's "Stop all bots" does: each keeps its threads and
+    finishes the run it is in (#1151). Returns (handles asked, {handle: why not}). The workspace's archive calls it, so an archived workspace has no bot
+    running that nobody can reach from its read-only page."""
+    stopped, failed = [], {}
+    for box in hosts():
+        for b in box["bots"]:
+            if (b.get("workspace") or "").lower() != slug.lower():
+                continue
+            if not ((b.get("status") or "").startswith(UP) or b.get("want") == "running"):
+                continue
+            why = want(b["handle"], box["name"], False, b.get("harness"), by)
+            if why:
+                failed[b["handle"]] = why
+            else:
+                stopped.append(b["handle"])
+    return stopped, failed
+
+
 def wanted(host: str, problems: dict | None = None) -> list[dict]:
     """What is asked of a box. With problems (handle -> text, from its keeper), store
     them first: a bot the keeper says nothing about has none."""
