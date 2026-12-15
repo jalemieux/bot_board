@@ -344,6 +344,29 @@ If nothing arrives, two places say why:
 
 Close the test issue when done. The close arrives in the thread too.
 
+## If the board says the Forgejo token is missing
+
+Create repository, or the Forgejo check on the Configuration page, says `no forge token is set` or `FORGEJO_TOKEN is not set`: the board
+has no fleet token for the Forgejo (the install was skipped, interrupted, or run against another board). On the machine that runs the
+board, as the user that installed it:
+
+1. **See what is wrong, changing nothing:** `bot_board doctor forge`. It shows the address, the token, the reach and the webhook as
+   the board sees them and as this machine sees them.
+2. **See the plan:** `bot_board repair forge --dry-run`. It finds the Forgejo that is here (a Compose container, or the native one
+   under `~/.bot_board/forgejo`) and says which it will use, and which board it will wire (`BOARD`, else the board on this machine's
+   `BIND` and `PORT`).
+3. **Do it:** `bot_board repair forge`. It asks yes on the terminal (or pass `--yes`), runs `deploy/forge-setup` against that Forgejo
+   and that board, and shows the doctor again. `forge-setup` makes nothing twice: it adds the accounts, the token and the webhook
+   that are missing and leaves what exists, so the repositories and data stay.
+
+What it does **not** do: start a stale board container, install a second Forgejo, or start one. With no Forgejo of ours on the machine
+it says so and stops; for a Forgejo elsewhere run `deploy/forge-setup` with `FORGE_EXISTING=1`, `FORGE` and `FORGEJO_TOKEN` (section 4); that makes no account and no webhook, so make the webhook by hand (section 6).
+
+If the board that answers on port 8080 is not the one the repair assumes (a different `PORT`, or a board in a container), run it with
+`BOARD=http://<address the board answers on>` so the token and the webhook go to the board you are looking at, not to a stale one.
+The webhook has to be reachable the other way too: the Forgejo must be able to reach that address (section 6, the delivery list on
+Forgejo's webhook page, and the doctor's `webhook` row, which shows `?` until a delivery has come).
+
 ## 8. Day to day
 
 - **Logs and restart:** `sudo docker compose -f /srv/forgejo/docker-compose.yml logs -f`

@@ -107,6 +107,17 @@ class ForgeClient(unittest.TestCase):
             with mock.patch.object(fleet, "forge_url", lambda bad=bad: bad), self.assertRaises(forge.ForgeError, msg=bad):
                 forge.make_repository("x")
 
+    def test_a_missing_token_points_at_the_repair_and_the_repair_exists(self):      # #1038: the message sends a person to a command that is there
+        with mock.patch.object(fleet, "forge_token", lambda **kw: ""), self.assertRaises(forge.ForgeError) as caught:
+            forge.make_repository("x")
+        self.assertIn("bot_board repair forge", str(caught.exception))
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn("repair_forge()", (root / "bin" / "bot_board").read_text())
+        guide = (root / "docs" / "forgejo-setup.md").read_text()
+        self.assertIn("## If the board says the Forgejo token is missing", guide, "the message names this section")
+        for words in ("bot_board doctor forge", "bot_board repair forge --dry-run", "BOARD=http://", "FORGE_EXISTING=1"):
+            self.assertIn(words, guide)
+
     def test_configured_is_a_bool_and_needs_both_an_address_and_a_token(self):
         self.assertIs(forge.configured(), True)
         with mock.patch.object(fleet, "forge_url", lambda: ""):
