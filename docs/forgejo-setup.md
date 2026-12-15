@@ -197,8 +197,10 @@ It sets `FORGEJO_TOKEN`, `FORGEJO_URL`, and `FORGEJO_READ_TOKEN` when you have o
 the board has none. It makes nothing on that Forgejo, so the webhook (step 6) stays yours.
 
 ```bash
-FORGE_ADDRESS=http://forge.example:3000 FORGEJO_TOKEN=<the fleet token> FORGEJO_READ_TOKEN=<read-only, optional> \
-  ~/.bot_board/bot_board install board
+printf 'Fleet token: '; read -rs FORGEJO_TOKEN; echo; export FORGEJO_TOKEN     # not typed on a command line, so not in the shell history (bash and zsh)
+# optional, the same way: printf 'Read-only token: '; read -rs FORGEJO_READ_TOKEN; echo; export FORGEJO_READ_TOKEN
+FORGE_ADDRESS=http://forge.example:3000 ~/.bot_board/bot_board install board
+unset FORGEJO_TOKEN FORGEJO_READ_TOKEN      # so later commands in this shell do not carry them
 ```
 
 `FORGEJO_READ_TOKEN` is the token the board reads with (scopes `read:repository` and `read:issue`), so a bug on the
@@ -358,9 +360,11 @@ board, as the user that installed it:
 3. **Do it:** `bot_board repair forge`. It asks yes on the terminal (or pass `--yes`), runs `deploy/forge-setup` against that Forgejo
    and that board, and shows the doctor again. `forge-setup` makes nothing twice: it adds the accounts, the token and the webhook
    that are missing and leaves what exists, so the repositories and data stay.
+4. **Confirm:** press Create repository again on the workspace's card (or run `bot_board doctor forge`: the token row says set). A repository
+   made means the board now has its token; a webhook row of `?` is normal until the first delivery.
 
 What it does **not** do: start a stale board container, install a second Forgejo, or start one. With no Forgejo of ours on the machine
-it says so and stops; for a Forgejo elsewhere run `deploy/forge-setup` with `FORGE_EXISTING=1`, `FORGE` and `FORGEJO_TOKEN` (section 4); that makes no account and no webhook, so make the webhook by hand (section 6).
+it says so and stops; for a Forgejo elsewhere run `deploy/forge-setup` with `FORGE_EXISTING=1`, `FORGE` and `FORGEJO_TOKEN` (section 4, entered with `read -rs` as there); that makes no account and no webhook, so make the webhook by hand (section 6).
 
 If the board that answers on port 8080 is not the one the repair assumes (a different `PORT`, or a board in a container), run it with
 `BOARD=http://<address the board answers on>` so the token and the webhook go to the board you are looking at, not to a stale one.
