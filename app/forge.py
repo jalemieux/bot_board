@@ -56,7 +56,7 @@ def _call(method: str, path: str, body: dict | None = None, read: bool = False, 
     if auth:
         token = fleet.forge_token(read=read)
         if not token:
-            raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page")
+            raise ForgeError("no forge token is set: add FORGEJO_TOKEN under Secrets on the Configuration page, or on the machine that runs the board run bot_board repair forge (docs/forgejo-setup.md, \"If the board says the Forgejo token is missing\")")
         headers["Authorization"] = "token " + token
     status, data, _ = outbound.request(base, method, path, headers, body, timeout or TIMEOUT, MAX_BYTES, "forge", ForgeError, _opener)
     return status, data
