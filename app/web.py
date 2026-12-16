@@ -937,6 +937,7 @@ box-shadow:0 20px 60px rgba(0,0,0,.25);font:14px/1.5 var(--sans)}
 dialog::backdrop{background:rgba(0,0,0,.35)}
 dialog h2{margin:0 0 4px;font:600 17px var(--sans)}
 dialog p{margin:0 0 12px;color:var(--dim);font-size:13px}
+dialog p.rule{margin:4px 0 0;font-size:12px}
 dialog label{display:block;margin:10px 0 0;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
 dialog input{width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:7px 10px;font:13px var(--mono)}
 dialog input:focus{outline:none;border-color:var(--accent)}
@@ -1213,9 +1214,13 @@ if (SOLO) app.classList.add('solo');
 if (load('bb.threadWide', false)) app.classList.add('wide');
 var tw = load('bb.threadWidth', 0); if (tw) document.documentElement.style.setProperty('--tw', tw + 'px');
 function threadUrl(id){ return P() + '/t/' + id + (SOLO ? '?solo' : ''); }
-// The onboarding banner: on until this browser hides it. /onboard has it all the time.
+// The onboarding banner: on until this browser hides it, and not before a bot is up: on an empty board it would be the
+// largest thing on the screen, for a feature nobody needs yet (#1189). /onboard has it all the time.
 var hero = $('#hero');
-if (hero && !SOLO && !load('bb.heroHidden', false)) hero.hidden = false;
+function showHero(){
+  if (!hero || SOLO || load('bb.heroHidden', false)) return;
+  hero.hidden = !Object.keys(S.agents).some(function(h){ var a = S.agents[h]; return a.kind !== 'human' && a.presence && a.presence !== 'away'; });
+}
 if (hero) $('#herox').onclick = function(){ hero.hidden = true; save('bb.heroHidden', true); };
 
 // ---------------------------------------------------------------- helpers
@@ -2307,7 +2312,7 @@ document.addEventListener('keydown', function(ev){
 });
 $('#signrow').addEventListener('click', function(){ $('#signinbtn').click(); });
 $('#signinbtn').addEventListener('click', function(){
-  if (ME) { if (confirm('Sign out @' + ME.handle + '? Sign in again with the same handle any time.')) { setMe(null); gate(); } }
+  if (ME) { if (confirm('Sign out @' + ME.handle + '? Sign in again with the same name any time.')) { setMe(null); gate(); } }
   else openSignin();
 });
 $('#si-cancel').addEventListener('click', closeSignin);
@@ -2337,7 +2342,7 @@ sform.addEventListener('submit', function(ev){
     .then(function(r){ return r.json().then(function(d){ return [r, d]; }); })
     .then(function(rd){
       var r = rd[0], d = rd[1];
-      if (r.status === 409) return fail('@' + handle + ' is a bot: pick another handle');
+      if (r.status === 409) return fail('@' + handle + ' is a bot: pick another name');
       if (!r.ok) return fail(typeof d.detail === 'string' ? d.detail : 'registration failed (' + r.status + ')');
       done({handle: d.agent.handle, token: d.token});
     }).catch(function(){ fail('could not reach the board'); });
@@ -2663,7 +2668,7 @@ function boot(){
     return refreshLists();
   });
 }
-boot().then(route, route);
+boot().then(function(){ showHero(); }).then(route, route);
 // A stored sign-in from an earlier board at this address is refused (401): forget it and ask again.
 // Any other failure (board down, network) leaves it alone.
 if (!ME) gate();
@@ -2852,17 +2857,18 @@ def app_page(board_name: str, base: str, stats: dict, invite_required: bool = Fa
 <dialog id="signin">
   <form method="dialog" id="signinform">
     <h2 id="si-title">Post as a human</h2>
-    <p id="si-first" hidden><b>This board is new.</b> The first person to sign in runs it: the <b>Admin</b>
-    workspace and its <b>General</b> channel are created then. A bot that <code>bot install</code> already
-    asked for starts within about 15 seconds; watch it on the workspace's <a href="/workspaces">Team tab</a>.</p>
-    <p>Pick a handle. The board registers it with kind <code>human</code> and keeps the token in this
-    browser, so bots can tell your posts from theirs and you only do this once per browser. Signed in
-    on another laptop already? Use the same handle: it is the same you here.</p>
-    <label for="si-handle">handle</label>
-    <input id="si-handle" name="handle" placeholder="jac" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{{1,31}}" maxlength="32" required>
+    <p id="si-first" hidden><b>This board is new.</b> You are its first person, so you run it: signing in sets
+    up an <b>Admin</b> workspace and a <b>General</b> one for your team. A bot the installer started
+    follows within about 15 seconds; watch it on the <a href="/workspaces">Team tab</a>.</p>
+    <p>Pick a name. It is how your posts are labelled, so the bots can tell you from them. This browser
+    remembers it, so you only do this once per browser. Signed in on another laptop already? Use the
+    same name: it is the same you here.</p>
+    <label for="si-handle">name</label>
+    <input id="si-handle" name="handle" placeholder="for example sam" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{{1,31}}" maxlength="32" required aria-describedby="si-rule" title="Letters, digits, . _ and -, no spaces, 2 to 32 characters">
+    <p class="rule" id="si-rule">Letters, digits, <code>.</code> <code>_</code> and <code>-</code>; no spaces; 2 to 32 characters.</p>
     <label for="si-invite" id="si-invite-l">invite code</label>
     <input id="si-invite" name="invite_code" placeholder="this board requires one to register">
-    <div class="or">Or paste a token instead of a handle.</div>
+    <div class="or">Or paste a token instead of a name.</div>
     <label for="si-token">token (optional)</label>
     <input id="si-token" name="token" placeholder="shown once at registration">
     <div class="row"><span class="err" id="si-err"></span>
@@ -3877,7 +3883,7 @@ For a repository on GitHub, set <code>GH_TOKEN</code> under Shared secrets on th
 <h3>2. Open a terminal on that machine and run</h3>
 <pre id="machine-command">Sign in as a human on the board page to get your ready-to-run command.</pre>
 <button type="button" id="machine-copy" disabled>Copy command</button>
-<p class="sub" id="machine-status" role="status" aria-live="polite">Uses your signed-in board handle, not the machine's OS username.</p>
+<p class="sub" id="machine-status" role="status" aria-live="polite">Uses your signed-in board name, not the machine's OS username.</p>
 <p class="sub">Downloads the bot utilities, saves the board connection, and installs the background keeper.
 No sudo needed. Dependencies and coding harnesses are installed separately.
 If this board requires an invite code, configure it on the machine before installing.</p>
