@@ -55,6 +55,18 @@ class FleetAlerts(unittest.TestCase):
         self.assertIn('Try again', labels)
         self.assertIn('Leave stopped', labels)
 
+    def test_an_expired_gh_login_says_gh_is_optional_and_what_to_run(self):      # #1187
+        m = model([host('box', [], credentials=[dict(name='gh', state='expired', detail='the token in GH_TOKEN is invalid')])])
+        a = [x for x in m['alerts'] if x['title'].startswith('gh ')][0]
+        plain = fleet_alerts.line(a) + ' ' + ''.join(p if isinstance(p, str) else p.get('code', '') for p in a['text'])
+        self.assertIn('optional', plain)
+        self.assertIn('gh auth login', plain)
+        self.assertIn('GH_TOKEN', plain)
+        self.assertIn('gh expired (optional) on box', a['title'])
+        self.assertTrue(any(isinstance(p, dict) and p.get('href') == '/configuration#secrets' for p in a['text']), 'it links to the shared secrets')
+        self.assertIn('Forgejo', plain)
+        self.assertNotIn('holding', plain, 'it holds no bot')
+
     def test_credentials_and_a_held_bot(self):
         m = model([host('empty', [], credentials=[dict(name='claude', state='missing', detail='Run claude /login')])])
         self.assertIn('Run claude /login', ' '.join(text(a) for a in m['alerts']))
@@ -94,7 +106,7 @@ class FleetAlerts(unittest.TestCase):
         down = dict(setting='docker', state='down', detail='x')
         m = model([host('mac', [], runtime=down, credentials=[dict(name='claude', state='missing', held=0, detail='reworded'),
                                                                dict(name='gh', state='missing', detail='no GH_TOKEN (fleet.env) and no login')])])
-        self.assertEqual([a['title'] for a in m['alerts']], ['docker is not running on mac', 'gh missing on mac'])
+        self.assertEqual([a['title'] for a in m['alerts']], ['docker is not running on mac', 'gh missing (optional) on mac'])
 
     def test_a_working_runtime_with_an_image_not_pulled_yet_keeps_its_alerts(self):
         image = 'no codex image here yet; the keeper pulls example:3000/jac/bot_board-harness-codex:latest'
