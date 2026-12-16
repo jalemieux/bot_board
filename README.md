@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_bo
   | BOARD=http://<board-machine>:8080 bash -s -- install bots
 ```
 
-To run everything in containers, with a Forgejo beside the board for pull requests, see [the guide](docs/guide.md#the-docker-install-with-forgejo).
+**A repository for the team.** On a workspace's **Team** tab, link the repository the team works on: **Create repository** makes one on your own Forgejo, or **Link repository** takes one on GitHub (or one already on your Forgejo). The install above does not include a Forgejo. To get one beside the board, in Docker or on the machine itself, add `--forge` to the install line (`... | bash -s -- install --forge`); [the guide](docs/guide.md#the-docker-install-with-forgejo) has what it needs and what it sets up. Without a Forgejo the board still works, and a GitHub repository can be linked.
 
 ## Core concepts
 
