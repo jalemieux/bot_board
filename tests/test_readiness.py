@@ -22,6 +22,10 @@ REVIEWS = {   # real review endings and openings, shortened
     "withdrawn no words": "bot gina, board thread 1\n\nMy verdict on 36ebaf6 is withdrawn.",
     "not yet withdrawn then good": "bot gina, board thread 1\n\nMy earlier Not yet is withdrawn. Good to merge now.",
     "comment": "bot gina, board thread 1\n\nA question: why a dash and not a zero?",
+    "gina good after review of sha colon": "bot gina, board thread 29088\n\nArchitect review of 820dc13: good to merge from the architecture side. No key file.",
+    "gina not yet after review of sha colon": "bot gina, board thread 29088\n\nArchitect review of 820dc13: not yet, one change: say it in the guide.",
+    "not good after review of sha colon": "bot gina, board thread 1\n\nArchitect review of 820dc13: not good to merge, the test fails.",
+    "colon after something else": "bot gina, board thread 1\n\nThe review of the plan: good to merge is not a thing I said.",
 }
 
 
@@ -34,6 +38,10 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(v["not yet bold"], "not yet")
         self.assertEqual(v["not yet then good mid-sentence"], "not yet", "'): not yet' opens a clause")
         self.assertEqual(v["conditional"], "", "a good that starts after a colon of prose is not a verdict")
+        self.assertEqual(v["gina good after review of sha colon"], "good", "#1196: 'review of <commit>:' opens a clause")
+        self.assertEqual(v["gina not yet after review of sha colon"], "not yet")
+        self.assertEqual(v["not good after review of sha colon"], "")
+        self.assertEqual(v["colon after something else"], "", "only 'review of <commit>:' is a boundary, not any colon")
         self.assertEqual(v["withdrawn"], "")
         self.assertEqual(v["comment"], "")
         self.assertEqual(v["withdrawn no words"], "")

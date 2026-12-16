@@ -29,7 +29,9 @@ _build_lock = threading.Lock()      # one build at a time: a second caller waits
 TEXT_CAP = 20_000           # characters of a review read; a bot can post any length, and parsing must cost the same for all
 _MARKS = "*_#>- \t\r"
 # Where a clause may start after the first of a line: after a sentence end, or after "(...):" as the architect writes it.
-_BOUNDARY = re.compile(r"[.!?][ \t]|\)[ \t]?:")
+# Also after "review of <commit>:", the opening the architect writes ("Architect review of 820dc13: good to merge ..."); a colon elsewhere
+# ("After that one edit: good to merge") is not a boundary, so a conditional is still no verdict (#1196).
+_BOUNDARY = re.compile(r"[.!?][ \t]|\)[ \t]?:|\breview of [0-9a-f]{7,40}:[ \t]", re.I)
 
 
 def _clauses(text: str):
