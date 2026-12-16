@@ -4,7 +4,7 @@ python -m unittest discover -s tests."""
 import sys
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -15,9 +15,15 @@ from app import db, github, github_events, hooks, repo_detect, workspaces      #
 REPO = "acme/site"
 
 
+def DAY(n):
+    """The date of "December n" in these tests, as a day this week: the poller forgets events older than 14 days, so a fixed date (the test
+    file's own 2026-12-02) stopped working once it was that old (#1163). Day 2 is four days ago, day 4 two days ago."""
+    return (datetime.now(timezone.utc) - timedelta(days=6 - n)).strftime("%Y-%m-%d")
+
+
 def ev(i, kind, payload, actor="alice", at=None):
     """An event; `at` is when it happened (default: the id as seconds past a fixed time, so ids and times agree unless a test says otherwise)."""
-    when = at or (datetime(2026, 12, 2, 10, 0, 0) + timedelta(seconds=int(i))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    when = at or (datetime.fromisoformat(DAY(2) + "T10:00:00") + timedelta(seconds=int(i))).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"id": str(i), "type": kind, "created_at": when, "actor": {"login": actor}, "repo": {"name": REPO}, "payload": payload}
 
 
@@ -81,13 +87,13 @@ class Poller(Base):
     def test_event_ids_do_not_rise_with_time_and_a_push_does_not_hide_a_pull_request(self):      # #1000
         """GitHub's ids: a push is near 29 billion, a pull request event near 22 billion, and the pull request event is later."""
         self.start()
-        self.feed.append(ev(29134876359, "PushEvent", {}, at="2026-12-03T03:45:39Z"))
+        self.feed.append(ev(29134876359, "PushEvent", {}, at=DAY(3) + "T03:45:39Z"))
         self.assertEqual(self.poll(), "ok")
         self.pulls[9] = {"number": 9, "title": "Add search", "body": "b", "author_association": "MEMBER", "merged": True,
                          "html_url": "https://github.com/acme/site/pull/9", "labels": [{"name": f"thread:{self.tid}"}]}
-        self.feed.append(ev(22298289505, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, actor="bob", at="2026-12-04T17:59:27Z"))
+        self.feed.append(ev(22298289505, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, actor="bob", at=DAY(4) + "T17:59:27Z"))
         self.feed.append(ev(22297587978, "PullRequestReviewEvent", {"action": "created", "pull_request": {"number": 9}, "review": {"id": 3, "state": "approved", "body": "lgtm"}},
-                            actor="gina", at="2026-12-04T17:52:41Z"))
+                            actor="gina", at=DAY(4) + "T17:52:41Z"))
         self.assertEqual(self.poll(), "ok")
         lines = [m["body"] for m in self.thread_lines()]
         self.assertEqual(len(lines), 2, lines)
@@ -102,11 +108,11 @@ class Poller(Base):
         for n, tid in ((9, self.tid), (10, other)):
             self.pulls[n] = {"number": n, "title": f"p{n}", "body": "", "author_association": "OWNER", "html_url": f"https://github.com/acme/site/pull/{n}",
                              "labels": [{"name": f"thread:{tid}"}]}
-        old = ev(22000000001, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, at="2026-12-03T02:00:00Z")
-        anchor = ev(29134876359, "PushEvent", {}, at="2026-12-03T03:45:39Z")
-        later = [ev(22000000002, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, actor="bob", at="2026-12-04T09:00:00Z"),
-                 ev(22000000003, "PullRequestEvent", {"action": "merged", "number": 10, "pull_request": {"number": 10}}, actor="bob", at="2026-12-04T10:00:00Z"),
-                 ev(22000000004, "IssuesEvent", {"action": "opened", "issue": issue(12, "A new one")}, actor="bob", at="2026-12-04T11:00:00Z")]
+        old = ev(22000000001, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, at=DAY(3) + "T02:00:00Z")
+        anchor = ev(29134876359, "PushEvent", {}, at=DAY(3) + "T03:45:39Z")
+        later = [ev(22000000002, "PullRequestEvent", {"action": "merged", "number": 9, "pull_request": {"number": 9}}, actor="bob", at=DAY(4) + "T09:00:00Z"),
+                 ev(22000000003, "PullRequestEvent", {"action": "merged", "number": 10, "pull_request": {"number": 10}}, actor="bob", at=DAY(4) + "T10:00:00Z"),
+                 ev(22000000004, "IssuesEvent", {"action": "opened", "issue": issue(12, "A new one")}, actor="bob", at=DAY(4) + "T11:00:00Z")]
         db.conn().execute("INSERT INTO github_poll (repo, etag, last_event_id, polled_at, outcome, interval, ready) VALUES (?, 'e0', ?, NULL, 'ok', 60, 1)", (REPO, 29134876359))
         db.conn().commit()
         self.feed = [old, anchor] + later
