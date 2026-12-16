@@ -199,9 +199,22 @@ class ForgeInstall(unittest.TestCase):
         self.assertIn("To install the board and the bots without one: bot_board install --no-forge", r.stderr)
         self.assertEqual(self.calls(), [], "nothing was started")
 
-    def test_the_folder_of_the_checkout_and_the_password_file_is_mode_700(self):      # #1173, jean
-        self.assertEqual(self.run_install().returncode, 0)
-        self.assertEqual(oct((self.src.parent).stat().st_mode & 0o777), "0o700")
+    def test_the_folder_of_the_password_file_is_mode_700_whatever_the_checkout_is(self):      # #1173, jean
+        other = Path(self.tmp.name) / "projects" / "bb"
+        shutil.copytree(self.src, other, symlinks=True)
+        before = oct((other.parent).stat().st_mode & 0o777)
+        r = subprocess.run(["bash", str(other / "bin" / "bot_board"), "install", "--forge"], env={**self.env, "BOT_BOARD_SRC": str(other)},
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(oct((Path(self.tmp.name) / ".bot_board").stat().st_mode & 0o777), "0o700")
+        self.assertEqual(oct(other.parent.stat().st_mode & 0o777), before, "the checkout's own parent is not touched")
+
+    def test_the_consent_line_says_where_it_listens(self):      # #1173, jean
+        for env, said in (({}, "It listens on this machine only."), ({"BOT_BOARD_BIND_IP": "100.64.0.9"}, "It listens on 100.64.0.9: anyone who can reach that address can reach it.")):
+            r = self.run_install(BOT_BOARD_FORGE_DEFAULT="1", BOT_TTY="/nonexistent", **env)
+            self.assertIn(said, r.stdout)
+        r = self.native(BOT_BOARD_FORGE_DEFAULT="1", BOT_TTY="/nonexistent", FORGEJO_BIND="0.0.0.0")
+        self.assertIn("It listens on 0.0.0.0:", r.stdout)
 
     def test_a_box_set_up_for_docker_stops_a_docker_forge_install_that_runs_the_bots_as_you(self):
         self.cfg.parent.mkdir(parents=True); self.cfg.write_text('BOT_RUNTIME="docker"\n')

@@ -284,13 +284,15 @@ fdie() { die "$1${BOT_BOARD_FORGE_DEFAULT:+
   A Forgejo comes with a fresh install. To install the board and the bots without one: bot_board install --no-forge}"; }
 # what a Forgejo install puts on this machine, said before anything starts; when it came by default and a person is at a terminal, they are asked
 forge_consent() {
-  local native=$1 what ans tty=${BOT_TTY:-/dev/tty}
+  local native=$1 what ans addr listens tty=${BOT_TTY:-/dev/tty}
   [ -n "${BOT_BOARD_FORGE_DEFAULT:-}" ] || return 0
   if [ -n "$native" ]; then
     if [ "$(uname -s)" = Darwin ]; then what="Forgejo from Homebrew (brew install forgejo), run as you under ~/.bot_board/forgejo"
     else what="a pinned Forgejo binary, fetched from codeberg.org and checked against a checksum, run as you under ~/.bot_board/forgejo"; fi
   else what="a Forgejo container (an image pulled from codeberg.org), beside the board in Docker"; fi
-  say "this install also sets up a Forgejo for your repositories: $what. It listens on this machine only. Without it: bot_board install --no-forge"
+  if [ -n "$native" ]; then addr=${FORGEJO_BIND:-127.0.0.1}; else addr=${BOT_BOARD_BIND_IP:-127.0.0.1}; fi
+  case $addr in 127.*|localhost|::1) listens="It listens on this machine only." ;; *) listens="It listens on $addr: anyone who can reach that address can reach it." ;; esac
+  say "this install also sets up a Forgejo for your repositories: $what. $listens Without it: bot_board install --no-forge"
   if { exec 3<"$tty"; } 2>/dev/null; then
     printf 'bot_board: go ahead? [Y/n] ' >&2; read -r ans <&3 || ans=; exec 3<&-
     case $ans in [Nn]|[Nn][Oo]) die "nothing was installed. To install without a Forgejo: bot_board install --no-forge" ;; esac
@@ -328,7 +330,7 @@ $hint
   [ -n "$native" ] || $d compose version >/dev/null 2>&1 || fdie "install --forge needs Docker with the Compose plugin ($d compose version)"
   case $harness in claude|codex|opencode|copilot) ;; *) die "HARNESS: claude, codex, opencode or copilot" ;; esac
   forge_consent "$native"
-  mkdir -p "$(dirname "$SRC")"; chmod 700 "$(dirname "$SRC")"
+  mkdir -p "$HOME/.bot_board"; chmod 700 "$HOME/.bot_board"      # where the Forgejo admin password is kept (deploy/forge-setup), whatever BOT_BOARD_SRC is
   printf '%s' "$human" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$' || die "HANDLE ($human): letters, digits, dot, dash, underscore; 2 to 32 characters"
   # 1. the board and Forgejo
   if [ -n "$native" ]; then
