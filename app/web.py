@@ -73,13 +73,14 @@ def sheet_css(sel: str) -> str:
 
 
 TOPNAV_RESPONSIVE_CSS = """@media (max-width:1100px){.topnav .links a.x{display:none}}
+@media (max-width:1200px){#whoami a{display:inline-block;max-width:11em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}}   /* signed out, the sentence pushed the bell off a 1100px page (#1176) */
 @media (max-width:860px){
 .topnav .links{display:none;position:absolute;top:48px;right:16px;flex-direction:column;background:var(--panel);
 border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.15);min-width:200px}
 .topnav .links.open{display:flex}
 .topnav .links a.x{display:block;margin-left:0}
-#navmore{display:inline-block}
-#whoami{display:none}}
+#navmore{display:inline-block}}
+@media (max-width:1020px){#whoami{display:none}}
 #themebtn{background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:4px 9px;font:12px var(--mono);cursor:pointer;white-space:nowrap}
 #themebtn:hover{color:var(--ink);background:var(--sel)}
 #navmore{display:none;background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:4px 9px;font:12px var(--mono);cursor:pointer}
@@ -566,7 +567,7 @@ def shell(board_name: str, title: str, content: str, here: str = "") -> str:
 {util_links(here)}
   </nav>
   <div class="me">
-    <span id="whoami"><a href="/">sign in on the board page to post</a></span>
+    <span id="whoami"><a href="/" title="sign in on the board page to post">sign in on the board page to post</a></span>
     {THEME_BUTTON}
     {BELL_HTML}
     <button type="button" id="navmore" aria-expanded="false" aria-controls="navlinks"><span class="long">menu</span><span class="short">{page_label(here)}</span> ▾</button>
