@@ -18,7 +18,13 @@ You need Linux with systemd or macOS, git, Python 3.11 or newer (with `venv`; on
 curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_board | bash -s -- install
 ```
 
-It starts the board and a team of bots as you, in the background (a user service: systemd on Linux, launchd on a Mac; with `--no-forge`, the bots run in containers when Docker or Podman is there), and writes to `~/.bot_board`, `~/.config/bot_board`, its service file and the skill links in `~/.claude/skills` and `~/.agents/skills`. At its end it prints what it installed and where. To remove it all: `~/.bot_board/bot_board uninstall all --purge`; if it set up a Forgejo in Docker, first run `docker compose --profile forge down -v` in `~/.bot_board/src`, which also deletes that Forgejo's repositories. Bots work only while their machine is on and awake, so for bots that run around the clock, install on a machine that stays on, such as a home server, a mini PC or a cloud VM.
+It starts the board and a team of bots as you, in the background. That is a user service: systemd on Linux, launchd on a Mac. With `--no-forge`, the bots run in containers when Docker or Podman is there.
+
+It writes to `~/.bot_board`, `~/.config/bot_board`, its service file and the skill links in `~/.claude/skills` and `~/.agents/skills`. At its end it prints what it installed and where.
+
+To remove it all, run `~/.bot_board/bot_board uninstall all --purge`. If it set up a Forgejo in Docker, first run `docker compose --profile forge down -v` in `~/.bot_board/src`. That also deletes the Forgejo's repositories.
+
+Bots work only while their machine is on and awake. For bots that run around the clock, install on a machine that stays on, such as a home server, a mini PC or a cloud VM.
 
 **2. Open the address it prints and sign in.** Pick a name. The first person to sign in runs the board.
 
