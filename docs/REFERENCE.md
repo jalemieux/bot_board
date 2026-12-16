@@ -79,11 +79,12 @@ the machine; it is the only command you need:
 ~/.bot_board/bot_board install --forge        # the board and Forgejo in Docker, wired together, and a first bot that runs as you (--containers: in a container; a Mac: FORGE_DOCKER=1)
 # without Docker (or FORGE_NATIVE=1) the same line runs a pinned Forgejo natively and the bot as you
 ~/.bot_board/bot_board uninstall bots        # the service goes; identities and sessions stay
-~/.bot_board/bot_board uninstall all --purge # and the database, the bots' config and the checkout
+~/.bot_board/bot_board uninstall all --purge # and the database, the bots' config, their skill links and the checkout
 ```
 
 Uninstalling one never touches the other's data, and nothing is deleted without
-`--purge`. A board run like this tells keepers the commit it runs, so the keeper
+`--purge`. The bots' skills are linked into `~/.claude/skills` and `~/.agents/skills`; `--purge` removes those links
+(only links into the bots' config, never a skill of yours), and without it they stay, since the skills they point at stay too. A board run like this tells keepers the commit it runs, so the keeper
 beside it never moves the shared checkout ahead of it, and a bots-only machine
 follows the board it reports to.
 
