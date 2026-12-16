@@ -19,13 +19,13 @@ from fastapi.testclient import TestClient       # noqa: E402
 from app import db, fleet, main, usage, workspace_web   # noqa: E402
 import bare_board                                # noqa: E402
 
-CELL = workspace_web.WS_JS[workspace_web.WS_JS.index("function modelCell(b, up)"):workspace_web.WS_JS.index("function modelCellNode(")]
+CELL = workspace_web.WS_JS[workspace_web.WS_JS.index("function modelCell(b, up, human)"):workspace_web.WS_JS.index("function modelCellNode(")]
 
 
-def cell(b, up=True):
+def cell(b, up=True, human=True):
     if not shutil.which("node"):
         raise unittest.SkipTest("node is needed")
-    js = ("function ago(iso){return '7 d ago';}\n" + CELL + f"\nconsole.log(JSON.stringify(modelCell({json.dumps(b)}, {json.dumps(up)})));")
+    js = ("function ago(iso){return '7 d ago';}\n" + CELL + f"\nconsole.log(JSON.stringify(modelCell({json.dumps(b)}, {json.dumps(up)}, {json.dumps(human)})));")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-600:]
     return json.loads(r.stdout)
@@ -36,20 +36,22 @@ class CellWords(unittest.TestCase):
 
     def test_each_value_says_where_it_comes_from(self):
         c = cell({"harness": "claude", "model": dict(self.M, model="claude-sonnet-5-5", effort="medium")})
-        self.assertEqual((c["l1"], c["tag1"], c["l2"], c["tag2"]), ("claude-sonnet-5-5", "from the role", "thinking medium", "from the role"))
+        self.assertEqual((c["l1"], c["tag1"], c["l2"], c["tag2"]), ("claude-sonnet-5-5", "from the role", "Thinking: medium", "from the role"))
         c = cell({"harness": "claude", "model": dict(self.M, model="opus", own_model="opus", effort="high", own_effort="high")})
         self.assertEqual((c["tag1"], c["tag2"]), ("set for this bot", "set for this bot"))
 
     def test_nothing_known_says_so_and_never_default(self):
         c = cell({"harness": "claude", "model": self.M})
-        self.assertEqual((c["l1"], c["unknown"], c["l2"], c["l2unknown"]), ("Not set. Its harness decides.", True, "thinking", True))
+        self.assertEqual((c["l1"], c["unknown"], c["l2"], c["l2unknown"]), ("No model reported yet", True, "Thinking: its harness decides", True))
         self.assertNotIn("default", json.dumps(c))
+        c = cell({"harness": "claude", "model": self.M}, human=False)
+        self.assertEqual(c["l1"], "Sign in to see the last model", "a visitor is never given the last run, so the cell does not say none was reported")
 
     def test_a_reported_model_always_says_how_long_ago_for_a_running_bot_and_a_stopped_one(self):
         m = dict(self.M, last_model="claude-sonnet-5-5", last_at="2026-12-04T00:00:00+00:00")
         for up in (True, False):
             c = cell({"harness": "claude", "model": m}, up=up)
-            self.assertEqual((c["l1"], c["tag1"], c["l2"], c["l2unknown"]), ("claude-sonnet-5-5", "last run, 7 d ago", "thinking", True))
+            self.assertEqual((c["l1"], c["tag1"], c["l2"], c["l2unknown"]), ("claude-sonnet-5-5", "last run, 7 d ago", "Thinking: its harness decides", True))
 
     def test_codex_chooses_and_opencode_has_no_thinking_level(self):
         self.assertEqual(cell({"harness": "codex", "model": {"sets": False}})["fixed"], "codex chooses")
@@ -157,7 +159,7 @@ class Board(unittest.TestCase):
         self.assertIn("set for this bot", cells["@ann"])
         self.assertIn("claude-opus-5-5", cells["@bea"])
         self.assertIn("last run,", cells["@bea"], "the age of that run")
-        self.assertIn("thinking not set", cells["@bea"])
+        self.assertIn("Thinking: its harness decides", cells["@bea"])
         self.assertIn("opencode has no thinking level", cells["@cy"])
         self.assertIn("codex chooses", cells["@dot"])
         self.assertEqual(page.query_selector_all("table.bots th")[4].inner_text(), "Model and thinking")
