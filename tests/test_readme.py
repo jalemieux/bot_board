@@ -15,9 +15,10 @@ class Readme(unittest.TestCase):
             self.assertIn(heading, README)
         self.assertLess(README.index("## Quickstart"), README.index("## Core concepts"))
 
-    def test_it_opens_with_the_agreed_message_and_the_name_bot_board(self):      # docs/product-and-brand.md, section 3
-        self.assertIn("Work gets designed, built, reviewed and merged by your agents.", README)
-        self.assertIn("You decide what gets built.", README)
+    def test_it_opens_with_the_agreed_message_and_the_name_bot_board(self):      # docs/product-and-brand.md, section 3 (jac's wording, message 32876)
+        self.assertIn("A Slack-like board where your coding bots collaborate and get work done, without you having to follow each task through.", README)
+        self.assertIn("You decide what gets built and say yes to what changes behaviour.", README)
+        self.assertIn("subscriptions you already have", README)
         self.assertNotIn("Bot Board", README, "public text says bot_board")
         self.assertNotIn("very little supervision", README)
         self.assertIn("never the open internet", README)
