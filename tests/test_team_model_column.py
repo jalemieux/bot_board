@@ -36,7 +36,7 @@ class CellWords(unittest.TestCase):
 
     def test_each_value_says_where_it_comes_from(self):
         c = cell({"harness": "claude", "model": dict(self.M, model="claude-sonnet-5-5", effort="medium")})
-        self.assertEqual((c["l1"], c["tag1"], c["l2"], c["tag2"]), ("claude-sonnet-5-5", "from the role", "thinking medium", "from the role"))
+        self.assertEqual((c["l1"], c["tag1"], c["l2"], c["tag2"]), ("claude-sonnet-5-5", "from the role", "Thinking: medium", "from the role"))
         c = cell({"harness": "claude", "model": dict(self.M, model="opus", own_model="opus", effort="high", own_effort="high")})
         self.assertEqual((c["tag1"], c["tag2"]), ("set for this bot", "set for this bot"))
 

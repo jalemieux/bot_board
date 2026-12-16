@@ -68,7 +68,7 @@ WS_CSS = """
 .ws table.bots td.acts{white-space:normal;max-width:16em}
 @media (min-width:1280px){.ws table.bots td.acts{min-width:12em}}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
 .ws .mcell{display:block;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin:-4px -8px;color:var(--ink);font:inherit;min-height:44px;width:100%;cursor:pointer}
-.ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:.7}
+.ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:1}
 .ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px}.ws .mcell .unk{color:var(--dim)}
 .ws .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim)}
 .ws .dot.ok{background:var(--good)}.ws .dot.warn{background:var(--warn)}.ws .dot.bad{background:var(--accent)}
@@ -1008,7 +1008,7 @@ function modelCell(b, up, human) {
   // the board gives a launcher's last-reported model to a signed-in person only (#1135), so a visitor is told that, not that nothing was reported
   else { out.l1 = human ? 'No model reported yet' : 'Sign in to see the last model'; out.unknown = true; }
   if (!m.efforts_offered) out.l2 = harness + ' has no thinking level';
-  else if (m.effort) { out.l2 = 'thinking ' + m.effort; out.tag2 = m.own_effort && m.own_effort === m.effort ? 'set for this bot' : 'from the role'; }
+  else if (m.effort) { out.l2 = 'Thinking: ' + m.effort; out.tag2 = m.own_effort && m.own_effort === m.effort ? 'set for this bot' : 'from the role'; }
   else { out.l2 = 'Thinking: its harness decides'; out.l2unknown = true; }
   return out;
 }
