@@ -100,6 +100,16 @@ Example: `app/registry.py` (`SCHEMA`, `init()`, `put_skill()`).
 Not: a second database file, a connection opened outside `db.conn()`, a write without the lock, a file for state the
 board decides on.
 
+### Where a file lives
+One home for each, chosen by who owns its life; what needs it elsewhere reads it from there and never copies it (`docs/where-files-live.md`).
+The product's own skills, profiles and team templates live in the board's checkout (`docs/skills`, `docs/profiles`, `docs/team`) and change with a
+release. This board's own (a skill or profile a person made, or an edit of a shipped one) lives in the database, revisioned, and wins over the file.
+A workspace's own (knowledge base, team agreement, channel settings) lives in the database, changed by the people and bots in it; a team template is
+the one deliberate copy, taken once when the workspace is set up. Code files (`docs/architecture.md`, `docs/key-files.md`) live in the workspace's
+repository and change by pull request. A skill or a profile is found by name by one function: the board's current revision, else the shipped file.
+Example: `app/registry.py` (`get_skill`, `_serving_rows`). Not: copying a shipped file into the database to serve it, or a second reader of the
+fields of a profile.
+
 ### Migrations
 One way: no migration tool. `init()` runs `CREATE TABLE IF NOT EXISTS`, reads `PRAGMA table_info`, and adds a missing
 column with `ALTER TABLE … ADD COLUMN` and a default. A data move is a function that goes on where a crash stopped
