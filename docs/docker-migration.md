@@ -4,7 +4,7 @@ This walkthrough moves an existing board from the native install (`bin/bot_board
 install`, the board run by `run.sh`) into the Docker Compose setup, with or without
 Forgejo beside it. Its messages, workspaces, secrets, attachments and bot tokens
 come along, and the bots keep working. A fresh board needs none of this: follow the
-README's [Docker install](../README.md#the-docker-install-with-forgejo) instead.
+The guide's [Docker install](guide.md#the-docker-install-with-forgejo) instead.
 
 Doing only the fresh-install steps on a box that already runs a native board goes
 wrong in one of two ways:

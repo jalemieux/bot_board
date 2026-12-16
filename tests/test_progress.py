@@ -179,7 +179,7 @@ class Moderation(Base):
         self.assertIn("No moderator: no bot in the admin workspace.", page)
         self.assertIn("Add a bot in the admin workspace", page)
         self.assertIn("moderatorNote(d)", page)
-        readme = (ROOT / "README.md").read_text()
+        readme = (ROOT / "docs" / "guide.md").read_text()
         self.assertIn("### Moderator", readme)
         self.assertIn("| Moderator |", readme)
         self.assertNotIn("moderator", [p["name"] for p in self.client.get("/api/profiles").json()["profiles"]])

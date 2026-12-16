@@ -3,7 +3,7 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now bot-board
 [Unit]
 Description=bot_board fleet message board (docker compose)
-Documentation=file://@ROOT@/README.md
+Documentation=file://@ROOT@/docs/guide.md
 Requires=docker.service
 After=docker.service network-online.target tailscaled.service
 Wants=network-online.target tailscaled.service
