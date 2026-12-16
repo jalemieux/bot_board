@@ -91,11 +91,48 @@ setTimeout(() => { console.log(JSON.stringify({replaced: location.replaced, call
         for state in ('skipped', 'done', None):          # no key on an old board answers null
             self.assertIsNone(self.run_redirect({'handle': 'sam', 'token': 't'}, ok(state))['replaced'], state)
 
+    def test_the_check_can_be_run_again_right_after_a_sign_in(self):      # #1183: the first person signs in on the board page and lands on the guide
+        got = self.run_redirect({'handle': 'sam', 'token': 't'}, "Promise.resolve({ok: true, json: () => Promise.resolve({state: 'pending'})})")
+        self.assertEqual(got['replaced'], '/welcome')
+        self.assertIn('function bbFirstRun()', web.FIRST_RUN_REDIRECT_JS)
+        page = web.app_page('B', '', {})
+        self.assertIn("if (typeof bbFirstRun === 'function') bbFirstRun();", page, 'the sign-in calls it')
+        self.assertLess(page.index("save('bb.lastHandle', me.handle); setMe(me)"), page.index("bbFirstRun();      // the guide"),
+                        'after the person is saved, so the check reads who signed in')
+
     def test_nothing_that_fails_locks_anyone_out(self):
         self.assertIsNone(self.run_redirect(None, "Promise.resolve({ok: true})")['replaced'], 'not signed in: no request at all')
         self.assertEqual(self.run_redirect(None, "Promise.resolve({ok: true})")['calls'], [])
         for reply in ("Promise.resolve({ok: false})", "Promise.reject(new Error('down'))"):
             self.assertIsNone(self.run_redirect({'handle': 'sam', 'token': 't'}, reply)['replaced'], reply)
+
+
+class SignInLandsOnTheGuide(unittest.TestCase):
+    """#1183, in Chromium (skipped without Playwright): the first person signs in on the board page and is taken to /welcome, not left on #general."""
+
+    def test_the_first_sign_in_opens_the_welcome_page(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("Install Playwright and Chromium for the sign-in check")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(db, 'DB_PATH', os.path.join(tmp, 'board.db')), \
+                patch.object(db, '_local', threading.local()), TestClient(main.app) as client, sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+
+                def serve(route):
+                    r = client.request(route.request.method, route.request.url.replace('http://board.test', ''),
+                                       content=route.request.post_data, headers=route.request.headers)
+                    route.fulfill(status=r.status_code, body=r.content, content_type=r.headers.get('content-type', 'text/plain'))
+                page.route('**/*', serve)
+                page.goto('http://board.test/')
+                page.wait_for_selector('#si-handle', state='visible', timeout=15000)
+                page.fill('#si-handle', 'sam')
+                page.click('#si-go')
+                page.wait_for_url('**/welcome', timeout=15000)
+            finally:
+                browser.close()
 
 
 class WelcomeScript(unittest.TestCase):

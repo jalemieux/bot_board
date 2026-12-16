@@ -875,7 +875,15 @@ print(d.get("outcome","-")+("" if age is None else " "+ago(age)))' "$d/last.json
       exit 0
     fi
     if [ -n "$TSV" ]; then printf '%s' "$ROWS"; exit 0; fi   # for bin/keeper: tab-separated, no header
-    printf 'HANDLE\tHARNESS\tSTATUS\tPID\tSEEN\tWORKSPACE\tLAST\n%s' "$ROWS" | column -t -s $'\t'
+    # column is not on every box (a minimal Linux has none, #1188): the same table from python, which the launcher needs anyway
+    printf 'HANDLE\tHARNESS\tSTATUS\tPID\tSEEN\tWORKSPACE\tLAST\n%s' "$ROWS" | {
+      if command -v column >/dev/null 2>&1; then column -t -s $'\t'; else
+        python3 -c '
+import sys
+rows = [l.rstrip("\n").split("\t") for l in sys.stdin if l.strip()]
+w = [max(len(r[i]) if i < len(r) else 0 for r in rows) for i in range(max(map(len, rows)))]
+for r in rows: print("  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip())'
+      fi; }
     exit 0 ;;
   stop)
     H=${2:-}; [ -n "$H" ] || usage

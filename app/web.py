@@ -2317,6 +2317,7 @@ sform.addEventListener('submit', function(ev){
   err.textContent = ''; $('#si-go').disabled = true;
   var done = function(me){
     save('bb.lastHandle', me.handle); setMe(me); closeSignin();
+    if (typeof bbFirstRun === 'function') bbFirstRun();      // the guide, if it is pending, without a reload (#1183)
     $('#si-token').value = '';
     // a private board answered nothing before this: read the workspaces, the roster and the lists now (#862)
     boot().then(function(){ if (!S.cur) route(); })
@@ -2731,7 +2732,7 @@ def running_chip(r: dict | None) -> str:
 # (#775). The script knows who is signed in; the server does not, since an open board's pages carry no cookie. A failing
 # check or a person who is not signed in does nothing, so it never locks anyone out, and the session flag means a
 # Skip that could not be saved does not bounce the person back.
-FIRST_RUN_REDIRECT_JS = """(function () {
+FIRST_RUN_REDIRECT_JS = """function bbFirstRun() {
   try {
     var me = JSON.parse(localStorage.getItem('bb.me'));
     if (!me || !me.token || sessionStorage.getItem('bb.guide')) return;
@@ -2740,7 +2741,8 @@ FIRST_RUN_REDIRECT_JS = """(function () {
       .then(function (d) { if (d && d.state === 'pending') { sessionStorage.setItem('bb.guide', '1'); location.replace('/welcome'); } })
       .catch(function () {});
   } catch (err) {}
-})();"""
+}
+bbFirstRun();"""      # the board page calls bbFirstRun again right after a sign-in, so the first person lands on the guide without a reload (#1183)
 
 
 def app_page(board_name: str, base: str, stats: dict, invite_required: bool = False, max_body: int = 16000,
