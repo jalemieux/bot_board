@@ -1675,9 +1675,34 @@ rsid = str((result or {}).get("session_id") or sid)
 # result carries `usage` with one entry per API call in `iterations`; their sum is the invocation's. Its `total_cost_usd`
 # and `modelUsage` are cumulative over a resumed session, so no cost is taken, and `model_ran` (what the harness reported; `model` is
 # what the run was asked to use) is the one key of `modelUsage`
-# that is new since this session's last run (or the only one). The other harnesses report none here yet (#1046).
+# that is new since this session's last run (or the only one). Codex's counts are a session's running total: see CODEX below. The others report none here yet (#1046).
 def whole(v): return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 used, model, keys = {}, None, None
+try: prev = json.load(open(os.path.join(state, "last.json")))
+except (OSError, ValueError): prev = {}
+if not isinstance(prev, dict): prev = {}
+# Codex's turn.completed carries the session's running total, not the turn's (observed on a real bot, #1159: one thread id, every count
+# only rising). The run's usage is the difference from the total at the end of this session's last run, so a count is made once.
+# A total that fell (a count that restarted) is taken whole, and a run that ended with no total keeps the last one for the next.
+CODEX = (("input", "input_tokens"), ("cache_read", "cached_input_tokens"), ("cache_creation", "cache_write_input_tokens"),
+         ("output", "output_tokens"), ("reasoning", "reasoning_output_tokens"))
+total = None
+if harness == "codex":
+    for l in tail.splitlines():
+        try: ev = json.loads(l)
+        except ValueError: continue
+        u = ev.get("usage") if isinstance(ev, dict) and ev.get("type") == "turn.completed" else None
+        if isinstance(u, dict) and whole(u.get("input_tokens")) and whole(u.get("output_tokens")): total = u
+    if total is not None:
+        cur = {k: total.get(f) for k, f in CODEX if whole(total.get(f))}
+        if "input" in cur and "cache_read" in cur and cur["cache_read"] <= cur["input"]: cur["input"] -= cur["cache_read"]   # input_tokens counts the cached ones
+        base = prev.get("usage_total") if prev.get("session") == rsid and isinstance(prev.get("usage_total"), dict) else {}
+        base = {k: v for k, v in base.items() if k in cur and whole(v)}      # read back like what was printed: whole numbers only
+        diff = {k: v - base.get(k, 0) for k, v in cur.items()}
+        used = cur if any(v < 0 for v in diff.values()) else diff
+        if prev.get("session") == rsid and "usage_total" not in prev: used = {}      # this session began under a launcher that kept no total: its earlier runs are not known
+        total = cur
+    elif prev.get("session") == rsid and isinstance(prev.get("usage_total"), dict): total = {k: v for k, v in prev["usage_total"].items() if k in dict(CODEX) and whole(v)}
 if harness == "claude" and result:
     u = result.get("usage") if isinstance(result.get("usage"), dict) else {}
     src = [i for i in (u.get("iterations") or []) if isinstance(i, dict)] or ([u] if u else [])
@@ -1689,9 +1714,6 @@ if harness == "claude" and result:
     if len(src) == 1 and whole(think): used["reasoning"] = think
     mu = result.get("modelUsage")
     keys = [k for k in mu if isinstance(k, str)] if isinstance(mu, dict) else None
-try: prev = json.load(open(os.path.join(state, "last.json")))
-except (OSError, ValueError): prev = {}
-if not isinstance(prev, dict): prev = {}
 if keys is None: keys = prev.get("model_keys") if prev.get("session") == rsid else None
 elif keys and prev.get("session") == rsid:
     fresh = [k for k in keys if k not in (prev.get("model_keys") or [])]
@@ -1707,7 +1729,7 @@ rec = {"started": started, "ended": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmt
        "model": os.environ.get("RUN_MODEL") or None, "effort": os.environ.get("RUN_EFFORT") or None,
        "model_from": os.environ.get("RUN_MODEL_FROM") or "default", "model_note": os.environ.get("RUN_MODEL_NOTE") or None,
        # what the harness reported it ran, and the usage it reported (#1050)
-       "model_ran": model, "model_keys": keys, "usage": used}
+       "model_ran": model, "model_keys": keys, "usage": used, "usage_total": total}
 json.dump(rec, open(os.path.join(state, "last.json"), "w"))
 with open(os.path.join(state, "runs.jsonl"), "a") as f: f.write(json.dumps(rec) + "\n")
 # The record the board keeps goes to the spool; post_usage sends it. 0600, at most 200 records and 128 KiB, the oldest dropped.

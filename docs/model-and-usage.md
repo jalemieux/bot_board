@@ -21,7 +21,7 @@ code is written**: one real turn of each harness, and what it writes into the no
 | | model flag | effort | usage in the structured result |
 |---|---|---|---|
 | claude | `--model <alias or full name>` | `--effort low\|medium\|high\|xhigh\|max` (`low` on sonnet and `medium` on opus accepted, appendix A.2; the others not yet tried) | `usage` of this invocation on a one-call turn (per call, in `iterations`, until a tool turn is seen); `total_cost_usd` and `modelUsage` cumulative over a resumed session (appendix A.2) |
-| codex | `-m <model>` (on `exec` and on `exec resume`, appendix B) | `-c model_reasoning_effort=<level>`; the model catalog lists `low`, `medium`, `high`, `xhigh`, and on most models `max`, `ultra` (appendix B; no real turn yet) | `cached_input_tokens`, `input_tokens`, `output_tokens`, `reasoning_output_tokens` named in the binary for the `turn.completed` event; their values and whether they are per turn or cumulative are not observed (appendix B) |
+| codex | `-m <model>` (on `exec` and on `exec resume`, appendix B) | `-c model_reasoning_effort=<level>`; the model catalog lists `low`, `medium`, `high`, `xhigh`, and on most models `max`, `ultra` (appendix B; no real turn yet) | `turn.completed`'s `usage`: `input_tokens` (the cached ones included), `cached_input_tokens`, `cache_write_input_tokens`, `output_tokens`, `reasoning_output_tokens`, **the session's running total, not the turn's** (observed on a real bot, appendix B.1) |
 | opencode | `--model provider/model` (kept today) | a variant, to check | token counts per step, to check |
 | copilot | `--model`, to check | to check | possibly none: its `-s` output may report nothing |
 
@@ -278,3 +278,20 @@ cd - >/dev/null && rm -rf "$d"
 Read from it: (1) whether t2 succeeds on the resumed thread with another model and effort, and whether its events or its session file name the model it ran (answers (b), and whether the board can see which
 model ran); (2) the `usage` fields of t1 and t2: whether t2's counts only the second turn or both, and whether `reasoning_output_tokens` is inside `output_tokens`; (3) what t3 and t4 do, and the error text
 (a refused level or model is a run outcome the page must show); (4) the model name in the session file under `~/.codex/sessions`. Paste the answers here, and this appendix's "not observed" lines become facts.
+
+### B.1 What a real codex bot printed (#1159)
+
+Jac pasted the `turn.completed` lines of one codex bot on the Mac (message 32945 of thread 32552), six turns of one thread id (`thread.started` printed
+the same id before each). The lines carry no message text. `usage` holds `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`,
+`output_tokens` and `reasoning_output_tokens`.
+
+- **Running total.** Across the six, every count only rises: `output_tokens` 42, 3166, 3645, 6246, 6500, 11313; `input_tokens` 21786 (the first turn, small)
+  up to 2282394. A count per turn would not do that, and the first turn of a session is the smallest. So each line is the session's total so far.
+- **Input includes the cached.** `cached_input_tokens` is never more than `input_tokens`, so the board's `input` is `input_tokens - cached_input_tokens`
+  and `cache_read` is `cached_input_tokens`, as claude's are kept apart. `cache_write_input_tokens` is `cache_creation` (0 in every line seen).
+- **What the launcher does.** `classify_run` takes the last `turn.completed` of the run, and the run's usage is the difference from the total kept in
+  `last.json` (`usage_total`) for the same session; a new session starts from nothing. A total that fell (a count that restarted) is taken whole; a run that
+  printed no total reports none and keeps the last total for the next; the first run after an upgrade, in a session whose last record has no total, reports none
+  (its earlier runs are not known) and sets the baseline. So the runs of a session add up to its total, each counted once. `test_usage.py` has each case.
+- **Not observed.** Whether `reasoning_output_tokens` is inside `output_tokens` (the Usage page shows it in its own column and adds it to nothing); the model
+  the run used (the event does not name it, so a codex record has no `model` until a later change finds one).

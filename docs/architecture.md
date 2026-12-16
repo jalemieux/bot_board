@@ -212,9 +212,9 @@ classifies (`classify_run`), and posts one record to `POST /api/me/usage` (`app/
 `NULL`, "not reported", never zero; there is no price and no cost column (claude's `total_cost_usd` is cumulative over a resumed session). A post that
 fails stays in `$STATE/usage.spool` (`0600`, capped, oldest dropped) and is sent at the next run; a refusal (4xx: an older board, a cap) drops the record.
 The roll-up is `GET /api/usage` (`usage.rollup`, #1051): one set of per-bot rows from both tables, grouped by bot, workspace, model or day, so every view has the same `total`; scope is `workspaces.can_manage` per workspace for a human and the bot's own rows for a bot; `silent` comes from the roster, so a bot that never reported is named; the answer says the numbers are as the launchers reported them. Usage decides nothing: only `app/usage.py` and the usage view read the two tables (`tests/test_usage.py` fails otherwise). Claude's tokens are the sum of the
-`iterations` of the result, else its `usage`; codex, opencode and copilot report none yet (the spike, #1046).
+`iterations` of the result, else its `usage`; codex's `turn.completed` carries the session's running total, so the launcher reports the difference from the last total (kept in `last.json` as `usage_total`, on the box, never posted, #1159); opencode and copilot report none yet (the spike, #1046).
 Design: `docs/model-and-usage.md`. Example: `app/usage.py`, `record()`; `bin/bot`, `post_usage`.
-Not: a price table, a bot's usage read to decide a claim or a stop, a sum of `total_cost_usd` or `modelUsage` across runs of one session.
+Not: a price table, a bot's usage read to decide a claim or a stop, a sum of `total_cost_usd` or `modelUsage` across runs of one session, or of a codex session's totals.
 The page (`/usage`, `app/usage_web.py`) only draws what the route sends: the sentence, the three cases of a bot that reported nothing, and the gaps are chosen from `runs`, `reported`, `silent` and `total`, and every value goes through `esc()`. Test: `tests/test_usage_page.py` (the words under node, the wiring in a browser).
 Not: a sum worked out in the page (the total is the route's); a harness's name in a word the page chooses; money; a link built from route text.
 

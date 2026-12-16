@@ -172,12 +172,52 @@ class Launcher(unittest.TestCase):
         self.assertEqual((rec["input"], rec["output"], rec["cache_read"], rec["cache_creation"], rec["reasoning"]), (99, 99, 99, 99, 12))
 
     def test_a_harness_that_reports_none_is_not_reported_not_zero(self):
-        for harness in ("codex", "opencode", "copilot"):
+        for harness in ("opencode", "copilot"):
             rows, state, _ = self.run_steps(harness, [fh.step(harness, "ok")])
             (rec,) = self.spool(state)
             self.assertEqual(rec, {"run_id": rec["run_id"], "harness": harness, "outcome": "ok", "at": rec["at"]}, harness)
         rows, state, _ = self.run_steps("claude", [fh.step("claude", "text_ok")])       # no result object
         self.assertEqual(set(self.spool(state)[0]), {"run_id", "harness", "outcome", "at"})
+
+    @staticmethod
+    def codex_step(total=None, outcome="ok"):
+        done = {"type": "turn.completed", **({"usage": total} if total is not None else {})}
+        ev = [{"type": "thread.started", "thread_id": "{SESSION}"}, {"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}]
+        return {"stdout": fh.codex_events(*ev, *([done] if outcome == "ok" else [])), "stderr": "", "exit": 0 if outcome == "ok" else 1}
+
+    @staticmethod
+    def cx(i, c, o, r, w=0):
+        return {"input_tokens": i, "cached_input_tokens": c, "cache_write_input_tokens": w, "output_tokens": o, "reasoning_output_tokens": r}
+
+    def test_codex_counts_are_the_sessions_running_total_so_each_run_reports_the_difference(self):      # #1159, seen on a real bot
+        steps = [self.codex_step(self.cx(21786, 9472, 42, 0)), self.codex_step(self.cx(518652, 488704, 3166, 10)),
+                 self.codex_step(self.cx(684331, 621824, 3645, 10))]
+        rows, state, _ = self.run_steps("codex", steps)
+        recs = self.spool(state)
+        key = lambda r: {k: r.get(k) for k in ("input", "output", "cache_read", "cache_creation", "reasoning")}
+        self.assertEqual(key(recs[0]), {"input": 12314, "output": 42, "cache_read": 9472, "cache_creation": 0, "reasoning": 0}, "input_tokens counts the cached ones")
+        self.assertEqual(key(recs[1]), {"input": (518652 - 488704) - 12314, "output": 3124, "cache_read": 488704 - 9472, "cache_creation": 0, "reasoning": 10})
+        self.assertEqual(key(recs[2]), {"input": (684331 - 621824) - 29948, "output": 479, "cache_read": 621824 - 488704, "cache_creation": 0, "reasoning": 0})
+        self.assertEqual(sum(r["output"] for r in recs), 3645, "the runs add up to the session's total, each counted once")
+        self.assertEqual(sum(r["input"] + r["cache_read"] for r in recs), 684331)
+        self.assertEqual(json.loads((state / "last.json").read_text())["usage_total"]["output"], 3645)
+
+    def test_a_codex_run_with_no_total_keeps_the_last_one_for_the_next(self):
+        steps = [self.codex_step(self.cx(100, 40, 10, 1)), self.codex_step(outcome="failed"), self.codex_step(self.cx(300, 100, 30, 2))]
+        rows, state, _ = self.run_steps("codex", steps)
+        recs = self.spool(state)
+        self.assertEqual([r.get("output") for r in recs], [10, None, 20], "the failed run reports none, and the next is not charged for it twice")
+        self.assertEqual((recs[2]["input"], recs[2]["cache_read"]), (140, 60))
+
+    def test_a_codex_total_that_fell_is_taken_whole_and_a_session_from_an_older_launcher_is_not_guessed(self):
+        rows, state, _ = self.run_steps("codex", [self.codex_step(self.cx(900, 100, 50, 0)), self.codex_step(self.cx(100, 10, 5, 0))])
+        self.assertEqual([r["output"] for r in self.spool(state)], [50, 5], "a count that restarted is not a negative")
+        # the same session again, whose last record has no total (written before this launcher): its earlier runs are not known
+        rows, state, _ = self.run_steps("codex", [self.codex_step(self.cx(100, 10, 5, 0))], resumed=True,
+                                        files={"last.json": json.dumps({"session": "old-session", "outcome": "ok"})})
+        (rec,) = self.spool(state)
+        self.assertEqual({k for k in rec} & {"input", "output", "cache_read"}, set(), "the whole session's total is not charged to one run")
+        self.assertEqual(json.loads((state / "last.json").read_text())["usage_total"]["output"], 5, "but it is the baseline for the next")
 
     def test_a_run_that_failed_is_recorded_with_its_outcome(self):
         rows, state, _ = self.run_steps("claude", [fh.step("claude", "limited")])

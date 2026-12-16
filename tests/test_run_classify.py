@@ -26,7 +26,7 @@ log() { echo "$*" >&2; }
 
 
 class Classify(unittest.TestCase):
-    def run_steps(self, harness, steps, resumed=False, health=None, flags=""):
+    def run_steps(self, harness, steps, resumed=False, health=None, flags="", files=None):
         """Run run_harness once per step; return [(rc, outcome, detail, sid)] and the state dir."""
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         home = Path(tmp.name); state = home / "state"; state.mkdir()
@@ -35,6 +35,7 @@ class Classify(unittest.TestCase):
         fh.plan(str(scenario), harness, steps)
         if resumed: (state / "session").write_text("old-session\n")
         if health: (state / "health").write_text(health)
+        for name, text in (files or {}).items(): (state / name).write_text(text)      # what an earlier run left
         body = "\n".join('RUN_MESSAGES="7 8"; LAUNCHER_VERSION=v-test; rc=0\n'
                          'run_harness "$STATE" "$STATE/session" "prompt %d" || rc=$?\n'
                          'printf \'%%s\\t%%s\\t%%s\\t%%s\\n\' "$rc" "$OUTCOME" "$RUN_SID" "$DETAIL" >> "$STATE/results"' % i
