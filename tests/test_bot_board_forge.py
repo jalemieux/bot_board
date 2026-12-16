@@ -149,6 +149,22 @@ class ForgeInstall(unittest.TestCase):
         self.assertIn("the bots run as you, with your user's access, so they can read Forgejo's admin password; --containers keeps them out of it", block)
         self.assertNotIn("Needs:", block, "a bot that runs as you uses your login, not CLAUDE_CODE_OAUTH_TOKEN")
 
+    def test_the_keeper_install_is_told_the_answer_so_it_never_picks_containers_by_itself(self):      # jean, review 2830
+        """deploy/containers picks containers when a runtime works and nothing answers: the install must answer for it."""
+        self.run_install()
+        self.assertIn("bot install --no-bot BOARD=http://127.0.0.1:8080 CONTAINERS=0", "\n".join(self.calls()))
+        self.log.write_text("")
+        self.run_install("--containers")
+        self.assertIn("CONTAINERS=1", "\n".join(self.calls()))
+        # the real deploy/containers, with a docker that works: asked 0, it writes no BOT_RUNTIME; asked nothing, it does
+        shutil.copy(ROOT / "deploy" / "containers", self.src / "deploy" / "containers")
+        self.cfg.unlink(missing_ok=True)
+        for answer, expect in (("0", False), ("", True)):
+            self.cfg.parent.mkdir(parents=True, exist_ok=True); self.cfg.write_text('KEEPER_DEFAULT_BOT="claude"\n')
+            r = subprocess.run(["bash", str(self.src / "deploy" / "containers"), "install"], capture_output=True, text=True, timeout=60,
+                               env={**self.env, "BOT_BOARD_CONTAINERS": answer, "BOT_TTY": "/nonexistent"})
+            self.assertEqual("BOT_RUNTIME" in self.cfg.read_text(), expect, (answer, r.stdout + r.stderr))
+
     def test_a_box_set_up_for_docker_stops_a_docker_forge_install_that_runs_the_bots_as_you(self):
         self.cfg.parent.mkdir(parents=True); self.cfg.write_text('BOT_RUNTIME="docker"\n')
         r = self.run_install()

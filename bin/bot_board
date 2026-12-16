@@ -347,7 +347,7 @@ forge_install() {
   for _pair in $_pair; do
     { grep -v "^${_pair%%:*}=" "$CFG_FILE" || true; printf '%s="%s"\n' "${_pair%%:*}" "${_pair#*:}"; } > "$CFG_FILE.new" && mv "$CFG_FILE.new" "$CFG_FILE"
   done
-  BOT_BOARD_QUIET=1 BOARD=$api BOT_BOARD_DIR=$(dirname "$SRC") bash "$BOT" install --no-bot
+  BOT_BOARD_QUIET=1 BOT_BOARD_CONTAINERS=${contain:-0} BOARD=$api BOT_BOARD_DIR=$(dirname "$SRC") bash "$BOT" install --no-bot
   open_signed_in "$api" "$tok"
   # 5. did the wiring take? The doctor, read only, as you: a wrong row is said here, not found later at Create repository. It never fails the install
   if ! _doc=$(BOARD=$api BOARD_HUMAN_TOKEN=$tok bash "$SRC/deploy/doctor" forge 2>&1); then
