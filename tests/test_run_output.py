@@ -83,7 +83,7 @@ class RunOutput(unittest.TestCase):
                     self.assertEqual(r.stdout.split("\n")[:4], ["~/.bot_board/board", "~", "/opt/x", "/home/xy/z"], r.stderr)
 
     def test_what_left_the_output_is_in_the_readme(self):
-        readme = (ROOT / "README.md").read_text()
+        readme = (ROOT / "docs" / "guide.md").read_text()
         for piece in ("install bots", "single-user", "A handle is", "sign out and sign in", "@reboot", "start board"):
             self.assertIn(piece, readme, piece)
         self.assertIn('*"no crontab"*', readme)       # an unreadable crontab is left alone, not replaced by one line

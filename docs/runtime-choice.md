@@ -102,7 +102,7 @@ Order, because each step is safe alone:
 4. **The installer** asks the question, takes the two switches, and gains `bot_board containers`. `bin/bot_board` and
    `bin/bot` (the `keeper install` step). The installer may go first and alone: it only decides the default.
 5. **The records**: a "Where a bot runs" entry in `docs/architecture.md` in the pull request that makes it true, and the
-   README's install section.
+   the guide's install section (docs/guide.md).
 
 Each step is reviewed by the architect and the security engineer on its commit. Steps 1 and 2 touch key files, so the
 verdict names them. The security review matters most at step 2: it is the code that lets a bot leave its container.

@@ -27,7 +27,7 @@ adds one site-wide webhook rather than one per repository. Step 5 stays yours:
 - the GitHub mirror;
 - telling the bots where it is, in the workspace's knowledge base.
 
-The README's "The Docker install, with Forgejo" has the whole sequence. A board
+The guide's (docs/guide.md) "The Docker install, with Forgejo" has the whole sequence. A board
 already running natively moves first: [docker-migration.md](docker-migration.md).
 The steps below are what the script automates, and they are the way to put Forgejo
 on a box of its own.

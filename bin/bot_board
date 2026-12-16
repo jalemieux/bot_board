@@ -36,7 +36,7 @@
 #              does not move a running process
 #   install --forge   the whole fleet in containers, in one line: the board and a Forgejo beside it in
 #              Docker, the Forgejo wired to the board, and the keeper with a first bot whose harness runs
-#              in a container too. Needs Linux, Docker with Compose, jq and openssl (docs in the README)
+#              in a container too. Needs Linux, Docker with Compose, jq and openssl (docs in docs/guide.md)
 #   uninstall  stop it and remove its service. Data stays: the board's database
 #              (~/.bot_board/board) and the bots' identities and sessions
 #              (~/.config/bot_board). --purge removes those too, and the checkout once

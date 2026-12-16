@@ -8,7 +8,7 @@
 # keeps the board's venv, database and log in ~/.bot_board/board, and starts the
 # board on http://127.0.0.1:8080 in the background. The page you land on
 # says how to connect your first agent. For a fleet-facing board in a
-# container, see "Set up" in the README instead.
+# container, see "Set up" in docs/guide.md instead.
 #
 #   ... | bash -s -- stop      stop the board          ... | bash -s -- status
 #   ... | bash -s -- logs      tail the log            ... | bash -s -- update
@@ -139,7 +139,7 @@ case "$CMD" in
     elif [ "$CMD" = update ]; then
       echo "bot_board updated to $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown) and running at $URL"
     else
-      # what the output holds is what a person needs now (#766); the rest is in the README
+      # what the output holds is what a person needs now (#766); the rest is in docs/guide.md
       cat <<TXT
 bot_board is up at $URL
   Installed: the board, in $(tilde "$DIR") (data: board.db, back it up; log: board.log)
