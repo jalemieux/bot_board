@@ -274,8 +274,35 @@ class EntryPoint(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("board, bots or all", r.stderr)
 
+    def test_a_bare_install_on_a_fresh_machine_goes_the_forge_way(self):      # #1173
+        """FORGE_DOCKER=1 with FORGE_NATIVE=1 is refused by the Forgejo install and by nothing else: reaching that message proves the road taken."""
+        both = dict(FORGE_DOCKER="1", FORGE_NATIVE="1")
+        r, calls = self.run_bb("install", **both)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ask for opposite things", r.stderr)
+        self.assertEqual(calls, [], "nothing was started")
+        r, calls = self.run_bb("install", "all", **both)
+        self.assertIn("ask for opposite things", r.stderr)
+
+    def test_the_forgejo_is_not_added_to_what_is_installed_or_to_a_part_or_when_declined(self):      # #1173
+        both = dict(FORGE_DOCKER="1", FORGE_NATIVE="1")
+        r, calls = self.run_bb("install", "--no-forge", **both)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(calls, ["run.sh up", "bot install"], "--no-forge is the plain install")
+        for part in ("board", "bots"):
+            r, calls = self.run_bb("install", part, **both)
+            self.assertNotIn("opposite", r.stderr, part)
+        self.installed()
+        r, calls = self.run_bb("install", **both)
+        self.assertNotIn("opposite", r.stderr, "a machine that has a board and a keeper is not given a Forgejo by a re-run")
+        r, calls = self.run_bb("install", "--forge", "--no-forge")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("opposite things: give one", r.stderr)
+        r, calls = self.run_bb("status", "--no-forge")
+        self.assertIn("--no-forge goes with install", r.stderr)
+
     def test_a_bare_install_installs_the_board_and_the_bots_beside_it(self):
-        r, calls = self.run_bb("install")
+        r, calls = self.run_bb("install", "--no-forge")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(calls, ["run.sh up", "bot install"])
         self.assertEqual(os.readlink(self.home / ".bot_board/bot_board"), str(self.src / "bin/bot_board"))

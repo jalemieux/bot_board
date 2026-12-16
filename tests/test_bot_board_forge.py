@@ -165,6 +165,44 @@ class ForgeInstall(unittest.TestCase):
                                env={**self.env, "BOT_BOARD_CONTAINERS": answer, "BOT_TTY": "/nonexistent"})
             self.assertEqual("BOT_RUNTIME" in self.cfg.read_text(), expect, (answer, r.stdout + r.stderr))
 
+    def test_a_forgejo_that_came_by_default_says_what_it_installs_asks_and_names_the_way_out(self):      # #1173, jean 2 and 4
+        tty = Path(self.tmp.name) / "tty"
+        for answer, goes in (("n\n", False), ("y\n", True), ("\n", True)):
+            self.log.write_text(""); tty.write_text(answer)
+            r = self.run_install(BOT_BOARD_FORGE_DEFAULT="1", BOT_TTY=str(tty))
+            self.assertIn("this install also sets up a Forgejo", r.stdout)
+            self.assertIn("a Forgejo container", r.stdout)
+            self.assertIn("It listens on this machine only. Without it: bot_board install --no-forge", r.stdout)
+            self.assertEqual(r.returncode == 0, goes, (answer, r.stdout + r.stderr))
+            if not goes:
+                self.assertIn("nothing was installed", r.stderr)
+                self.assertEqual(self.started(), [], "a no starts nothing")
+        r = self.run_install(BOT_BOARD_FORGE_DEFAULT="1", BOT_TTY="/nonexistent")
+        self.assertEqual(r.returncode, 0, "with no terminal the default is taken, never a hang")
+        r = self.run_install(BOT_TTY="/nonexistent")
+        self.assertNotIn("this install also sets up", r.stdout, "asked for by name: no question")
+
+    def test_a_native_default_names_what_it_fetches_and_a_missing_tool_names_the_plain_install(self):      # #1173
+        r = self.native(BOT_BOARD_FORGE_DEFAULT="1", BOT_TTY="/nonexistent")
+        self.assertIn("a pinned Forgejo binary, fetched from codeberg.org and checked against a checksum", r.stdout)
+        self.log.write_text("")
+        # a PATH of its own, which has no jq, whatever this machine has
+        only = Path(self.tmp.name) / "onlybin"; only.mkdir()
+        for tool in ("bash", "sh", "env", "tail", "head", "sed", "grep", "dirname", "mkdir", "chmod", "cat", "uname", "id", "awk", "date", "wc",
+                     "tr", "mv", "rm", "touch", "cp", "sleep", "seq", "basename", "python3", "openssl", "curl", "ln", "readlink", "mktemp", "sort", "cut"):
+            found = shutil.which(tool)
+            if found: (only / tool).symlink_to(found)
+        env = {**self.env, "BOT_BOARD_FORGE_DEFAULT": "1", "FORGE_NATIVE": "1", "PATH": str(only)}
+        r = subprocess.run(["/bin/bash", str(self.src / "bin" / "bot_board"), "install", "--forge"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("install --forge needs", r.stderr)
+        self.assertIn("To install the board and the bots without one: bot_board install --no-forge", r.stderr)
+        self.assertEqual(self.calls(), [], "nothing was started")
+
+    def test_the_folder_of_the_checkout_and_the_password_file_is_mode_700(self):      # #1173, jean
+        self.assertEqual(self.run_install().returncode, 0)
+        self.assertEqual(oct((self.src.parent).stat().st_mode & 0o777), "0o700")
+
     def test_a_box_set_up_for_docker_stops_a_docker_forge_install_that_runs_the_bots_as_you(self):
         self.cfg.parent.mkdir(parents=True); self.cfg.write_text('BOT_RUNTIME="docker"\n')
         r = self.run_install()

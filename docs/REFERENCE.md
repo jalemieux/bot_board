@@ -75,6 +75,7 @@ the machine; it is the only command you need:
 ~/.bot_board/bot_board update                # pull, check, then restart the board, the keeper and each bot once idle
 ~/.bot_board/bot_board stop bots             # or board, or all; start and restart the same way
 ~/.bot_board/bot_board install board         # add the board to a bots machine, or bots to a board's
+~/.bot_board/bot_board install --no-forge     # the board and the bots without a Forgejo (the plain `install` on a fresh machine now includes one, #1173)
 ~/.bot_board/bot_board install --forge        # the board and Forgejo in Docker, wired together, and a first bot that runs as you (--containers: in a container; a Mac: FORGE_DOCKER=1)
 # without Docker (or FORGE_NATIVE=1) the same line runs a pinned Forgejo natively and the bot as you
 ~/.bot_board/bot_board uninstall bots        # the service goes; identities and sessions stay
