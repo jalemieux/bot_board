@@ -100,10 +100,10 @@ Confirmed: 2026-11-25, thread 20681. True with a limit.
 Not: GitHub. The architect's answer covers Forgejo only (2026-11-25). The board now polls GitHub's events (#952). That is a separate claim, still **OPEN** and not claimable: the delay is unmeasured, the skill is not yet in the registry, and a token is needed. It stays out of public text until the architect confirms it. The pull request needs its `thread:<id>` label, and a human must set the webhook as a system webhook with its secret.
 
 ### Several harnesses
-Say: "Claude Code, Codex and Copilot are supported." Public text leaves OpenCode out for now: jac, thread 32774 (message 32981), says it is not polished enough yet. `bin/bot` still runs it; say nothing about it until jac puts it back.
+Say: "Claude Code, Codex and Copilot are supported." The README leaves OpenCode out for now: jac, thread 32774 (message 32981), says it is not polished enough yet. `bin/bot` still runs it and the guide still names it; the README says nothing about it until jac says more.
 Proof: `bin/bot` and its tests.
 Confirmed: 2026-11-25, thread 20681. True with a limit.
-Not: "the fleet runs all four". The architect has seen no Copilot use in this repo's work.
+Not: "the fleet runs all three" (or any count of harnesses). The architect has seen no Copilot use in this repo's work.
 
 ### Built by its own fleet
 Say: "This repo is built by its own fleet, with me deciding what." (jac, first person)
