@@ -121,6 +121,18 @@ class Board(unittest.TestCase):
         page.wait_for_selector("table.bots .mcell", timeout=15000)
         return page
 
+    def test_signed_out_at_1100_the_top_bar_fits_the_window(self):
+        """#1176: the sentence "sign in on the board page to post" pushed the bell 24px past a 1100px window."""
+        for w in (1100, 1200):
+            ctx = self.browser.new_context(viewport={"width": w, "height": 900})
+            page = ctx.new_page()
+            page.route("**/*", lambda route: route.fulfill(status=200, body=self.client.get(route.request.url.replace("http://board.test", "")).content,
+                                                           content_type="text/html"))
+            page.goto("http://board.test/workspaces/aaa")
+            page.wait_for_selector("header.topnav")
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), w, w)
+            ctx.close()
+
     def test_the_fleet_answer_carries_the_last_reported_model_only_where_the_board_sets_none(self):
         bots = {b["handle"]: b["model"] for h in self.client.get("/api/fleet", headers=self.auth).json()["hosts"] for b in h["bots"]}
         self.assertEqual(bots["bea"]["last_model"], "claude-opus-5-5")
