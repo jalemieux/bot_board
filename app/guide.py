@@ -2,7 +2,7 @@
 `first_run:<handle>`, saved as `pending`, `skipped` or `done`. A missing key means no guide: a board that exists
 today shows nothing after an upgrade. The key is made once, `pending`, when the Admin workspace is created at the
 first sign-in of a fresh board. The page reads `facts()` instead of assembling them from five endpoints."""
-from . import db, fleet, forge, registry, workspaces
+from . import db, fleet, fleet_alerts, forge, registry, workspaces
 
 STATES = ("pending", "skipped", "done")
 KEYLOG = "~/.config/bot_board/bots/{}/keeper.out"      # where a bot that failed to start says why; the design shows this path
@@ -48,7 +48,8 @@ def _bots(slug: str) -> list[dict]:
             if b.get("workspace") != slug or b["handle"].lower() in seen:
                 continue
             seen.add(b["handle"].lower())
-            out.append(b)
+            # what the box says of its logins, for the sign-in command on the bot's card (#1186)
+            out.append({**b, "_box": h["name"], "_where": fleet_alerts._where(h, b), "_creds": {c.get("name"): c.get("state") for c in h.get("credentials") or []}})
     return sorted(out, key=lambda b: (b.get("profile") != "admin", b.get("set_at") or "", b["handle"].lower()))
 
 
@@ -65,6 +66,14 @@ def _bot(b: dict, with_log: bool = False) -> dict:
            "state": st.get("state", "unknown"), "words": st.get("words", ""), "reason": st.get("reason", ""), "up": bool(st.get("up"))}
     if with_log and out["state"] == "failing":
         out["log"] = KEYLOG.format(b["handle"])
+    # its machine says this harness has no usable login: the card says what to run there, in the words the alerts use (#1186). A bot that works
+    # needs none, whatever the machine's check says
+    # (a bot in a container cannot use a login on the machine, so a harness that has a secret for it gets the card's token steps instead, as in the alerts)
+    how = fleet_alerts.LOGIN_HOST.get(out["harness"])
+    if b.get("_where") == "container" and out["harness"] in fleet_alerts.LOGIN_SECRET:
+        how = None
+    if how and out["state"] not in ("working", "waiting") and (b.get("_creds") or {}).get(out["harness"]) in ("missing", "expired"):
+        out["login"] = {"box": b.get("_box", ""), "how": how}
     return out
 
 

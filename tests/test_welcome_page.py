@@ -228,6 +228,19 @@ assert.equal(toasts.length, 2);
 assert.equal(toasts[0].textContent, 'Skip to General now', 'the link is on its own line');
 """)
 
+    def test_a_failed_bot_on_a_machine_with_no_login_shows_the_sign_in_command(self):      # #1186
+        self.run_node("""
+await show(facts(bot('failing', {reason: 'last run failed (exit 1)', login: {box: 'jacs-vm', how: ['run ', {code: 'claude'}, ' and type ', {code: '/login'}]}})));
+const text = root.textContent;
+assert.ok(text.includes('On jacs-vm, run claude and type /login'), text);
+assert.ok(text.includes('claude needs a login before the admin bot can work'));
+assert.ok(text.includes('Or on a machine with a browser'), 'the token route is the alternative');
+assert.ok(!text.includes('already logged in'), 'the machine says there is no login');
+assert.ok(!text.includes('last run failed (exit 1)'), 'the raw failure is not the card');
+await show(facts(bot('failing', {reason: 'last run failed (exit 1)'})));
+assert.ok(root.textContent.includes('last run failed (exit 1)'), 'with no word on the login, the reason is shown as before');
+""")
+
     def test_forge_text_stays_text_and_an_absent_forge_is_optional(self):
         self.run_node("""
 await show(facts(bot('working'), {forge: {configured: true, url: 'javascript:alert(1)', handle: '<b>x</b>'}}));

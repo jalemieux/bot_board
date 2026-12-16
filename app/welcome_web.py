@@ -73,7 +73,7 @@ function kind(b) {
   if (!b) return 'starting';
   if (b.state === 'working' || b.state === 'waiting') return 'running';
   if (b.state === 'starting' || b.state === 'moving') return 'starting';
-  if (b.state === 'needs login') return 'login';
+  if (b.state === 'needs login' || b.login) return 'login';      // the box says this harness has no login (#1186), whatever the last run's words were
   return 'failed';
 }
 var teamOpen = false, F = null, work = null, textBox = null, sendBtn = null, sendNote = null, sendErr = null, timer = null, lastKey = '', frame = null, ol = null, progBox = null, dyn = [];
@@ -97,6 +97,8 @@ function cmdBox(cmd) {
   var shown = h('span', {text: cmd});
   return h('span', {'class': 'cmd'}, shown, ' ', copyButton(cmd, shown));
 }
+// the board's own words for a login (fleet_alerts.LOGIN_HOST): text, and {code: ...} for a command; nothing here is built from a value of the box
+function loginParts(parts) { return (parts || []).map(function (x) { return typeof x === 'string' ? document.createTextNode(x) : h('span', {'class': 'k', text: x.code}); }); }
 function steps(s) {
   var out = [], bot = s.bot, bk = kind(bot), team = s.team || [], forge = s.forge || {};
   out.push({t: 'The board is running', st: 'done', body: [h('p', null, 'bot_board is running at ', h('b', {'class': 'k', text: s.board.address}), '. You are signed in as ', h('b', {text: s.board.handle}), '.')]});
@@ -113,11 +115,12 @@ function steps(s) {
   else if (bk === 'login') {
     var cmd = 'claude setup-token';
     out.push({t: 'The admin bot', st: 'bad', tag: botTag(bk), body: [h('p', null, bot.harness + ' needs a login before the admin bot can work. It starts by itself once it has one.'),
+      bot.login ? h('p', null, 'On ', h('b', {text: bot.login.box}), ', ', loginParts(bot.login.how), '.') : null,
       bot.harness === 'claude' ? h('ol', {style: 'margin:6px 0 0;padding-left:20px;font-size:13.5px'},
-        h('li', null, 'On a machine with a browser, run ', cmdBox(cmd)),
+        h('li', null, (bot.login ? 'Or on' : 'On') + ' a machine with a browser, run ', cmdBox(cmd)),
         h('li', null, 'Paste what it prints on the ', h('a', {href: '/configuration', text: 'Configuration page'}), ', as ', h('span', {'class': 'k', text: 'CLAUDE_CODE_OAUTH_TOKEN'}), '.')) : h('p', {'class': 'dim', text: bot.reason || bot.words}),
       h('div', {'class': 'row'}, h('a', {href: '/configuration', 'class': 'btnlink', text: 'Open Configuration'})),
-      h('p', {'class': 'dim', style: 'font-size:12.5px', text: 'If you are already logged in on this machine it may start without this. This page checks again by itself.'})]});
+      h('p', {'class': 'dim', style: 'font-size:12.5px', text: bot.login ? 'This page checks again by itself.' : 'If you are already logged in on this machine it may start without this. This page checks again by itself.'})]});
   } else if (bk === 'failed') {
     var again = h('button', {type: 'button', text: 'Check again'});
     again.addEventListener('click', load);

@@ -107,6 +107,24 @@ class FirstRunApi(unittest.TestCase):
         self.assertTrue(steps["team"][0]["role"], "the role comes from its profile")
         self.assertEqual(json.loads(json.dumps(steps))["team"][0]["state"], steps["team"][0]["state"])
 
+    def test_a_bot_on_a_machine_with_no_login_carries_what_to_run_there(self):      # #1186
+        keeper = self.register("keeper-box", "keeper")
+        self.client.put("/api/fleet/hosts/box", headers=keeper, json={"bots": []}).raise_for_status()
+        self.client.put("/api/fleet/bots/ada", headers=self.jac, json={"host": "box", "run": True, "harness": "claude", "workspace": "admin", "profile": "admin"}).raise_for_status()
+
+        def report(creds, health, runmode="host"):
+            self.client.put("/api/fleet/hosts/box", headers=keeper, json={"credentials": creds, "bots": [
+                {"handle": "ada", "harness": "claude", "status": "waiting", "health": health, "runmode": runmode}]}).raise_for_status()
+            return self.get().json()["steps"]["bot"]
+        bot = report([{"name": "claude", "state": "missing", "kind": "login"}], "last run failed (exit 1) at 10:00")
+        self.assertEqual(bot["login"]["box"], "box")
+        self.assertIn({"code": "/login"}, bot["login"]["how"])
+        self.assertNotIn("login", report([{"name": "claude", "state": "ok", "kind": "login"}], "last run failed (exit 1) at 10:00"), "the machine says it is logged in")
+        self.assertNotIn("login", report([{"name": "claude", "state": "unknown", "kind": "login"}], "last run failed (exit 1) at 10:00"), "unknown is not missing")
+        self.assertNotIn("login", report([{"name": "claude", "state": "missing", "kind": "login"}], ""), "a bot that works needs none")
+        # a bot in a container cannot use a login on the machine: the card keeps the token steps (as fleet_alerts does)
+        self.assertNotIn("login", report([{"name": "claude", "state": "missing", "kind": "login"}], "last run failed (exit 1) at 10:00", "container"))
+
 
 if __name__ == "__main__":
     unittest.main()
