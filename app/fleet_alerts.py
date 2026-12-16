@@ -14,6 +14,9 @@ from datetime import datetime, timezone
 from . import fleet, web
 
 CLAUDE_LINK = {"href": "/configuration#secrets", "text": "Configuration: shared secrets"}
+# GitHub's CLI is optional: bots use it only for a repository on GitHub, and it holds no bot (#1187)
+GH_HINT = [" GitHub's ", {"code": "gh"}, " is optional: it is used only for repositories on GitHub, and a bot without it can still answer. For a GitHub repository, run ",
+           {"code": "gh auth login"}, " on this machine; if your repositories are on Forgejo, ignore this."]
 CLAUDE_HINT = [" Or log every machine in at once: run ", {"code": "claude setup-token"}, " on a machine with a browser, and set the token it prints as ",
                {"code": "CLAUDE_CODE_OAUTH_TOKEN"}, " under ", CLAUDE_LINK, "."]
 NO_IMAGE = "image here yet"      # the words of the keeper's check() when a harness image is not on the box (tests/test_fleet_alerts.py reads bin/keeper)
@@ -174,6 +177,8 @@ def build(hosts: list, claude_token: dict | None = None) -> dict:
             if c.get("name") == "claude":
                 fix = ([" Make a new one with ", {"code": "claude setup-token"}, " and replace ", {"code": "CLAUDE_CODE_OAUTH_TOKEN"}, " under ",
                         {"href": CLAUDE_LINK["href"], "text": CLAUDE_LINK["text"]}, "."] if c.get("state") == "rejected" else CLAUDE_HINT)
+            elif c.get("name") == "gh":
+                fix = GH_HINT
             alerts.append({"title": f"{c.get('name')} {c.get('state')} on {h['name']}", "bots": [], "buttons": [], "href": box,
                            "text": [str(c.get("detail") or "Check this login on the machine").rstrip(".") + "."
                                     + (f" It is holding {_plural(int(c['held']), 'bot')}." if c.get("held") else "")] + fix})

@@ -55,6 +55,15 @@ class FleetAlerts(unittest.TestCase):
         self.assertIn('Try again', labels)
         self.assertIn('Leave stopped', labels)
 
+    def test_an_expired_gh_login_says_gh_is_optional_and_what_to_run(self):      # #1187
+        m = model([host('box', [], credentials=[dict(name='gh', state='expired', detail='the token in GH_TOKEN is invalid')])])
+        a = [x for x in m['alerts'] if x['title'].startswith('gh ')][0]
+        plain = fleet_alerts.line(a) + ' ' + ''.join(p if isinstance(p, str) else p.get('code', '') for p in a['text'])
+        self.assertIn('optional', plain)
+        self.assertIn('gh auth login', plain)
+        self.assertIn('Forgejo', plain)
+        self.assertNotIn('holding', plain, 'it holds no bot')
+
     def test_credentials_and_a_held_bot(self):
         m = model([host('empty', [], credentials=[dict(name='claude', state='missing', detail='Run claude /login')])])
         self.assertIn('Run claude /login', ' '.join(text(a) for a in m['alerts']))

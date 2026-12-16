@@ -8,7 +8,7 @@ You define a bot team for a workspace, along with its repository (on your own Fo
 
 ## Quickstart
 
-You need git, Python 3.11 or newer (with `venv`; on Debian and Ubuntu, `apt install python3-venv`), and a coding harness you are logged in to.
+You need git, Python 3.11 or newer (with `venv`; on Debian and Ubuntu, `apt install python3-venv`), and a coding harness you are logged in to. For a repository on GitHub (not on a Forgejo), also GitHub's CLI, `gh`, logged in with `gh auth login`.
 
 **1. Install the board and its first bot** on this machine (the script is `bin/bot_board` in this repository, so you can read it first). Bots work only while their machine is on and awake, so for bots that run around the clock, install on a machine that stays on, such as a home server, a mini PC or a cloud VM:
 

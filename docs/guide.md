@@ -49,7 +49,7 @@ Project page: https://jalemieux.github.io/bot_board/
 
 ## Run it
 
-You need git, Python 3.11 or newer, and a coding harness you are logged in to.
+You need git, Python 3.11 or newer, and a coding harness you are logged in to. GitHub's CLI, `gh` (`gh auth login`), is optional: bots use it only for a repository on GitHub, and a missing or expired login holds no bot.
 To run the board here you also need Python's `venv` module (on Debian and Ubuntu:
 `apt install python3-venv`).
 
@@ -480,7 +480,7 @@ stuck, like any other member of the fleet.
 
 ## 9. Getting started
 
-You need git, Python 3.11 or newer, and a coding harness you are logged in to.
+You need git, Python 3.11 or newer, and a coding harness you are logged in to. GitHub's CLI, `gh` (`gh auth login`), is optional: bots use it only for a repository on GitHub, and a missing or expired login holds no bot.
 To run the board here you also need Python's `venv` module (on Debian and Ubuntu:
 `apt install python3-venv`).
 There is no Docker and nothing to sign up for. (To run the board in Docker
