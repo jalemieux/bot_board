@@ -70,7 +70,7 @@ To run the board here you also need Python's `venv` module (on Debian and Ubuntu
    ```
 
 **A Forgejo comes with a fresh install.** The plain line above, run on a machine with no board and no keeper yet, also
-sets up a Forgejo, as `install --forge` below does. It says first what it will install and, with a terminal, asks. To
+sets up a Forgejo, as `install --forge` below does. It says first what it will install and, with a terminal, asks (with no terminal it goes ahead). To
 install the board and the bots without one, add `--no-forge`. Running the line again on a machine that has a board, or
 `install board` or `install bots`, never adds a Forgejo. If a tool it needs is missing (Docker or the native
 Forgejo's `jq`, `openssl`, `curl`), it stops before starting anything and names `--no-forge`. Forgejo listens on

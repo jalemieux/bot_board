@@ -107,7 +107,7 @@ class ForgeInstall(unittest.TestCase):
         return self.log.read_text().splitlines()
 
     def started(self):
-        return [c for c in self.calls() if c != "docker compose version"]      # the preflight check starts nothing
+        return [c for c in self.calls() if c not in ("docker compose version", "docker info")]      # the preflight check starts nothing
 
     def test_one_line_brings_up_the_board_forgejo_the_wiring_and_a_first_bot_in_a_container(self):
         r = self.run_install("--containers", CLAUDE_CODE_OAUTH_TOKEN="sk-test", FORGEJO_HOST="box.example", BOT_BOARD_BIND_IP="100.64.0.9")
@@ -208,6 +208,15 @@ class ForgeInstall(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(oct((Path(self.tmp.name) / ".bot_board").stat().st_mode & 0o777), "0o700")
         self.assertEqual(oct(other.parent.stat().st_mode & 0o777), before, "the checkout's own parent is not touched")
+
+    def test_a_docker_that_does_not_answer_stops_the_install_before_it_writes_anything(self):      # #1173, gina
+        script(self.bin / "docker", '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n[ "$1" = info ] && exit 1\nexit 0\n')
+        r = self.run_install(BOT_BOARD_FORGE_DEFAULT="1", BOT_TTY="/nonexistent")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Docker does not answer", r.stderr)
+        self.assertIn("bot_board install --no-forge", r.stderr)
+        self.assertFalse(self.cfg.exists(), "no config written")
+        self.assertFalse(any("up -d" in c for c in self.calls()), "nothing was started")
 
     def test_the_consent_line_says_where_it_listens(self):      # #1173, jean
         for env, said in (({}, "It listens on this machine only."), ({"BOT_BOARD_BIND_IP": "100.64.0.9"}, "It listens on 100.64.0.9: anyone who can reach that address can reach it.")):

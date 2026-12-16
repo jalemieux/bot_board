@@ -162,7 +162,7 @@ done
 # The plain install brings a Forgejo with it on a fresh machine (#1173): no board and no keeper here yet, the whole set asked for, and
 # no Forgejo of your own named. A re-run, `install board`, `install bots` and `--no-forge` stay as they were.
 FORGE_DEFAULT=""
-if [ "$CMD" = install ] && [ -z "$FORGE$NO_FORGE" ] && { [ -z "$WHAT" ] || [ "$WHAT" = all ]; } && [ -z "${FORGE_ADDRESS:-}" ] && [ -z "${BOT_BOARD_FROM_SRC:-}" ] \
+if [ "$CMD" = install ] && [ -z "$FORGE$NO_FORGE" ] && { [ -z "$WHAT" ] || [ "$WHAT" = all ]; } && [ -z "${FORGE_ADDRESS:-}" ] && [ -z "${BOARD:-}" ] && [ -z "${BOT_BOARD_FROM_SRC:-}" ] \
    && [ ! -d "$DATA/venv" ] && [ ! -e "$HOME/.config/systemd/user/bot-board-keeper.service" ] && [ ! -e "$HOME/Library/LaunchAgents/com.bot-board.keeper.plist" ]; then
   FORGE=1; FORGE_DEFAULT=1
 fi
@@ -328,6 +328,8 @@ $hint
   fi
   [ -n "$native" ] || for c in $d jq openssl curl python3; do command -v "${c%% *}" >/dev/null || fdie "install --forge needs $c"; done
   [ -n "$native" ] || $d compose version >/dev/null 2>&1 || fdie "install --forge needs Docker with the Compose plugin ($d compose version)"
+  # `compose version` works with no daemon or no permission: ask the daemon before anything is written
+  [ -n "$native" ] || $d info >/dev/null 2>&1 || fdie "Docker does not answer ($d info fails): start it, or let your user use it (the docker group, or DOCKER=\"sudo docker\")"
   case $harness in claude|codex|opencode|copilot) ;; *) die "HARNESS: claude, codex, opencode or copilot" ;; esac
   forge_consent "$native"
   mkdir -p "$HOME/.bot_board"; chmod 700 "$HOME/.bot_board"      # where the Forgejo admin password is kept (deploy/forge-setup), whatever BOT_BOARD_SRC is

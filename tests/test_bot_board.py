@@ -56,7 +56,7 @@ class EntryPoint(unittest.TestCase):
         self.data = home / ".bot_board/board"
         self.cfg = home / ".config/bot_board"
         self.calls = home / "calls"
-        self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("BOT_")}, **GIT_ENV, "HOME": str(home),
+        self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("BOT_") and k != "BOARD"}, **GIT_ENV, "HOME": str(home),
                     "CALLS": str(self.calls), "PATH": f"{home / 'fakebin'}{os.pathsep}{os.environ['PATH']}"}
 
     def installed(self, board=True, bots=True):
@@ -292,6 +292,8 @@ class EntryPoint(unittest.TestCase):
         for part in ("board", "bots"):
             r, calls = self.run_bb("install", part, **both)
             self.assertNotIn("opposite", r.stderr, part)
+        r, calls = self.run_bb("install", BOARD="http://other-board:8080", **both)
+        self.assertNotIn("opposite", r.stderr, "a BOARD named: the bots join that board, no Forgejo here")
         self.installed()
         r, calls = self.run_bb("install", **both)
         self.assertNotIn("opposite", r.stderr, "a machine that has a board and a keeper is not given a Forgejo by a re-run")
