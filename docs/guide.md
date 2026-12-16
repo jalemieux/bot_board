@@ -69,6 +69,14 @@ To run the board here you also need Python's `venv` module (on Debian and Ubuntu
      | BOARD=http://<board-machine>:8080 bash -s -- install bots
    ```
 
+**A Forgejo comes with a fresh install.** The plain line above, run on a machine with no board and no keeper yet, also
+sets up a Forgejo, as `install --forge` below does. It says first what it will install and, with a terminal, asks (with no terminal it goes ahead). To
+install the board and the bots without one, add `--no-forge`. Running the line again on a machine that has a board, or
+`install board` or `install bots`, never adds a Forgejo. If a tool it needs is missing (Docker or the native
+Forgejo's `jq`, `openssl`, `curl`), it stops before starting anything and names `--no-forge`. Forgejo listens on
+127.0.0.1 unless you set `BOT_BOARD_BIND_IP` (`REQUIRE_SIGNIN_VIEW` is off: a public repository on it can be read by anyone who
+reaches port 3000).
+
 **With your own forge.** On Linux with Docker (and Compose,
 `jq` and `openssl`; your user must be able to run `docker` without `sudo`), one line runs
 the board and a [Forgejo](https://forgejo.org) beside it in Docker, wires the Forgejo to the

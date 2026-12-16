@@ -34,6 +34,9 @@
 #   update     pull the checkout (checked; rolled back if it fails), then restart the
 #              board, the keeper and, once idle, each bot on it: the one checkout alone
 #              does not move a running process
+#   install    on a machine with no board and no keeper yet (#1173), the same as install --forge: it says first what it installs
+#              and asks on a terminal. --no-forge is the plain install (board and bots, no Forgejo). A re-run on a machine that has
+#              a board, install board and install bots never add a Forgejo.
 #   install --forge   the whole fleet in one line: the board and a Forgejo beside it (in Docker when Docker is
 #              there, else a native Forgejo), the Forgejo wired to the board, and the keeper with a first bot that
 #              runs as you. With --containers the first bot's harness runs in a container instead (Docker with
@@ -139,7 +142,7 @@ if [ "$CMD" = repair ]; then repair_forge "$@"; exit $?; fi
 if [ "$CMD" = doctor ]; then [ -f "$SRC/deploy/doctor" ] || die "no checkout at $SRC: install first"; exec bash "$SRC/deploy/doctor" "$@"; fi
 # host-bots takes on, off or status (#1014): not a component, and it needs only the checkout
 if [ "$CMD" = host-bots ]; then [ -f "$SRC/deploy/host-bots" ] || die "no checkout at $SRC: install first"; exec bash "$SRC/deploy/host-bots" "${1:-status}"; fi
-WHAT=""; PURGE=""; FORGE=""; EXPOSE_ADDR=""; ALL_IFACES=""; PUBLIC_OK=""
+WHAT=""; PURGE=""; FORGE=""; NO_FORGE=""; EXPOSE_ADDR=""; ALL_IFACES=""; PUBLIC_OK=""
 if [ "$CMD" = expose ]; then       # expose <address> [--all-interfaces]: an address, not a component
   for a in "$@"; do
     case $a in --all-interfaces) ALL_IFACES=1 ;; --public) PUBLIC_OK=1 ;; -*) usage ;; *) [ -z "$EXPOSE_ADDR" ] || usage; EXPOSE_ADDR=$a ;; esac
@@ -148,12 +151,22 @@ if [ "$CMD" = expose ]; then       # expose <address> [--all-interfaces]: an add
 fi
 CONTAINERS=""
 for a in "$@"; do
-  case $a in board|bots|all) WHAT=$a ;; --purge) PURGE=1 ;; --forge) FORGE=1 ;;
+  case $a in board|bots|all) WHAT=$a ;; --purge) PURGE=1 ;; --forge) FORGE=1 ;; --no-forge) NO_FORGE=1 ;;
     --containers) CONTAINERS=1 ;; --no-containers) CONTAINERS=0 ;; *) usage ;; esac
 done
 [ -z "$CONTAINERS" ] || [ "$CMD" = install ] || die "--containers and --no-containers go with install; to change it later: bot_board containers"
 [ -z "$CONTAINERS" ] || export BOT_BOARD_CONTAINERS=$CONTAINERS
 [ -z "$FORGE" ] || [ "$CMD" = install ] || die "--forge goes with install"
+[ -z "$NO_FORGE" ] || [ "$CMD" = install ] || die "--no-forge goes with install"
+[ -z "$FORGE$NO_FORGE" ] || [ -z "$NO_FORGE" ] || [ -z "$FORGE" ] || die "--forge and --no-forge ask for opposite things: give one"
+# The plain install brings a Forgejo with it on a fresh machine (#1173): no board and no keeper here yet, the whole set asked for, and
+# no Forgejo of your own named. A re-run, `install board`, `install bots` and `--no-forge` stay as they were.
+FORGE_DEFAULT=""
+if [ "$CMD" = install ] && [ -z "$FORGE$NO_FORGE" ] && { [ -z "$WHAT" ] || [ "$WHAT" = all ]; } && [ -z "${FORGE_ADDRESS:-}" ] && [ -z "${BOARD:-}" ] && [ -z "${BOT_BOARD_FROM_SRC:-}" ] \
+   && [ ! -d "$DATA/venv" ] && [ ! -e "$HOME/.config/systemd/user/bot-board-keeper.service" ] && [ ! -e "$HOME/Library/LaunchAgents/com.bot-board.keeper.plist" ]; then
+  FORGE=1; FORGE_DEFAULT=1
+fi
+[ -z "${BOT_BOARD_FORGE_DEFAULT:-}" ] || FORGE_DEFAULT=1
 [ -z "$FORGE" ] || [ -z "$WHAT" ] || [ "$WHAT" = all ] || die "--forge installs the board, Forgejo and the bots together"
 case $CMD in
   install) WHAT=${WHAT:-all} ;;
@@ -180,7 +193,7 @@ if [ "$CMD" = install ] && [ -z "${BOT_BOARD_FROM_SRC:-}" ]; then
     git -C "$SRC" pull -q --ff-only || say "could not pull $SRC: installing from it as it is"
   fi
   [ -f "$SRC/bin/bot_board" ] || die "$SRC is too old to have bin/bot_board and could not be pulled: update it by hand (git -C $SRC pull)"
-  exec env BOT_BOARD_SRC="$SRC" BOT_BOARD_DIR="$DATA" BOT_BOARD_FROM_SRC=1 bash "$SRC/bin/bot_board" "$CMD" "$WHAT" ${FORGE:+--forge}
+  exec env BOT_BOARD_SRC="$SRC" BOT_BOARD_DIR="$DATA" BOT_BOARD_FROM_SRC=1 ${FORGE_DEFAULT:+BOT_BOARD_FORGE_DEFAULT=1} bash "$SRC/bin/bot_board" "$CMD" "$WHAT" ${FORGE:+--forge}
 fi
 # which components this command acts on
 BOARD_ON=""; BOTS_ON=""
@@ -266,6 +279,25 @@ quietly() {
   local log rc=0 label=$1; shift; log_ready; log=$(install_log); echo "--- $label" >> "$log"
   "$@" >> "$log" 2>&1 || { rc=$?; tail -n 20 "$log" >&2; return $rc; }
 }
+# a stop of the Forgejo install names the way to the plain one when the Forgejo was not asked for by name (#1173)
+fdie() { die "$1${BOT_BOARD_FORGE_DEFAULT:+
+  A Forgejo comes with a fresh install. To install the board and the bots without one: bot_board install --no-forge}"; }
+# what a Forgejo install puts on this machine, said before anything starts; when it came by default and a person is at a terminal, they are asked
+forge_consent() {
+  local native=$1 what ans addr listens tty=${BOT_TTY:-/dev/tty}
+  [ -n "${BOT_BOARD_FORGE_DEFAULT:-}" ] || return 0
+  if [ -n "$native" ]; then
+    if [ "$(uname -s)" = Darwin ]; then what="Forgejo from Homebrew (brew install forgejo), run as you under ~/.bot_board/forgejo"
+    else what="a pinned Forgejo binary, fetched from codeberg.org and checked against a checksum, run as you under ~/.bot_board/forgejo"; fi
+  else what="a Forgejo container (an image pulled from codeberg.org), beside the board in Docker"; fi
+  if [ -n "$native" ]; then addr=${FORGEJO_BIND:-127.0.0.1}; else addr=${BOT_BOARD_BIND_IP:-127.0.0.1}; fi
+  case $addr in 127.*|localhost|::1) listens="It listens on this machine only." ;; *) listens="It listens on $addr: anyone who can reach that address can reach it." ;; esac
+  say "this install also sets up a Forgejo for your repositories: $what. $listens Without it: bot_board install --no-forge"
+  if { exec 3<"$tty"; } 2>/dev/null; then
+    printf 'bot_board: go ahead? [Y/n] ' >&2; read -r ans <&3 || ans=; exec 3<&-
+    case $ans in [Nn]|[Nn][Oo]) die "nothing was installed. To install without a Forgejo: bot_board install --no-forge" ;; esac
+  fi
+}
 forge_install() {
   local d=${DOCKER:-docker} api=http://127.0.0.1:${PORT:-8080} human=${HANDLE:-$(id -un)} harness=${HARNESS:-claude}
   local tok i _pair native= contain=
@@ -278,21 +310,29 @@ forge_install() {
     contain=1
   fi
   if [ -n "$native" ]; then
-    d=; for c in jq openssl curl python3; do command -v $c >/dev/null || die "install --forge needs $c$([ "$(uname -s)" != Darwin ] || echo " (brew install $c)")"; done
+    d=; for c in jq openssl curl python3; do command -v $c >/dev/null || fdie "install --forge needs $c$([ "$(uname -s)" != Darwin ] || echo " (brew install $c)")"; done
   fi
   if [ -z "$contain" ]; then
     # an earlier install wrote BOT_RUNTIME (it found Docker, #652) and uninstall without --purge keeps it (#813)
-    grep -qs '^BOT_RUNTIME=' "$CFG_FILE" && die "this machine is set to run its bots in containers (the line BOT_RUNTIME in $CFG_FILE, left by an earlier install).
-  To keep your bots in containers, add --containers: bot_board install --forge --containers
-  Without it this install runs the bots on the machine itself, with your user's access, and it will not change that setting for you.
+    if grep -qs '^BOT_RUNTIME=' "$CFG_FILE"; then
+      if [ -n "$native" ]; then hint="  This install runs Forgejo without Docker, so its bots run on the machine itself too, with your user's access; it will not change that setting for you."
+      else hint="  To keep your bots in containers, add --containers: bot_board install --forge --containers
+  Without it this install runs the bots on the machine itself, with your user's access, and it will not change that setting for you."; fi
+      fdie "this machine is set to run its bots in containers (the line BOT_RUNTIME in $CFG_FILE, left by an earlier install).
+$hint
   To run the bots as you, change the setting first: run  bot_board containers  and answer no, then run the install again.
   Or remove everything first with: bot_board uninstall all --purge"
+    fi
     if [ -n "$native" ]; then note "native install ($([ "$(uname -s)" = Darwin ] && echo "a Mac, Forgejo from Homebrew" || { [ "${FORGE_NATIVE:-}" = 1 ] && echo "FORGE_NATIVE=1" || echo "no Docker found"; })): the bots will run as you, with your user's access, not in containers"
     else note "the bots will run as you, with your user's access, not in containers (--containers puts them in containers)"; fi
   fi
-  [ -n "$native" ] || for c in $d jq openssl curl python3; do command -v "${c%% *}" >/dev/null || die "install --forge needs $c"; done
-  [ -n "$native" ] || $d compose version >/dev/null 2>&1 || die "install --forge needs Docker with the Compose plugin ($d compose version)"
+  [ -n "$native" ] || for c in $d jq openssl curl python3; do command -v "${c%% *}" >/dev/null || fdie "install --forge needs $c"; done
+  [ -n "$native" ] || $d compose version >/dev/null 2>&1 || fdie "install --forge needs Docker with the Compose plugin ($d compose version)"
+  # `compose version` works with no daemon or no permission: ask the daemon before anything is written
+  [ -n "$native" ] || $d info >/dev/null 2>&1 || fdie "Docker does not answer ($d info fails): start it, or let your user use it (the docker group, or DOCKER=\"sudo docker\")"
   case $harness in claude|codex|opencode|copilot) ;; *) die "HARNESS: claude, codex, opencode or copilot" ;; esac
+  forge_consent "$native"
+  mkdir -p "$HOME/.bot_board"; chmod 700 "$HOME/.bot_board"      # where the Forgejo admin password is kept (deploy/forge-setup), whatever BOT_BOARD_SRC is
   printf '%s' "$human" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$' || die "HANDLE ($human): letters, digits, dot, dash, underscore; 2 to 32 characters"
   # 1. the board and Forgejo
   if [ -n "$native" ]; then

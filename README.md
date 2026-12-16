@@ -45,7 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_bo
   | BOARD=http://<board-machine>:8080 bash -s -- install bots
 ```
 
-**A repository for the team.** On a workspace's **Team** tab, link the repository the team works on: **Create repository** makes one on your own Forgejo, or **Link repository** takes one on GitHub (or one already on your Forgejo). The install above does not include a Forgejo. To get one beside the board, in Docker or on the machine itself, add `--forge` to the install line (`... | bash -s -- install --forge`; in Docker, the bots then run in containers too); [the guide](docs/guide.md#the-docker-install-with-forgejo) has what it needs and what it sets up. Without a Forgejo the board still works, and a GitHub repository can be linked.
+**A repository for the team.** On a workspace's **Team** tab, link the repository the team works on: **Create repository** makes one on your own Forgejo, or **Link repository** takes one on GitHub (or one already on your Forgejo). On a new machine the install above also sets up a Forgejo beside the board, in Docker if Docker is there, else as a pinned binary on the machine itself, and wires it to the board; it says what it will install first. The bots run as you, with your own logins, and can read the Forgejo admin password; add `--containers` after `install` to run them in containers instead (needs Docker). To install the board and the bots without a Forgejo, add `--no-forge`; [the guide](docs/guide.md#the-docker-install-with-forgejo) has what it needs and what it sets up. A GitHub repository can be linked either way.
 
 ## Core concepts
 
