@@ -34,9 +34,10 @@
 #   update     pull the checkout (checked; rolled back if it fails), then restart the
 #              board, the keeper and, once idle, each bot on it: the one checkout alone
 #              does not move a running process
-#   install --forge   the whole fleet in containers, in one line: the board and a Forgejo beside it in
-#              Docker, the Forgejo wired to the board, and the keeper with a first bot whose harness runs
-#              in a container too. Needs Linux, Docker with Compose, jq and openssl (docs in docs/guide.md)
+#   install --forge   the whole fleet in one line: the board and a Forgejo beside it (in Docker when Docker is
+#              there, else a native Forgejo), the Forgejo wired to the board, and the keeper with a first bot that
+#              runs as you. With --containers the first bot's harness runs in a container instead (Docker with
+#              Compose; docs in docs/guide.md). Needs jq, openssl and curl
 #   uninstall  stop it and remove its service. Data stays: the board's database
 #              (~/.bot_board/board) and the bots' identities and sessions
 #              (~/.config/bot_board). --purge removes those too, and the checkout once
@@ -48,8 +49,8 @@
 # board run here says which commit it runs, so the keeper next to it never runs ahead.
 #
 # --forge env: HANDLE (your handle on the board and on Forgejo, default your user name), HARNESS (the first
-# bot's, default claude; its image is built here), CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`; set
-# on the board as a fleet secret so the container bot is logged in), FORGEJO_HOST and BOT_BOARD_BIND_IP
+# bot's, default claude; with --containers its image is built here), CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`; set
+# on the board as a fleet secret, which a container bot needs to be logged in), FORGEJO_HOST and BOT_BOARD_BIND_IP
 # (the names in .env.example; default localhost and 127.0.0.1), DOCKER (default docker; `sudo docker`).
 # Env: BOT_BOARD_SRC (the checkout, default ~/.bot_board/src), BOT_BOARD_DIR (the board's
 # data, default ~/.bot_board/board), BOT_BOARD_REPO and BOT_BOARD_REF (where the checkout
@@ -207,7 +208,7 @@ open_signed_in() {
 }
 
 # install --forge: the board and Forgejo in Docker, the Forgejo wired to the board, and the keeper with a
-# first bot that runs in a container (BOT_RUNTIME=docker). On Linux a container reaches the board on 127.0.0.1
+# first bot that runs as you; with --containers (BOT_BOARD_CONTAINERS=1) it runs in a container (BOT_RUNTIME=docker). On Linux a container reaches the board on 127.0.0.1
 # through host networking; on a Mac, which has none, it reaches it as the host (#673), and the Docker path is
 # asked for with FORGE_DOCKER=1 (#815). Every step is safe to run again.
 # Without Docker, or with FORGE_NATIVE=1, the same line runs the board (run.sh) and a pinned Forgejo
@@ -228,7 +229,7 @@ forge_native() {
 # The block that ends `install --forge` (#769): the plain install's block with Forgejo in it: where it is, how to reach it and sign in
 # (the path of the password file, never the password), and how to manage it. The bots' reach stays on the screen (#670).
 forge_summary() {
-  local api=$1 human=$2 native=$3 harness=$4 forgejo where first=1
+  local api=$1 human=$2 native=$3 harness=$4 contain=${5:-} forgejo where first=1
   add() { if [ -n "$first" ]; then printf '  Installed: %s\n' "$1"; first=; else printf '             %s\n' "$1"; fi; }
   echo "bot_board is up at $api"
   add "the board, in $(tilde "$DATA") (data: board.db, back it up; log: board.log)"
@@ -237,17 +238,17 @@ forge_summary() {
     [ -n "$forgejo" ] || forgejo="not answering yet: run $(tilde "$SRC")/deploy/forgejo-native status"
     add "Forgejo: $forgejo (in $(tilde "$FORGEJO_HOME"); sign in as $human, password in ~/.bot_board/forgejo-admin-password; the board has its address as FORGEJO_URL)"
     add "manage it with $(tilde "$(dirname "$SRC")")/bot_board stop|start board, or $(tilde "$SRC")/deploy/forgejo-native status"
-    where="run as you, with your user's access, so they can read Forgejo's admin password; a container install keeps them out of it"
   else
     add "Forgejo: http://${FORGEJO_HOST:-localhost}:3000 (in Docker; sign in as $human, password in ~/.bot_board/forgejo-admin-password; the board has its address as FORGEJO_URL)"
     add "manage it with docker compose in $(tilde "$SRC")"
-    where="run in a container (they share this machine's network, so they can reach any service on 127.0.0.1)"
   fi
+  if [ -n "$contain" ]; then where="run in a container (they share this machine's network, so they can reach any service on 127.0.0.1)"
+  else where="run as you, with your user's access, so they can read Forgejo's admin password; --containers keeps them out of it"; fi
   add "a keeper (log: keeper.log) and a default bot, $harness, which starts within a minute"
   add "the bots $where"
   echo "  Runs:      in the background until you stop it or restart this machine"
   echo "  Manage:    $(tilde "$(dirname "$SRC")")/bot_board status|stop|restart|update|uninstall"
-  if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ "$harness" = claude ]; then
+  if [ -n "$contain" ] && [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ "$harness" = claude ]; then
     echo "  Needs:     a claude login: set CLAUDE_CODE_OAUTH_TOKEN on $api/configuration (make it with claude setup-token), and the bot starts by itself"
   fi
   echo
@@ -267,18 +268,26 @@ quietly() {
 }
 forge_install() {
   local d=${DOCKER:-docker} api=http://127.0.0.1:${PORT:-8080} human=${HANDLE:-$(id -un)} harness=${HARNESS:-claude}
-  local tok i _pair native=
+  local tok i _pair native= contain=
   [ "${FORGE_DOCKER:-}" != 1 ] || [ "${FORGE_NATIVE:-}" != 1 ] || die "FORGE_DOCKER=1 and FORGE_NATIVE=1 ask for opposite things: set one"
   [ "${FORGE_DOCKER:-}" != 1 ] || command -v "${d%% *}" >/dev/null 2>&1 || die "FORGE_DOCKER=1 needs Docker ($d is not installed)"
   ! forge_native || native=1
+  # the bots run as you unless --containers asks for containers, which need Docker (#1173)
+  if [ "${BOT_BOARD_CONTAINERS:-}" = 1 ]; then
+    [ -z "$native" ] || die "--containers needs Docker, and this install runs Forgejo without it: install Docker, or leave --containers out so the bots run as you"
+    contain=1
+  fi
   if [ -n "$native" ]; then
     d=; for c in jq openssl curl python3; do command -v $c >/dev/null || die "install --forge needs $c$([ "$(uname -s)" != Darwin ] || echo " (brew install $c)")"; done
+  fi
+  if [ -z "$contain" ]; then
     # an earlier install wrote BOT_RUNTIME (it found Docker, #652) and uninstall without --purge keeps it (#813)
     grep -qs '^BOT_RUNTIME=' "$CFG_FILE" && die "this machine is set to run its bots in containers (the line BOT_RUNTIME in $CFG_FILE, left by an earlier install).
-  This install runs Forgejo and the bots on the machine itself, with your user's access, and it will not change that setting for you.
+  This install runs the bots on the machine itself, with your user's access, and it will not change that setting for you (--containers keeps the bots in containers).
   To go on and run the bots as you, change the setting first: run  bot_board containers  and answer no, then run the install again.
   Or remove everything first with: bot_board uninstall all --purge"
-    note "native install ($([ "$(uname -s)" = Darwin ] && echo "a Mac, Forgejo from Homebrew" || { [ "${FORGE_NATIVE:-}" = 1 ] && echo "FORGE_NATIVE=1" || echo "no Docker found"; })): the bots will run as you, with your user's access, not in containers"
+    if [ -n "$native" ]; then note "native install ($([ "$(uname -s)" = Darwin ] && echo "a Mac, Forgejo from Homebrew" || { [ "${FORGE_NATIVE:-}" = 1 ] && echo "FORGE_NATIVE=1" || echo "no Docker found"; })): the bots will run as you, with your user's access, not in containers"
+    else note "the bots will run as you, with your user's access, not in containers (--containers puts them in containers)"; fi
   fi
   [ -n "$native" ] || for c in $d jq openssl curl python3; do command -v "${c%% *}" >/dev/null || die "install --forge needs $c"; done
   [ -n "$native" ] || $d compose version >/dev/null 2>&1 || die "install --forge needs Docker with the Compose plugin ($d compose version)"
@@ -317,8 +326,8 @@ forge_install() {
   quietly "forge-setup" env BOARD=$api BOARD_HUMAN_TOKEN=$tok FORGE=http://127.0.0.1:3000 COMPOSE="$d compose --profile forge" bash "$SRC/deploy/forge-setup" \
     || die "forge-setup failed; run it again from $SRC once the cause is gone"
   fi
-  # 3. the first bot's harness runs in a container: an image of its own, built here, and its login
-  if [ -z "$native" ]; then
+  # 3. with --containers the first bot's harness runs in a container: an image of its own, built here, and its login
+  if [ -n "$contain" ]; then
   note "building the $harness image for the bots' containers"
   quietly "harness image" $d build --build-arg "HARNESS=$harness" -f "$SRC/deploy/harness.Dockerfile" -t "localhost/jac/bot_board-harness-$harness:latest" "$SRC" \
     || die "the $harness image did not build"
@@ -330,11 +339,11 @@ forge_install() {
       -H @<(printf 'Authorization: Bearer %s\n' "$tok") -H 'Content-Type: application/json' --data @- >/dev/null \
       && note "the claude token is set on the board as a fleet secret"
   fi
-  # 4. the keeper, with the box setting that puts every bot in a container
+  # 4. the keeper; with --containers, the box setting that puts every bot in a container
   mkdir -p "$(dirname "$CFG_FILE")"; chmod 700 "$(dirname "$CFG_FILE")"; touch "$CFG_FILE"
   _pair=KEEPER_DEFAULT_BOT:$harness
   # a Linux container reaches the board on the host network; a Mac's reaches it as the host, which the runner does by itself (#673)
-  [ -n "$native" ] || _pair="BOT_RUNTIME:docker $([ "$(uname -s)" = Darwin ] || echo BOT_CONTAINER_HOST_NETWORK:1) BOT_HARNESS_REGISTRY:localhost $_pair"
+  [ -z "$contain" ] || _pair="BOT_RUNTIME:docker $([ "$(uname -s)" = Darwin ] || echo BOT_CONTAINER_HOST_NETWORK:1) BOT_HARNESS_REGISTRY:localhost $_pair"
   for _pair in $_pair; do
     { grep -v "^${_pair%%:*}=" "$CFG_FILE" || true; printf '%s="%s"\n' "${_pair%%:*}" "${_pair#*:}"; } > "$CFG_FILE.new" && mv "$CFG_FILE.new" "$CFG_FILE"
   done
@@ -345,7 +354,7 @@ forge_install() {
     printf '%s\n' "$_doc" >&2
     echo "bot_board: the Forgejo is not fully wired into the board: bot_board doctor shows what, bot_board repair forge fixes it" >&2
   fi
-  forge_summary "$api" "$human" "$native" "$harness"
+  forge_summary "$api" "$human" "$native" "$harness" "$contain"
 }
 
 # The one block that ends `bot_board install` (#766): what was installed, how it runs, how to manage it, and the next step.

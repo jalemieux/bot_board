@@ -110,7 +110,7 @@ class ForgeInstall(unittest.TestCase):
         return [c for c in self.calls() if c != "docker compose version"]      # the preflight check starts nothing
 
     def test_one_line_brings_up_the_board_forgejo_the_wiring_and_a_first_bot_in_a_container(self):
-        r = self.run_install(CLAUDE_CODE_OAUTH_TOKEN="sk-test", FORGEJO_HOST="box.example", BOT_BOARD_BIND_IP="100.64.0.9")
+        r = self.run_install("--containers", CLAUDE_CODE_OAUTH_TOKEN="sk-test", FORGEJO_HOST="box.example", BOT_BOARD_BIND_IP="100.64.0.9")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         calls = "\n".join(self.calls())
         self.assertIn("docker compose --profile forge up -d --build", calls)
@@ -135,9 +135,37 @@ class ForgeInstall(unittest.TestCase):
         self.assertIn("FORGEJO_HOST=box.example", env)
         self.assertNotIn("127.0.0.1", env, "the old bind address is replaced, not kept beside the new one")
 
+    def test_with_docker_the_bots_still_run_as_you_unless_containers_is_asked_for(self):      # #1173
+        r = self.run_install(CLAUDE_CODE_OAUTH_TOKEN="sk-test")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        calls = "\n".join(self.calls())
+        self.assertIn("docker compose --profile forge up -d --build", calls, "Forgejo is in Docker when Docker is there")
+        self.assertNotIn("docker build", calls, "no harness image: the bots are not in containers")
+        config = self.cfg.read_text()
+        for line in ("BOT_RUNTIME", "BOT_CONTAINER_HOST_NETWORK", "BOT_HARNESS_REGISTRY"):
+            self.assertNotIn(line, config)
+        self.assertIn('KEEPER_DEFAULT_BOT="claude"', config)
+        block = r.stdout[r.stdout.index("bot_board is up at"):]
+        self.assertIn("the bots run as you, with your user's access, so they can read Forgejo's admin password; --containers keeps them out of it", block)
+        self.assertNotIn("Needs:", block, "a bot that runs as you uses your login, not CLAUDE_CODE_OAUTH_TOKEN")
+
+    def test_a_box_set_up_for_docker_stops_a_docker_forge_install_that_runs_the_bots_as_you(self):
+        self.cfg.parent.mkdir(parents=True); self.cfg.write_text('BOT_RUNTIME="docker"\n')
+        r = self.run_install()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("set to run its bots in containers", r.stderr)
+        self.assertEqual(self.cfg.read_text(), 'BOT_RUNTIME="docker"\n')
+        self.assertEqual(self.started(), [], "nothing was started")
+
+    def test_containers_without_docker_stops_before_anything_starts(self):
+        r = self.native("--containers")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--containers needs Docker", r.stderr)
+        self.assertEqual(self.calls(), [], "nothing was started")
+
     def test_a_mac_uses_docker_only_when_asked_and_then_without_host_networking(self):      # #815
         script(self.bin / "uname", "#!/bin/sh\necho Darwin\n")
-        r = self.run_install(FORGE_DOCKER="1", CLAUDE_CODE_OAUTH_TOKEN="sk-test")
+        r = self.run_install("--containers", FORGE_DOCKER="1", CLAUDE_CODE_OAUTH_TOKEN="sk-test")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         calls = "\n".join(self.calls())
         self.assertIn("docker compose --profile forge up -d --build", calls, "a Mac that asks for Docker gets the Docker install")
@@ -159,11 +187,11 @@ class ForgeInstall(unittest.TestCase):
         self.assertIn("ask for opposite things", r.stderr)
         self.assertEqual(self.started(), [])
 
-    def native(self, **env):
+    def native(self, *extra, **env):
         script(self.src / "run.sh", FAKE_RUN)
         script(self.src / "deploy" / "forgejo-native", FAKE_NATIVE)
         script(self.src / "deploy" / "forge-setup", "#!/bin/sh\necho \"forge-setup BOARD=$BOARD TOKEN=$BOARD_HUMAN_TOKEN FORGE=$FORGE BIN=$FORGEJO_BIN\" >> \"$FAKE_LOG\"\n")
-        return self.run_install(**{"FORGE_NATIVE": "1", **env})
+        return self.run_install(*extra, **{"FORGE_NATIVE": "1", **env})
 
     def test_without_docker_the_board_and_a_native_forgejo_are_wired_and_the_bots_run_as_you(self):
         r = self.native()
@@ -324,14 +352,14 @@ class ForgeInstall(unittest.TestCase):
                          "the invite code is on curl's standard input, not in its arguments (#819)")
 
     def test_running_it_again_does_not_double_the_config(self):
-        self.run_install()
-        self.run_install()
+        self.run_install("--containers")
+        self.run_install("--containers")
         config = self.cfg.read_text()
         self.assertEqual(config.count("BOT_RUNTIME="), 1)
         self.assertEqual((self.src / ".env").read_text().count("BOT_BOARD_BIND_IP="), 1)
 
     def test_another_harness_is_built_and_chosen(self):
-        r = self.run_install(HARNESS="codex")
+        r = self.run_install("--containers", HARNESS="codex")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("HARNESS=codex", "\n".join(self.calls()))
         self.assertIn('KEEPER_DEFAULT_BOT="codex"', self.cfg.read_text())
@@ -360,8 +388,8 @@ class ForgeInstall(unittest.TestCase):
         self.assertEqual([l for l in before if "starting the board and Forgejo" not in l and "open this link once" not in l], [])
 
     def test_the_docker_install_block_names_forgejo_in_docker_and_the_bots_reach(self):
-        self.assertEqual(self.run_install().returncode, 0)
-        r = self.run_install()
+        self.assertEqual(self.run_install("--containers").returncode, 0)
+        r = self.run_install("--containers")
         block = r.stdout[r.stdout.index("bot_board is up at"):]
         self.assertIn("Forgejo: http://localhost:3000 (in Docker; sign in as ada, password in ~/.bot_board/forgejo-admin-password", block)
         self.assertIn("the bots run in a container (they share this machine's network, so they can reach any service on 127.0.0.1)", block)
