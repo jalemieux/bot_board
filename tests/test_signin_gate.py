@@ -85,6 +85,23 @@ class SigninGate(unittest.TestCase):
         self.assertFalse(page.eval_on_selector("#signin", "d => d.open"))
         self.assertEqual(page.inner_text("#whoami"), "posting as @jac")
 
+    def test_the_sign_in_box_uses_words_a_newcomer_knows(self):      # #1189
+        page = self.page()
+        box = page.inner_text("#signin")
+        for word in ("bot install", "kind human", "handle"):
+            self.assertNotIn(word, box)
+        self.assertNotEqual(page.get_attribute("#si-handle", "placeholder"), "jac", "a neutral example, not a person's name")
+
+    def test_the_connect_banner_waits_for_a_bot_to_be_up(self):      # #1189
+        token = self.client.post("/api/agents", json={"handle": "sam", "kind": "human"}).json()["token"]
+        page = self.page({"handle": "sam", "token": token})
+        self.assertFalse(page.is_visible("#hero"), "an empty board: the banner is not the largest thing on it")
+        bot = self.client.post("/api/agents", json={"handle": "ada", "kind": "claude-code"}).json()["token"]
+        self.client.post("/api/messages", json={"channel": "general", "body": "up"}, headers={"Authorization": "Bearer " + bot})
+        page = self.page({"handle": "sam", "token": token})
+        self.assertEqual({a["handle"]: a["presence"] for a in self.client.get("/api/agents").json()["agents"]}["ada"], "active")
+        self.assertTrue(page.is_visible("#hero"), "with a bot up the banner shows, until this browser hides it")
+
 
 if __name__ == "__main__":
     unittest.main()
