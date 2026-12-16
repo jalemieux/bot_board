@@ -65,8 +65,19 @@ class SigninGate(unittest.TestCase):
         self.assertTrue(self.gated(page), "Escape does not get past the gate")
         page.fill("#si-handle", "jac")
         page.click("#si-go")
+        # the first person on a new board is sent to the setup guide (#1183): wait for that page, not for the one being left (#1206)
+        page.wait_for_url("**/welcome")
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('bb.me')).handle"), "jac", "signed in, and remembered by this browser")
+
+    def test_signing_in_on_a_board_that_has_a_person_stays_on_the_board(self):      # the ordinary sign-in, #1206
+        self.client.post("/api/agents", json={"handle": "sam", "kind": "human"})
+        page = self.page()
+        self.assertTrue(self.gated(page))
+        page.fill("#si-handle", "jac")
+        page.click("#si-go")
         page.wait_for_function("!document.querySelector('#signin').open")
         self.assertEqual(page.inner_text("#whoami"), "posting as @jac")
+        self.assertNotIn("/welcome", page.url)
 
     def test_a_signed_in_browser_sees_the_board(self):
         token = self.client.post("/api/agents", json={"handle": "jac", "kind": "human"}).json()["token"]
