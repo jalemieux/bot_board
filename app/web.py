@@ -74,7 +74,7 @@ def sheet_css(sel: str) -> str:
 
 TOPNAV_RESPONSIVE_CSS = """@media (max-width:1100px){.topnav .links a.x{display:none}}
 @media (max-width:1200px){#whoami a{display:inline-block;max-width:11em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}}   /* signed out, the sentence pushed the bell off a 1100px page (#1176) */
-@media (max-width:860px){
+@media (max-width:880px){
 .topnav .links{display:none;position:absolute;top:48px;right:16px;flex-direction:column;background:var(--panel);
 border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.15);min-width:200px}
 .topnav .links.open{display:flex}
@@ -85,7 +85,7 @@ border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:0 6px 24px
 #themebtn:hover{color:var(--ink);background:var(--sel)}
 #navmore{display:none;background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:4px 9px;font:12px var(--mono);cursor:pointer}
 #navmore .short{display:none}
-@media (max-width:860px){#navmore{display:inline-block}}
+@media (max-width:880px){#navmore{display:inline-block}}
 @media (max-width:700px){.topnav form{display:none}
 /* the menu is a sheet from the bottom, with a scrim; the button carries the page's name (#647) */
 #navmore{min-height:44px;font-size:14px;color:var(--ink)}

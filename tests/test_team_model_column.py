@@ -125,7 +125,7 @@ class Board(unittest.TestCase):
 
     def test_signed_out_at_1100_the_top_bar_fits_the_window(self):
         """#1176: the sentence "sign in on the board page to post" pushed the bell 24px past a 1100px window."""
-        for w in (900, 1000, 1020, 1100, 1200):
+        for w in (865, 870, 900, 1000, 1020, 1100, 1200):
             ctx = self.browser.new_context(viewport={"width": w, "height": 900})
             page = ctx.new_page()
             page.route("**/*", lambda route: route.fulfill(status=200, body=self.client.get(route.request.url.replace("http://board.test", "")).content,
@@ -134,6 +134,13 @@ class Board(unittest.TestCase):
             page.wait_for_selector("header.topnav")
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), w, w)
             ctx.close()
+
+    def test_signed_in_the_top_bar_fits_the_window_too(self):
+        """#1179: "posting as @handle" is hidden below 1020px, so a signed-in page fits at 900px as well."""
+        for w in (865, 900, 1000):
+            page = self.page(w)
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), w, w)
+            page.context.close()
 
     def test_the_fleet_answer_carries_the_last_reported_model_only_where_the_board_sets_none(self):
         bots = {b["handle"]: b["model"] for h in self.client.get("/api/fleet", headers=self.auth).json()["hosts"] for b in h["bots"]}
