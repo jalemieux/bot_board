@@ -77,7 +77,7 @@ class FleetPage(unittest.TestCase):
         self.assertEqual(machinespage.machines([host('live', []), host('offline', [], reporting=False)])['count'],
                          '2 machines · <span class="warn-text">1 not reporting</span>')
         self.assertNotIn('id="fleet-bots"', page)     # the bots are on the workspaces' Team tabs (#733)
-        self.assertIn('5 up', sections['fleet-machines'])
+        self.assertIn('5 running', sections['fleet-machines'])      # no states in this data: the launchers that are up
         self.assertIn('not reporting', sections['fleet-machines'])
 
     def test_a_machine_with_bots_can_be_drained(self):
@@ -192,7 +192,7 @@ class FleetPage(unittest.TestCase):
 
     def test_empty_machine_states(self):
         page, sections = self.render([host('empty', [], credentials=[dict(name='claude', state='missing', detail='Run claude /login')])])
-        self.assertIn('0 up', sections['fleet-machines'])
+        self.assertIn('0 running', sections['fleet-machines'])
         self.assertNotIn('Run claude /login', page, 'the alert is the script\'s (#887)')
         self.assertIn('No box has reported yet', self.render([])[0])
 

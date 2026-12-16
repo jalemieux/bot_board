@@ -986,7 +986,9 @@ def bot_state(b: dict, reporting: bool = True) -> dict:
         return out("out of usage", "out of usage", health)
     if up:
         words = f"working on {doing}" if doing else "working" if st.startswith("running") else "waiting for work"
-        # a failed last run is worth seeing, but the bot still takes the next message
+        # a failed last run is worth seeing, but the bot still takes the next message; the words say it too, not only the drawer (#1182)
+        if health:
+            words += ", last run failed"
         return out("failing" if health else "working" if st.startswith("running") else "waiting", words, health, True)
     return out("stopped", "stopped" if st != "moved" else "moved to another box", problem)
 

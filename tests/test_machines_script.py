@@ -45,7 +45,7 @@ class MachinesScript(unittest.TestCase):
         first, second = html.split('<tr id="box-b2">')
         self.assertIn('data-label="load" data-sort="1.125"', first)
         self.assertIn('data-label="memory" data-sort="0.75"', first)
-        self.assertIn('data-label="bots" class="nw" data-sort="1"', first, 'a stopped bot is not up')
+        self.assertIn('data-label="bots" data-sort="1"', first, 'a stopped bot is not up')
         self.assertIn('data-label="logins" data-sort="1"', first, 'how many of its logins are in trouble')
         self.assertIn('data-label="status" class="nw" data-sort="0"', second)
         self.assertIn('data-label="load" data-sort="-1"', second)

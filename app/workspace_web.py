@@ -10,7 +10,7 @@ the board page, #660) are built as HTML with every value escaped.
 """
 from __future__ import annotations
 
-from .web import shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, AGO_JS, DIFF_JS, DIFF_CSS
+from .web import COUNT_JS, shell, sheet_css, WS_SWITCHER_JS, URL_END_JS, AGO_JS, DIFF_JS, DIFF_CSS
 from .workspace_routines_web import ROUTINES_CSS, ROUTINES_JS
 from .work_web import WORK_CSS, WORK_JS
 
@@ -812,6 +812,7 @@ function agreementCard(w, doc) {
   return h('section', null, h('h2', null, 'Team agreement', h('small', {text: 'revision ' + doc.revision + (doc.author ? ', last edited by ' + doc.author : '') + (doc.created_at ? ', ' + doc.created_at.slice(0, 10) : '')})), box, more);
 }
 /*AGO*/
+/*COUNT*/
 // A modal dialog: a title, some nodes, buttons. Escape and the Cancel button close it, and focus returns to what opened it.
 function dialog(title, nodes, buttons) {
   var opener = document.activeElement, ov = h('div', {'class': 'ovl'}), box = h('div', {'class': 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dlgt'});
@@ -1228,7 +1229,8 @@ function drawer(b, up, ctx) {
 }
 // Whether a bot's launcher is alive: the board's word for it is `waiting` (idle) or `running` (a run in progress), as fleet.UP says.
 // A bot that waits for work is up, so it offers stop and restart, not start.
-function botUp(b) { return !!(b.state && b.state.up); }      // the board says what up means: fleet.bot_state
+function botUp(b) { return !!(b.state && b.state.up); }
+function botWorks(b) { return !!(b.state && b.state.can_work); }      // what the header's count counts (#1182)
 function botRows(bots, ctx) {
   return bots.map(function (b) {
     var st = b.state || {}, up = botUp(b);
@@ -1434,11 +1436,13 @@ function rolesView(w, roles, hosts, reload) {
   var mgr = managerNote(w, mine, reporting, ctx, roles);
   if (mgr) sec.appendChild(mgr);
   var seen = {};
+  // "running" is what the header counts: a bot that would take a message now (fleet.bot_state's can_work). One whose launcher is up and
+  // cannot work (no login, out of usage, waiting on its machine) is named by why, and one stopped is stopped (#1182).
   var group = function (title, profile, bots, note, role) {
-    var run = bots.filter(isUp).length, stopped = bots.length - run;
-    var status = run ? run + ' running' + (stopped ? ', ' + stopped + ' stopped' : '') : bots.length ? 'none running, ' + stopped + ' stopped' : 'no bot deployed';
+    var tl = tally(bots, botWorks, function (b) { return botUp(b); }), run = tl.run;
+    var status = bots.length ? tl.text : 'no bot deployed';
     var head = h('div', {'class': 'rolehead'}, h('b', {text: title}), profile ? h('span', {'class': 'prof', text: 'profile ' + profile}) : null,
-      h('span', {'class': 'status ' + (run ? 'good' : 'bad'), text: status}), note ? h('span', {'class': 'sub', text: note}) : null);
+      h('span', {'class': 'status ' + (run && !tl.stuck ? 'good' : 'bad'), text: status}), note ? h('span', {'class': 'sub', text: note}) : null);
     if (role && role.exists && ctx.canAct) {
       var b = h('button', {type: 'button', 'class': 'quiet', text: '+ add', 'aria-label': 'Add a bot to ' + title}); b.addEventListener('click', function () { ctx.add(role); }); head.appendChild(b);
     }
@@ -1448,7 +1452,7 @@ function rolesView(w, roles, hosts, reload) {
   roles.forEach(function (r) {
     var bots = mine.filter(function (b) { return (b.profile || '').toLowerCase() === r.profile.toLowerCase(); });
     bots.forEach(function (b) { seen[b.handle] = 1; });
-    var up = bots.filter(isUp).length;
+    var up = bots.filter(botWorks).length;
     group(r.role, r.profile, bots, !r.exists ? 'this profile does not exist yet' : r.want > 1 || up > r.want ? 'expected ' + r.want + ', ' + up + ' running' : '', r);
   });
   var outside = mine.filter(function (b) { return !seen[b.handle]; });
@@ -1766,7 +1770,7 @@ WS_CSS += ROUTINES_CSS + DIFF_CSS + WORK_CSS
 _ANCHOR = "// The Team tab (#645): the agreement first"
 assert _ANCHOR in WS_JS, "the Routines tab joins the page script at this comment"
 WS_JS = WS_JS.replace(_ANCHOR, ROUTINES_JS + WORK_JS + _ANCHOR, 1)
-WS_JS = WS_JS.replace("/*AGO*/", AGO_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1)
+WS_JS = WS_JS.replace("/*AGO*/", AGO_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*DIFF*/", DIFF_JS, 1).replace("/*COUNT*/", COUNT_JS, 1)
 
 
 def workspaces_page(name: str) -> str:

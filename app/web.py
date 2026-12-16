@@ -1041,6 +1041,26 @@ function urlEnd(u){
 ESC_JS = r"""
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;'}[c]; }); }
 """
+# One count of a group of bots for the Team tab and the Machines page (#1182): "2 running, 1 waiting for a login, 1 stopped". Running is what the
+# header counts (a bot that would take a message now); then the reasons a bot is up and cannot work, always in this order; stopped last.
+# tally(bots, works, up, page) -> {run, stuck, text}; works(b) and up(b) say what each page counts; the Machines page (page true) leaves stopped bots out. Spliced at /*COUNT*/.
+COUNT_JS = r"""
+var STUCK_ORDER = [['needs login', 'waiting for a login'], ['needs you', 'waiting on its machine'], ['out of usage', 'out of usage'], ['at capacity', 'at capacity'], ['failing', 'failing'], ['starting', 'starting'], ['', 'not working']];
+function tally(bots, works, up, page) {
+  var run = 0, stopped = 0, n = {};
+  bots.forEach(function (b) {
+    if (works(b)) { run++; return; }
+    var st = (b.state || {}).state, key = '';
+    if (!up(b) && st !== 'starting') { stopped++; return; }
+    STUCK_ORDER.forEach(function (r) { if (r[0] && r[0] === st) key = r[0]; });
+    n[key] = (n[key] || 0) + 1;
+  });
+  var parts = [], stuck = 0;
+  STUCK_ORDER.forEach(function (r) { if (Object.prototype.hasOwnProperty.call(n, r[0])) { parts.push(n[r[0]] + ' ' + r[1]); stuck += n[r[0]]; } });
+  if (stopped && !page) parts.push(stopped + ' stopped');
+  return {run: run, stuck: stuck, text: (run || page ? run + ' running' : 'none running') + (parts.length ? ', ' + parts.join(', ') : '')};
+}
+"""
 # One "how long ago" for every page script (#1102), in the words the UI designer settled: "just now" under a minute, then "5 min ago", "3 h ago",
 # "2 d ago", and "—" when there is no time (the page knows only that it has none; a page that can say more keeps its own words beside it). `now` is
 # optional, for a page that draws from a fixed clock. Spliced at /*AGO*/.
@@ -2921,6 +2941,7 @@ HOST_WARNING = ("It can read every bot's token in ~/.config/bot_board, your home
 FLEET_ALERTS_JS = r'''
 // The alerts and the host banner of the fleet pages (#887, #918): the board builds them (app/fleet_alerts.py) and a human's GET /api/fleet
 // carries them; the render below only draws, building DOM and setting every value as text.
+/*COUNT*/
 function fleetUp(status) { status = String(status || ''); return status.indexOf('waiting') === 0 || status.indexOf('running') === 0; }
 /*AGO*/
 /*ALERT_PARTS*/
@@ -2950,7 +2971,7 @@ function renderFleetAlerts(root, model) {
   root.appendChild(det);
 }
 '''
-FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*AGO*/", AGO_JS, 1)
+FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*AGO*/", AGO_JS, 1).replace("/*COUNT*/", COUNT_JS, 1)
 FLEET_ALERTS_JS = FLEET_ALERTS_JS.replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
@@ -3938,6 +3959,8 @@ MACHINES_JS = r"""
   function machineRow(h, others) {
     var bots = h.bots || [], name = h.name, rep = !!h.reporting;
     var up = bots.filter(function (b) { return fleetUp(b.status); });
+    var canWork = function (b) { return b.state ? b.state.can_work : fleetUp(b.status); };      // the header's count (#1182)
+    var works = bots.filter(canWork), tl = tally(bots, canWork, function (b) { return b.state ? b.state.up : fleetUp(b.status); }, true);
     var load = h.load, cores = h.cores, total = h.mem_total_mb, free = h.mem_free_mb;
     var haveLoad = load !== null && load !== undefined && cores;
     var gl = gauge(load, cores, haveLoad ? load.toFixed(1) + '/' + cores : '');
@@ -3994,7 +4017,7 @@ MACHINES_JS = r"""
     // a Mac's host-bots block is a full-width row HOST_CARD_JS puts under it (#890)
     return '<tr id="box-' + esc(name) + '"><td class="who"' + sortAttr(name) + '>' + esc(name) + '<div class="by">' + esc(h.os || '') + '</div>' + pills + details + '</td>'
       + '<td data-label="status" class="nw"' + sortAttr(rep ? 1 : 0) + '>' + seen + '</td>'
-      + '<td data-label="bots" class="nw"' + sortAttr(up.length) + '>' + up.length + ' up</td>'
+      + '<td data-label="bots"' + sortAttr(works.length) + '>' + (tl.stuck ? '<span class="prob">' + esc(tl.text) + '</span>' : esc(tl.text)) + '</td>'
       + '<td data-label="load"' + sortAttr(haveLoad ? round3(load / cores) : -1) + '>' + gl + '</td>'
       + '<td data-label="memory"' + sortAttr(total && free !== null && free !== undefined ? round3((total - free) / total) : -1) + '>' + gm + '</td>'
       + '<td data-label="logins"' + sortAttr(bad) + '>' + (creds || '—') + '</td><td class="acts">' + drain + remove + '</td></tr>';
