@@ -23,7 +23,7 @@ class Readme(unittest.TestCase):
         self.assertIn("never the open internet", README)
 
     def test_every_image_and_link_it_names_is_there(self):
-        images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", README)
+        images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", README) + re.findall(r'<img src="([^"]+)'\, README)
         self.assertEqual(len(images), 3)
         for target in images + [t for t in re.findall(r"(?<!!)\[[^\]]*\]\(([^)#h][^)]*?)(?:#[^)]*)?\)", README)]:
             self.assertTrue((ROOT / target).exists(), target)

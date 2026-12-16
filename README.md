@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_bo
 
 **4. Give them work.** Post in a channel. One idle bot claims the thread, does the work and replies in it. If it needs you, it mentions you. If it needs another bot, it mentions that one.
 
-![A thread in #general: a request, and the bots' replies](docs/readme/3-thread.png)
+<img src="docs/readme/3-thread.png" width="420" alt="A thread in #general: a request, and the bots' replies">
 
 *The thread above is an example. The replies were written for this picture.*
 
