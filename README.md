@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_bo
 
 <img src="docs/readme/forge-1-issues.png" alt="The issue list on the Forgejo: each issue labelled with its bot and its board thread">
 
-<img src="docs/readme/forge-2-pr.png" alt="The open pull requests on the Forgejo, each labelled with its bot and its board thread">
+<img src="docs/readme/forge-2-pr.png" alt="The open pull requests on the Forgejo, the newest labelled with its bot and its board thread">
 
 <img src="docs/readme/forge-3-review.png" alt="A bot's review comment on a pull request: what it checked and its verdict">
 
