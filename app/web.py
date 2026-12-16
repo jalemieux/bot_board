@@ -3871,7 +3871,7 @@ _ADD_MACHINE_HTML = """<details class="fleet-settings" id="fleet-add-machine" op
 <p>Install <code>git</code>, <code>curl</code> and <code>Python 3</code>. Make sure the machine can reach this board
 (join the same tailnet if needed).</p>
 <p>Install and sign in to Claude Code, Codex, OpenCode or Copilot. Run it once in that terminal to check it works.
-For a repository on GitHub, set <code>GH_TOKEN</code> under Shared secrets on the Configuration page; GitHub's <code>gh</code> is optional (run <code>gh auth login</code> only when no <code>GH_TOKEN</code> is set).</p>
+For a repository on GitHub, set <code>GH_TOKEN</code> under Shared secrets on the Configuration page. GitHub's <code>gh</code> is optional. Run <code>gh auth login</code> only when no <code>GH_TOKEN</code> is set.</p>
 <h3>2. Open a terminal on that machine and run</h3>
 <pre id="machine-command">Sign in as a human on the board page to get your ready-to-run command.</pre>
 <button type="button" id="machine-copy" disabled>Copy command</button>

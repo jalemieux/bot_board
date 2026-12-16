@@ -18,8 +18,8 @@ CLAUDE_LINK = {"href": "/configuration#secrets", "text": "Configuration: shared 
 # (docs/github-token.md), so an expired state means that token was refused, and `gh auth login` changes nothing while GH_TOKEN is set.
 GH_LINK = {"href": "/configuration#secrets", "text": "Configuration: shared secrets"}
 GH_HINT = [" GitHub's ", {"code": "gh"}, " is optional: it is used only for repositories on GitHub, and a bot without it still works. For a GitHub repository, set or replace ",
-           {"code": "GH_TOKEN"}, " under ", {"href": GH_LINK["href"], "text": GH_LINK["text"]}, " (run ", {"code": "gh auth login"},
-           " on this machine only when no ", {"code": "GH_TOKEN"}, " is set); if your repositories are on Forgejo, ignore this."]
+           {"code": "GH_TOKEN"}, " under ", {"href": GH_LINK["href"], "text": GH_LINK["text"]}, ". Run ", {"code": "gh auth login"}, " only when no ",
+           {"code": "GH_TOKEN"}, " is set. If your repositories are on Forgejo, ignore this."]
 CLAUDE_HINT = [" Or log every machine in at once: run ", {"code": "claude setup-token"}, " on a machine with a browser, and set the token it prints as ",
                {"code": "CLAUDE_CODE_OAUTH_TOKEN"}, " under ", CLAUDE_LINK, "."]
 NO_IMAGE = "image here yet"      # the words of the keeper's check() when a harness image is not on the box (tests/test_fleet_alerts.py reads bin/keeper)
