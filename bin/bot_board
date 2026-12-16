@@ -283,8 +283,9 @@ forge_install() {
   if [ -z "$contain" ]; then
     # an earlier install wrote BOT_RUNTIME (it found Docker, #652) and uninstall without --purge keeps it (#813)
     grep -qs '^BOT_RUNTIME=' "$CFG_FILE" && die "this machine is set to run its bots in containers (the line BOT_RUNTIME in $CFG_FILE, left by an earlier install).
-  This install runs the bots on the machine itself, with your user's access, and it will not change that setting for you (--containers keeps the bots in containers).
-  To go on and run the bots as you, change the setting first: run  bot_board containers  and answer no, then run the install again.
+  To keep your bots in containers, add --containers: bot_board install --forge --containers
+  Without it this install runs the bots on the machine itself, with your user's access, and it will not change that setting for you.
+  To run the bots as you, change the setting first: run  bot_board containers  and answer no, then run the install again.
   Or remove everything first with: bot_board uninstall all --purge"
     if [ -n "$native" ]; then note "native install ($([ "$(uname -s)" = Darwin ] && echo "a Mac, Forgejo from Homebrew" || { [ "${FORGE_NATIVE:-}" = 1 ] && echo "FORGE_NATIVE=1" || echo "no Docker found"; })): the bots will run as you, with your user's access, not in containers"
     else note "the bots will run as you, with your user's access, not in containers (--containers puts them in containers)"; fi
