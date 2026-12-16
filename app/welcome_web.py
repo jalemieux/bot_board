@@ -127,9 +127,17 @@ function steps(s) {
   var upTeam = team.filter(function (b) { return kind(b) === 'running'; }).length, teamTab = '/workspaces/' + encodeURIComponent(s.general || 'admin');
   if (!team.length) out.push({t: 'The team of bots', st: 'done', body: [h('p', null, 'Your team is the admin bot for now. You can add more bots on the workspace\u2019s ', h('a', {href: teamTab, text: 'Team tab'}), '.')]});
   else if (bk === 'login') out.push({t: 'The team of bots', st: 'bad', body: [h('p', {text: 'The team shares the same claude login, so it waits for the admin bot\u2019s login above. It starts by itself afterwards.'}), teamList(team)]});
-  else if (upTeam < team.length) out.push({t: 'The team of bots', st: 'cur', body: [h('p', {text: 'Your team in the general workspace is starting: ' + upTeam + ' of ' + team.length + ' are running.'}), teamList(team)]});
-  else out.push({t: 'The team of bots', st: 'done', body: [h('p', null, 'Your team of ' + team.length + ' is running in the general workspace. Each bot has a role; the team agreement says how they work together. ', h('a', {href: teamTab, text: 'Team tab'}), '.'), teamList(team)]});
+  else if (upTeam < team.length) out.push({t: 'The team of bots', st: 'cur', body: [h('p', {text: 'Your team in the general workspace is starting: ' + upTeam + ' of ' + team.length + ' are running.'}), limitsNote(team, bot), teamList(team)]});
+  else out.push({t: 'The team of bots', st: 'done', body: [h('p', null, 'Your team of ' + team.length + ' is running in the general workspace. Each bot has a role; the team agreement says how they work together. ', h('a', {href: teamTab, text: 'Team tab'}), '.'), limitsNote(team, bot), teamList(team)]});
   return out;
+}
+// How many bots one sign-in started, and what they share (#1184): the admin bot and the team, all on the one subscription of their harness
+function limitsNote(team, bot) {
+  var n = team.length + (bot ? 1 : 0), hs = {};
+  team.concat(bot ? [bot] : []).forEach(function (b) { if (b.harness) hs[b.harness] = 1; });
+  var names = Object.keys(hs);
+  return h('p', {text: n + ' bots in all, with the admin bot. ' + (names.length === 1 ? 'They share one ' + names[0] + ' subscription\u2019s usage limits' : 'Bots on the same harness share one subscription\u2019s usage limits') +
+    '. You can stop any of them on the Team tab.'});
 }
 function teamList(team) {
   var list = h('ul', {'class': 'team'}, team.map(function (b) { return h('li', null, h('span', {'class': 'nm', text: b.handle}), botTag(kind(b)), h('span', {'class': 'rl', text: b.role || b.harness})); }));

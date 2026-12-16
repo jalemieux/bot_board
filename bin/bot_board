@@ -436,10 +436,13 @@ install_summary() {
       esac
     fi
     # the forms of the keeper's note, written by bin/keeper and read here and in bin/bot
+    # a fresh board starts a team beside the default bot when its first person signs in (#650): say how many bots that is (#1184)
+    # said only where this run installs the board: a second machine joining one starts no team (#1184)
+    team() { [ -n "$BOARD_ON" ] || return 0; add "the first sign-in on a new board also starts a team of six (two developers, an architect, a security engineer, a UI designer and a workspace manager)"; add "seven bots in all, sharing one ${harness:-harness} subscription's usage limits"; }
     case $note in
-      *started) who=${note%, started}; add "a keeper (log: keeper.log) and a default bot, ${who%% in workspace*}" ;;
-      waiting:*) add "a keeper (log: keeper.log) and a default bot, $harness$named, which starts when you sign in" ;;
-      "") if [ -n "$harness" ]; then add "a keeper (log: keeper.log) and a default bot, $harness$named, which starts when the keeper reaches the board"; else add "a keeper (log: keeper.log), no default bot"; fi ;;
+      *started) who=${note%, started}; add "a keeper (log: keeper.log) and a default bot, ${who%% in workspace*}"; team ;;
+      waiting:*) add "a keeper (log: keeper.log) and a default bot, $harness$named, which starts when you sign in"; team ;;
+      "") if [ -n "$harness" ]; then add "a keeper (log: keeper.log) and a default bot, $harness$named, which starts when the keeper reaches the board"; team; else add "a keeper (log: keeper.log), no default bot"; fi ;;
       *) add "a keeper (log: keeper.log); a default bot, ${note%% *}, was already here" ;;
     esac
     add "the bots $where"

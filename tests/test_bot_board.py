@@ -322,12 +322,25 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(r.stdout, "bot_board is up at http://127.0.0.1:8080\n"
                                    "  Installed: the board, in ~/.bot_board/board (data: board.db, back it up; log: board.log)\n"
                                    "             a keeper (log: keeper.log) and a default bot, @ada (claude)\n"
+                                   "             the first sign-in on a new board also starts a team of six (two developers, an architect, a security engineer, a UI designer and a workspace manager)\n"
+                                   "             seven bots in all, sharing one claude subscription's usage limits\n"
                                    "             the bots run as you, with your user's access\n"
                                    "  Runs:      in the background until you stop it or restart this machine\n"
                                    "  Manage:    ~/.bot_board/bot_board status|stop|restart|update|uninstall\n"
                                    "\n"
                                    "Next:   open http://127.0.0.1:8080 and sign in with any handle\n")
         self.assertEqual(r.stderr, "")
+
+    def test_a_second_machine_joining_a_board_does_not_say_a_team_starts(self):      # #1184: the team starts once, on the board's first run
+        (self.src / "run.sh").write_text('#!/usr/bin/env bash\n:\n')
+        (self.src / "bin/bot").write_text(
+            '#!/usr/bin/env bash\nif [ "$1" = install ]; then mkdir -p "$HOME/.config/bot_board" "$HOME/.config/systemd/user"; : > "$HOME/.config/systemd/user/bot-board-keeper.service"; '
+            'printf \'KEEPER_DEFAULT_BOT="claude"\\n# default bot: waiting: sign in\\n\' >> "$HOME/.config/bot_board/config"; fi\n')
+        r, _ = self.run_bb("install", "bots", BOT_BOARD_FROM_SRC="1", BOARD="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("a default bot, claude", r.stdout)
+        self.assertNotIn("team of six", r.stdout)
+        self.assertNotIn("seven bots", r.stdout)
 
     def test_the_install_block_says_when_the_default_bot_was_already_here_and_names_a_container(self):
         (self.src / "run.sh").write_text('#!/usr/bin/env bash\n:\n')
@@ -358,6 +371,20 @@ class EntryPoint(unittest.TestCase):
                     r, _ = self.run_bb("install", BOT_BOARD_FROM_SRC="1", BOARD="")
                     self.assertEqual(r.returncode, 0, r.stderr)
                     self.assertIn(expected, r.stdout)
+
+    def test_the_team_the_block_names_is_the_team_the_first_sign_in_starts(self):      # #1184: the words must not drift from the template
+        import sys
+        sys.path.insert(0, str(ROOT))
+        from app import team, workspaces
+        t = team.template(workspaces.FIRST_RUN_TEMPLATE)
+        profiles = [l.split("|")[2].strip() for l in t["body"].splitlines() if l.startswith("| ") and not l.startswith(("| Role", "|---"))]
+        size = sum(t["roster"].get(p, 1) for p in profiles)
+        words = {5: "five", 6: "six", 7: "seven", 8: "eight"}
+        block = (ROOT / "bin/bot_board").read_text()
+        self.assertIn("a team of %s (" % words[size], block)
+        self.assertIn("%s bots in all" % words[size + 1], block, "the team and the admin bot")
+        for what in ("two developers", "an architect", "a security engineer", "a UI designer", "a workspace manager"):
+            self.assertIn(what, block)
 
     def test_the_keepers_default_bot_note_has_the_forms_its_two_readers_know(self):
         # the note in the config is written by bin/keeper and read by bin/bot (its outcome lines) and bin/bot_board (the block)
