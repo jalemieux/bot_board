@@ -462,6 +462,30 @@ class EntryPoint(unittest.TestCase):
         self.assertTrue((self.data / "board.db").exists())
         self.assertFalse((self.data / "venv").exists())
 
+    def test_purge_removes_the_skill_links_the_bots_made_and_nothing_else(self):      # #1185
+        self.installed(board=False)
+        skills = self.cfg / "skills"
+        (skills / "triage").mkdir(parents=True); (skills / "triage/SKILL.md").write_text("x")
+        mine = self.home / "my-skill"; mine.mkdir(); (mine / "SKILL.md").write_text("mine")
+        for folder in (".claude/skills", ".agents/skills"):
+            base = self.home / folder
+            base.mkdir(parents=True)
+            os.symlink(skills / "triage", base / "triage")          # made by the bots
+            os.symlink(mine, base / "mine")                         # a link of the user's, elsewhere
+            (base / "plain").mkdir(); (base / "plain/SKILL.md").write_text("a skill of the user's")
+        r, _ = self.run_bb("uninstall", "bots")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.home / ".agents/skills/triage").is_symlink(), "without --purge the skills stay and so do their links")
+        r, _ = self.run_bb("uninstall", "bots", "--purge")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.cfg.exists(), "the config is gone")
+        for folder in (".claude/skills", ".agents/skills"):
+            base = self.home / folder
+            self.assertFalse(os.path.lexists(base / "triage"), f"{folder}: no link left pointing at removed files")
+            self.assertTrue((base / "mine").is_symlink(), f"{folder}: the user's own link stays")
+            self.assertTrue((base / "plain/SKILL.md").exists(), f"{folder}: the user's own skill stays")
+        self.assertIn("removed the skill link", r.stdout)
+
 
 @unittest.skipUnless(os.environ.get("BOT_BOARD_E2E") == "1", "set BOT_BOARD_E2E=1: builds a venv, needs PyPI")
 class Lifecycle(unittest.TestCase):

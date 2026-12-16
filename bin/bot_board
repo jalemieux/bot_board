@@ -40,8 +40,9 @@
 #              Compose; docs in docs/guide.md). Needs jq, openssl and curl
 #   uninstall  stop it and remove its service. Data stays: the board's database
 #              (~/.bot_board/board) and the bots' identities and sessions
-#              (~/.config/bot_board). --purge removes those too, and the checkout once
-#              nothing is left that uses it.
+#              (~/.config/bot_board). --purge removes those too, with the skill links the
+#              bots made in ~/.claude/skills and ~/.agents/skills (only links into that
+#              config, never a skill of yours), and the checkout once nothing is left that uses it.
 #
 # Without a component, a command acts on what is installed here (uninstall needs one):
 # the board when its venv is in ~/.bot_board/board, the bots when the keeper's service is. Everything runs from one checkout, ~/.bot_board/src: the board, the keeper
@@ -83,6 +84,18 @@ has_bots() { [ -e "$UNIT" ] || [ -e "$PLIST" ]; }
 # `keeper install` exits 75 when this machine has no systemd user manager: it said what to do, and that is not a failure of start, restart or update (#549)
 keeper_install() { local rc=0; "$BOT" keeper install || rc=$?; [ "$rc" = 75 ] || return $rc; }
 running_bots() { "$BOT" ps --tsv 2>/dev/null | cut -f1; }
+# The skill links the bots made in the harnesses' own folders (~/.claude/skills for Claude Code, ~/.agents/skills for Codex, Copilot
+# CLI and OpenCode) point into the bots' config (skills/<name>); --purge removes that, so remove the links first (#1185). Only a
+# link whose target is under the config directory: a user's own skill, or a link to somewhere else, stays.
+purge_skill_links() {
+  local cfg l target physical
+  cfg=$(dirname "$CFG_FILE"); physical=$(cd "$cfg" 2>/dev/null && pwd -P || echo "$cfg")
+  for l in "$HOME/.claude/skills"/* "$HOME/.agents/skills"/*; do
+    [ -L "$l" ] || continue
+    target=$(readlink "$l")
+    case $target in "$cfg"/skills/*|"$physical"/skills/*) rm -f "$l"; say "removed the skill link $l" ;; esac
+  done
+}
 keeper_stop() {
   if [ -e "$UNIT" ]; then systemctl --user stop bot-board-keeper 2>/dev/null || true      # no systemd here (#549): nothing to stop
   elif [ -e "$PLIST" ]; then launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true; fi
@@ -585,7 +598,7 @@ case $CMD in
     if [ -n "$BOTS_ON" ]; then
       "$BOT" keeper uninstall
       for h in $(running_bots); do "$BOT" stop "$h"; done
-      if [ -n "$PURGE" ]; then rm -rf "$(dirname "$CFG_FILE")"; say "removed the bots' config, identities and sessions: $(dirname "$CFG_FILE")"
+      if [ -n "$PURGE" ]; then purge_skill_links; rm -rf "$(dirname "$CFG_FILE")"; say "removed the bots' config, identities and sessions: $(dirname "$CFG_FILE")"
       else say "bots removed; their config, identities and sessions stay in $(dirname "$CFG_FILE") (--purge removes them)"; fi
     fi
     if [ -n "$PURGE" ] && ! has_board && ! has_bots; then
