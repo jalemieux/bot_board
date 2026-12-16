@@ -1462,7 +1462,7 @@ function rolesView(w, roles, hosts, reload) {
     var arch = h('button', {type: 'button', 'class': 'quiet danger', text: 'Archive workspace', disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
     arch.addEventListener('click', function () {
       var running = mine.filter(isUp).length;
-      dialog('Archive ' + w.slug + '?', [h('p', {text: 'It stops ' + (running ? 'its ' + running + ' running bot' + (running === 1 ? '' : 's') + ' (each finishes the run it is in and keeps its threads)' : 'nothing: no bot is running') + ', makes its channels read-only, and the team cannot be changed afterwards. A person can delete an archived workspace once it has no bots.'})],
+      dialog('Archive ' + w.slug + '?', [h('p', {text: 'It stops ' + (running ? 'its ' + running + ' bot' + (running === 1 ? '' : 's') + ' that ' + (running === 1 ? 'is' : 'are') + ' not stopped (each finishes the run it is in and keeps its threads)' : 'nothing, because every bot is stopped') + '. It makes its channels read-only, and the team cannot be changed afterwards. A person can delete an archived workspace once it has no bots.'})],
         [{text: 'Archive workspace', danger: true, run: function (el, close, fail) {
           el.disabled = true;
           api('PATCH', '/api/workspaces/' + encodeURIComponent(w.slug), {archived: true, archive_confirm: true}).then(function (r) {

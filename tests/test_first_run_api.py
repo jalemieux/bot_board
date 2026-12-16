@@ -124,6 +124,11 @@ class FirstRunApi(unittest.TestCase):
         self.assertNotIn("login", report([{"name": "claude", "state": "missing", "kind": "login"}], ""), "a bot that works needs none")
         # a bot in a container cannot use a login on the machine: the card keeps the token steps (as fleet_alerts does)
         self.assertNotIn("login", report([{"name": "claude", "state": "missing", "kind": "login"}], "last run failed (exit 1) at 10:00", "container"))
+        # only codex reads the machine's login from a container; the alerts say the board knows no way for opencode
+        self.client.put("/api/fleet/bots/ada", headers=self.jac, json={"host": "box", "run": True, "harness": "opencode", "workspace": "admin", "profile": "admin"}).raise_for_status()
+        self.client.put("/api/fleet/hosts/box", headers=keeper, json={"credentials": [{"name": "opencode", "state": "missing", "kind": "login"}], "bots": [
+            {"handle": "ada", "harness": "opencode", "status": "waiting", "health": "last run failed (exit 1) at 10:00", "runmode": "container"}]}).raise_for_status()
+        self.assertNotIn("login", self.get().json()["steps"]["bot"])
 
 
 if __name__ == "__main__":

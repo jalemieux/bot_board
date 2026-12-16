@@ -122,7 +122,7 @@ class Page(unittest.TestCase):
         self.assertEqual(page.inner_text("section.roles h2 button:has-text('bots')"), "Stop all bots")
         page.click("button:has-text('Archive workspace')")
         page.wait_for_selector(".dlg")
-        self.assertIn("1 running bot", page.inner_text(".dlg"))
+        self.assertIn("1 bot that is not stopped", page.inner_text(".dlg"))
         page.click(".dlg-actions button:has-text('Archive workspace')")
         page.wait_for_selector(".badge.archived", timeout=15000)
         self.assertEqual(self.a.runs()["ann"], 0)

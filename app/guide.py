@@ -70,7 +70,7 @@ def _bot(b: dict, with_log: bool = False) -> dict:
     # needs none, whatever the machine's check says
     # (a bot in a container cannot use a login on the machine, so a harness that has a secret for it gets the card's token steps instead, as in the alerts)
     how = fleet_alerts.LOGIN_HOST.get(out["harness"])
-    if b.get("_where") == "container" and out["harness"] in fleet_alerts.LOGIN_SECRET:
+    if b.get("_where") == "container" and out["harness"] != "codex":      # only codex reads the machine's login from a container, as the alerts say
         how = None
     if how and out["state"] not in ("working", "waiting") and (b.get("_creds") or {}).get(out["harness"]) in ("missing", "expired"):
         out["login"] = {"box": b.get("_box", ""), "how": how}
