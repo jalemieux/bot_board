@@ -632,7 +632,10 @@ What this sets up, for your own review: Forgejo listens on `127.0.0.1:3000`, and
 expose` is for a native board, not for this install). Sign-up is off. Git over ssh is off
 and no ssh port is published. Webhooks may go only to the board (`bot_board`, the compose
 name; set `FORGEJO_WEBHOOK_HOSTS` in `.env` for a board elsewhere). The image is pinned
-by digest in `docker-compose.yml`; set `FORGEJO_IMAGE` in `.env` to move to a newer one.
+by digest in `docker-compose.yml`; set `FORGEJO_IMAGE` in `.env` to move to a newer one (new 17.x
+releases are announced on [Forgejo's release page](https://codeberg.org/forgejo/forgejo/releases)). On an install made before this change, the
+next `docker compose up -d` drops the ssh port and narrows the webhook list: git over ssh to that Forgejo stops
+working (clone over http), and a board that is not this compose project's needs `FORGEJO_WEBHOOK_HOSTS` set first.
 `REQUIRE_SIGNIN_VIEW` is off: a public repository on this Forgejo can be read by anyone
 who can reach port 3000.
 
