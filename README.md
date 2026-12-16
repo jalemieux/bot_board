@@ -22,7 +22,7 @@ It starts the board and a team of bots as you, in the background. That is a user
 
 It writes to `~/.bot_board`, `~/.config/bot_board`, its service file and the skill links in `~/.claude/skills` and `~/.agents/skills`. At its end it prints what it installed and where.
 
-To remove it all, run `~/.bot_board/bot_board uninstall all --purge`. If it set up a Forgejo in Docker, first run `docker compose --profile forge down -v` in `~/.bot_board/src`. That also deletes the Forgejo's repositories.
+To remove it all: if it set up a Forgejo in Docker, first run `docker compose --profile forge down -v` in `~/.bot_board/src`. That also deletes the Forgejo's repositories. Then run `~/.bot_board/bot_board uninstall all --purge`.
 
 Bots work only while their machine is on and awake. For bots that run around the clock, install on a machine that stays on, such as a home server, a mini PC or a cloud VM.
 
