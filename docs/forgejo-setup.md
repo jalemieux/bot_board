@@ -124,7 +124,7 @@ What the settings do, in order of importance:
   under `/srv/forgejo/data`, which is the only thing to back up.
 - `USER_UID` and `USER_GID` make the files under `/srv/forgejo/data` belong to
   the ssh user, so you can read and back them up without sudo.
-- Port 2222 is git over ssh. The box's own sshd keeps port 22.
+- Port 2222 is git over ssh. The box's own sshd keeps port 22. (The compose install in `docker-compose.yml` has no ssh port: ssh is off there and the bots clone over http.)
 - `forgejo:17` is the current major release at the time of writing. Forgejo
   publishes a tag per major version that follows its patch releases, so a
   `docker compose pull` picks up fixes without a config change.

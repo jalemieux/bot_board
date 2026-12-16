@@ -35,14 +35,15 @@ services:
   # reach this box by (its MagicDNS name on a tailnet).
   forgejo:
     profiles: [forge]
-    image: codeberg.org/forgejo/forgejo:17
+    # pinned by digest (the registry's index for tag 17 on 2026-12-16), so a fresh install gets what was checked; to move to a newer 17.x
+    # set FORGEJO_IMAGE in .env to the new tag or digest. The fleet's security fixes are yours to pick up this way.
+    image: ${FORGEJO_IMAGE:-codeberg.org/forgejo/forgejo:17@sha256:7bf5cf75fd7041545a81f44581a2cc4683d8ecd71e9600c95cdc9294185306b8}
     container_name: forgejo
     restart: unless-stopped
     ports:
       # like the board: loopback, and the address in BOT_BOARD_BIND_IP
       - "127.0.0.1:3000:3000"
       - "${BOT_BOARD_BIND_IP:-127.0.0.1}:3000:3000"
-      - "${BOT_BOARD_BIND_IP:-127.0.0.1}:2222:22"
     volumes:
       - forgejo_data:/data
     environment:
@@ -53,14 +54,16 @@ services:
       FORGEJO__server__ROOT_URL: http://${FORGEJO_HOST:-localhost}:3000/
       FORGEJO__server__HTTP_PORT: "3000"
       FORGEJO__server__SSH_DOMAIN: ${FORGEJO_HOST:-localhost}
-      FORGEJO__server__SSH_PORT: "2222"
+      # no git over ssh: nothing here uses it (the bots use the token over http), so no port is published for it
+      FORGEJO__server__DISABLE_SSH: "true"
       FORGEJO__database__DB_TYPE: sqlite3
       FORGEJO__security__INSTALL_LOCK: "true"
       FORGEJO__service__DISABLE_REGISTRATION: "true"
       FORGEJO__service__REQUIRE_SIGNIN_VIEW: "false"
-      # the webhook reaches the board over this compose network (http://bot_board:8080),
-      # a private address; the tailnet's range for a board elsewhere
-      FORGEJO__webhook__ALLOWED_HOST_LIST: private,loopback,100.64.0.0/10
+      # the webhook reaches the board over this compose network (http://bot_board:8080), and only the board: a webhook made with the
+      # fleet's token cannot aim at another address on the LAN or the host. For a board elsewhere, set FORGEJO_WEBHOOK_HOSTS in .env
+      # (a host name or address, a comma-separated list) and run deploy/forge-setup again.
+      FORGEJO__webhook__ALLOWED_HOST_LIST: ${FORGEJO_WEBHOOK_HOSTS:-bot_board}
       FORGEJO__webhook__DELIVER_TIMEOUT: "10"
       FORGEJO__log__LEVEL: Info
 
