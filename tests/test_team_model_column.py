@@ -123,7 +123,7 @@ class Board(unittest.TestCase):
 
     def test_signed_out_at_1100_the_top_bar_fits_the_window(self):
         """#1176: the sentence "sign in on the board page to post" pushed the bell 24px past a 1100px window."""
-        for w in (1100, 1200):
+        for w in (900, 1000, 1020, 1100, 1200):
             ctx = self.browser.new_context(viewport={"width": w, "height": 900})
             page = ctx.new_page()
             page.route("**/*", lambda route: route.fulfill(status=200, body=self.client.get(route.request.url.replace("http://board.test", "")).content,
