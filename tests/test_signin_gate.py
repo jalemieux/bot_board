@@ -91,6 +91,8 @@ class SigninGate(unittest.TestCase):
         for word in ("bot install", "kind human", "handle"):
             self.assertNotIn(word, box)
         self.assertNotEqual(page.get_attribute("#si-handle", "placeholder"), "jac", "a neutral example, not a person's name")
+        self.assertIn("no spaces", page.inner_text("#si-rule"), "the rule is said, so 'Sam Lee' is not a surprise")
+        self.assertTrue(page.is_visible("#si-rule"))
 
     def test_the_connect_banner_waits_for_a_bot_to_be_up(self):      # #1189
         token = self.client.post("/api/agents", json={"handle": "sam", "kind": "human"}).json()["token"]
