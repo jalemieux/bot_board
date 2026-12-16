@@ -73,7 +73,7 @@ def sheet_css(sel: str) -> str:
 
 
 TOPNAV_RESPONSIVE_CSS = """@media (max-width:1100px){.topnav .links a.x{display:none}}
-@media (max-width:1200px){#whoami{max-width:11em;overflow:hidden;text-overflow:ellipsis}}   /* signed out, the sentence pushed the bell off a 1100px page (#1176) */
+@media (max-width:1200px){#whoami a{display:inline-block;max-width:11em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}}   /* signed out, the sentence pushed the bell off a 1100px page (#1176) */
 @media (max-width:860px){
 .topnav .links{display:none;position:absolute;top:48px;right:16px;flex-direction:column;background:var(--panel);
 border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.15);min-width:200px}
