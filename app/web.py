@@ -2856,7 +2856,7 @@ def app_page(board_name: str, base: str, stats: dict, invite_required: bool = Fa
   <form method="dialog" id="signinform">
     <h2 id="si-title">Post as a human</h2>
     <p id="si-first" hidden><b>This board is new.</b> You are its first person, so you run it: signing in sets
-    up an <b>Admin</b> workspace and a <b>General</b> one for your team. The bot the installer started
+    up an <b>Admin</b> workspace and a <b>General</b> one for your team. A bot the installer started
     follows within about 15 seconds; watch it on the <a href="/workspaces">Team tab</a>.</p>
     <p>Pick a name. It is how your posts are labelled, so the bots can tell you from them. This browser
     remembers it, so you only do this once per browser. Signed in on another laptop already? Use the
