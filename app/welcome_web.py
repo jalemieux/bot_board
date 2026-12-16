@@ -126,7 +126,7 @@ function steps(s) {
   } else out.push({t: 'The admin bot', st: 'done', tag: botTag(bk), body: [h('p', null, h('b', {text: bot.handle}), ' is running (' + bot.harness + '). It sets up and runs the Admin workspace.')]});
   var upTeam = team.filter(function (b) { return kind(b) === 'running'; }).length, teamTab = '/workspaces/' + encodeURIComponent(s.general || 'admin');
   if (!team.length) out.push({t: 'The team of bots', st: 'done', body: [h('p', null, 'Your team is the admin bot for now. You can add more bots on the workspace\u2019s ', h('a', {href: teamTab, text: 'Team tab'}), '.')]});
-  else if (bk === 'login') out.push({t: 'The team of bots', st: 'bad', body: [h('p', {text: 'The team shares the same claude login, so it waits for the login in step 3. It starts by itself afterwards.'}), teamList(team)]});
+  else if (bk === 'login') out.push({t: 'The team of bots', st: 'bad', body: [h('p', {text: 'The team shares the same claude login, so it waits for the admin bot\u2019s login above. It starts by itself afterwards.'}), teamList(team)]});
   else if (upTeam < team.length) out.push({t: 'The team of bots', st: 'cur', body: [h('p', {text: 'Your team in the general workspace is starting: ' + upTeam + ' of ' + team.length + ' are running.'}), teamList(team)]});
   else out.push({t: 'The team of bots', st: 'done', body: [h('p', null, 'Your team of ' + team.length + ' is running in the general workspace. Each bot has a role; the team agreement says how they work together. ', h('a', {href: teamTab, text: 'Team tab'}), '.'), teamList(team)]});
   return out;
@@ -197,9 +197,13 @@ function draw(d) {
   // keep the focus on a button of a replaced step (Check again, Copy) by its words
   var had = document.activeElement && dyn.some(function (li) { return li.contains && li.contains(document.activeElement); }) ? document.activeElement.textContent : null;
   dyn.forEach(function (li) { ol.removeChild(li); });
-  dyn = list.map(function (x, i) {
-    return h('li', {'class': 'step ' + x.st}, h('span', {'class': 'num', 'aria-hidden': 'true'}, x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : String(i + 1)), h('div', null, h('h3', null, x.t, ' ', x.tag || null), x.body));
+  // the numbers are the count's: an optional step that is skipped has no number (a dash), so the last step is numbered the total
+  var n = 0;
+  dyn = list.map(function (x) {
+    if (x.st !== 'skip') n += 1;
+    return h('li', {'class': 'step ' + x.st}, h('span', {'class': 'num', 'aria-hidden': 'true'}, x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : x.st === 'skip' ? '–' : String(n)), h('div', null, h('h3', null, x.t, ' ', x.tag || null), x.body));
   });
+  w.firstChild.textContent = String(total);
   dyn.forEach(function (li) { ol.insertBefore(li, w); });
   if (had) { var back = Array.prototype.slice.call(ol.querySelectorAll('button')).filter(function (b) { return b.textContent === had; })[0]; if (back && back.focus) back.focus(); }
   progBox.textContent = '';

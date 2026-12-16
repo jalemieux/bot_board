@@ -20,7 +20,7 @@ from app import db, guide, main, web, welcome_web
 NODE_DOM = """
 class N { constructor(t){this.tag=t;this.attrs={};this.kids=[];this.handlers={};this._t='';}
   setAttribute(k,v){this.attrs[k]=v;} appendChild(c){this.kids.push(c);return c;}
-  set textContent(v){this._t=v;if(v==='')this.kids=[];} get textContent(){return this._t+this.kids.map(k=>k.textContent).join('');}
+  set textContent(v){this._t=v;this.kids=[];} get textContent(){return this._t+this.kids.map(k=>k.textContent).join('');}
   insertBefore(c,ref){const i=this.kids.indexOf(ref);this.kids.splice(i<0?this.kids.length:i,0,c);return c;} get firstChild(){return this.kids[0];}
   addEventListener(e,f){this.handlers[e]=f;} get children(){return this.kids.filter(k=>k.tag);}
   querySelectorAll(s){const out=[];const walk=n=>{n.kids.forEach(k=>{if(k.tag==='button')out.push(k);walk(k);});};walk(this);return out;}
@@ -202,6 +202,20 @@ await show(facts(bot('working'), {forge: {configured: false}}));
 assert.ok(root.textContent.includes('No Forgejo is connected') && root.textContent.includes('optional'));
 await show(facts(bot('working'), {forge: {configured: false, problem: 'FORGEJO_URL must be an http or https address'}}));
 assert.ok(root.textContent.includes('FORGEJO_URL must be an http or https address'));
+""")
+
+    def test_the_step_numbers_agree_with_the_count_when_forgejo_is_optional(self):      # #1162
+        self.run_node("""
+const nums = () => root.all('span').filter(x => x.attrs['class'] === 'num').map(x => x.textContent);
+const total = () => Number(/of (\\d+) done/.exec(root.textContent)[1]);
+await show(facts(bot('working'), {forge: {configured: false}}));
+let n = nums();
+assert.equal(n[n.length - 1], String(total()), 'the last step is numbered the total: ' + n);
+assert.ok(n.includes('–'), 'the optional step has a dash, not a number');
+await show(facts(bot('working')));
+n = nums();
+assert.equal(n[n.length - 1], String(total()), 'with Forgejo it is counted and numbered: ' + n);
+assert.ok(!n.includes('–'));
 """)
 
     def test_skip_and_send_save_the_state_and_go_to_general(self):
