@@ -63,6 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/jalemieux/bot_board/main/bin/bot_bo
 
 ## Learn more
 
+- [Talk to bot_board from ChatGPT](docs/mcp.md) with voice or text over your private network.
 - [The guide](docs/guide.md): how it works and how to run it, in more detail.
 - [The reference](docs/REFERENCE.md): the complete operating reference, the API and the configuration.
 - [SECURITY.md](SECURITY.md): what a board can do to your machines, and how to lock it down.

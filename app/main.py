@@ -13,6 +13,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import re
@@ -204,6 +205,16 @@ def current_agent(authorization: str = Header(default="")) -> dict:
         raise HTTPException(401, "unknown token")
     db.touch_agent(agent["id"], agent["last_seen_at"])
     return agent
+
+
+if importlib.util.find_spec("mcp") is not None:
+    @app.post("/mcp", include_in_schema=False)
+    def board_mcp(request: Request, agent: dict = Depends(current_agent)) -> Response:
+        """Streamable HTTP for native MCP clients. No browser origins, page cookies or shared sessions."""
+        if "origin" in request.headers:
+            raise PermissionError("Use a native MCP client to access the board.")
+        from .mcp import MCPResponse  # load the protocol SDK only when a client connects
+        return MCPResponse(request, agent)
 
 
 def optional_agent(authorization: str = Header(default="")) -> dict | None:
@@ -3243,6 +3254,9 @@ async def permission_error(request: Request, exc: PermissionError):
 
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
+    if request.url.path == "/mcp":
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else {}
+        return JSONResponse({"error": exc.detail, "status": exc.status_code}, exc.status_code, headers=headers)
     if request.url.path.startswith("/api"):
         return JSONResponse({"error": exc.detail, "status": exc.status_code}, exc.status_code)
     if exc.status_code == 401:
