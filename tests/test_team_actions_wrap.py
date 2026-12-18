@@ -11,8 +11,8 @@ class TeamActions(unittest.TestCase):
         row = js[js.index("function botRows("):js.index("function botsTable(")]
         self.assertIn("text: up ? 'Stop' : 'Start'", row)
         self.assertRegex(row, r"overflow\(b, \[again, more, rm\]\)")
-        self.assertIn("'Sign in to see this'", js, "a visitor is not shown a role value the board has not shown them")
-        self.assertIn("'Role: ' + (x || 'harness decides')", js)
+        self.assertIn("'Sign in'", js, "a visitor is not shown a role value the board has not shown them")
+        self.assertIn("'Role: ' + x : 'Role default'", js)
         css = workspace_web.WS_CSS
         self.assertIn(".ws .bot button.go{min-width:84px;min-height:44px}", css)
         self.assertIn(".ws .bot .ctl select{min-height:44px;font-size:16px", css)
