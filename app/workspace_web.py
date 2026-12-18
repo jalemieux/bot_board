@@ -77,7 +77,7 @@ WS_CSS = """
 .ws .bot .ovm button.danger{color:var(--accent)}.ws .bot .ovm button:hover,.ws .bot .ovm button:focus-visible{background:var(--bg)}
 .ws .bot .ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.ws .bot .ctl label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim)}
 .ws .bot .ctl select{min-height:44px;font-size:16px;color:var(--ink);min-width:0;width:100%}.ws .bot .ctl .fixed{grid-column:1/-1}
-.ws .bot .under,.ws .bot .res{font-size:12px}.ws .bot .res:empty{display:none}.ws .bot .res.bad{color:var(--accent);font-weight:600}
+.ws .bot .under,.ws .bot .res{font-size:12px}.ws .bot .res:empty,.ws .bot .under:empty{display:none}.ws .bot .res.bad{color:var(--accent);font-weight:600}
 .ws .bot .drawer{padding:10px 12px;background:var(--bg);border-radius:8px}.ws .bot .drawer[hidden]{display:none}
 @media (min-width:760px){.ws .bot{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}.ws .bot .l1,.ws .bot .l2{grid-column:1}.ws .bot .ctl{grid-column:2;grid-row:1/span 2}.ws .bot .under,.ws .bot .res,.ws .bot .drawer{grid-column:1/-1}}
 .ws .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim)}
@@ -1234,11 +1234,11 @@ function botUp(b) { return !!(b.state && b.state.up); }
 function botWorks(b) { return !!(b.state && b.state.can_work); }      // what the header's count counts (#1182)
 // One bot's Model and Thinking as two selects that save at once, for this bot only (#1213). The role's own change stays in the dialog under Details.
 // The empty choice is "Role: <its model>", which clears the bot's own value. `res` is the line that answers.
-function modelSelects(b, ctx, res) {
+function modelSelects(b, ctx, res, under) {
   var m = b.model || {}, c = modelCell(b, botUp(b), !!ME), url = '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/model', name = '@' + b.handle;
   if (c.fixed) return h('div', {'class': 'ctl'}, h('p', {'class': 'fixed'}, h('b', {text: c.fixed}), ' ', h('span', {'class': 'dim', text: c.note})));
   var off = ctx.canAct ? null : '', why = ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page';
-  var role = function (x) { return h('option', {value: '', text: 'Role default'}); };
+  var role = function (x) { return h('option', {value: '', text: ME ? 'Role: ' + (x || 'harness decides') : 'Sign in to see this'}); };
   var sel = h('select', {'aria-label': 'Model of ' + name, disabled: off, title: why}, [role(m.role_model)]);
   var addOwn = function (x) { if (x && !Array.prototype.some.call(sel.options, function (o) { return o.value === x; })) sel.appendChild(h('option', {value: x, text: x})); };
   addOwn(m.own_model); sel.value = m.own_model || '';
@@ -1259,6 +1259,8 @@ function modelSelects(b, ctx, res) {
     sel.disabled = true; if (ef) ef.disabled = true; res.textContent = 'Saving…';
     api('PUT', url, v).then(function () {
       last = {model: sel.value, effort: ef ? ef.value : ''}; m.own_model = v.model; m.own_effort = v.effort;
+      m.model = v.model || m.role_model; m.effort = v.effort || m.role_effort; m.last_model = null;
+      var nc = modelCell(b, botUp(b), !!ME); under.textContent = nc.unknown ? nc.l1 : nc.l1 + ' (' + nc.tag1 + ')';
       res.textContent = 'Saved. Applies at its next run.'; res.className = 'res';
     }).catch(function (e) {
       sel.value = last.model; if (ef) ef.value = last.effort; res.textContent = 'Not saved: ' + e.message; res.className = 'res bad';
@@ -1306,13 +1308,13 @@ function botRows(bots, ctx) {
     rm.addEventListener('click', function () { ov.close(); ctx.remove(b, up); });
     try { if (JSON.parse(sessionStorage.getItem('bb.drawers') || '[]').indexOf(b.handle) >= 0) toggle(true); } catch (e) {}
     var c = modelCell(b, up, !!ME);
-    var under = c.fixed ? '' : c.unknown ? c.l1 : c.l1 + ' (' + c.tag1 + ')';
+    var under = h('p', {'class': 'under dim', text: c.fixed ? '' : c.unknown ? c.l1 : c.l1 + ' (' + c.tag1 + ')'});
     return h('li', {'class': 'bot', 'data-handle': b.handle},
       h('div', {'class': 'l1'}, h('span', {'class': 'dot ' + tone}), h('span', {'class': 'st ' + word.toLowerCase(), text: word}),
         h('a', {href: '/a/' + encodeURIComponent(b.handle), 'class': 'who mono', text: '@' + b.handle}), h('span', {'class': 'role', text: b.profile || ''}),
         h('span', {'class': 'acts'}, go, ov.node)),
       h('p', {'class': 'l2 dim'}, [b._host + (b.harness ? ' · ' + b.harness : ''), st.words || b.status || '', b.last_post ? 'last heard ' + ago(b.last_post) : ''].filter(Boolean).join(' · ')),
-      modelSelects(b, ctx, res), under ? h('p', {'class': 'under dim', text: under}) : '', res, dr);
+      modelSelects(b, ctx, res, under), under, res, dr);
   });
 }
 function botsTable(bots, ctx) { return h('ul', {'class': 'bots'}, botRows(bots, ctx)); }

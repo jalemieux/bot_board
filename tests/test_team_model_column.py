@@ -180,10 +180,15 @@ class Board(unittest.TestCase):
         page.wait_for_function("document.querySelector(\"select[aria-label='Thinking of @ann']\").options.length > 3")
         page.select_option("select[aria-label='Thinking of @ann']", "high")
         page.wait_for_selector("li[data-handle=ann] .res:has-text('Saved. Applies at its next run.')")
+        self.assertIn("claude-sonnet-5-5", page.inner_text("li[data-handle=ann] .under"))
+        page.select_option("select[aria-label='Model of @bea']", "opus")
+        page.wait_for_selector("li[data-handle=bea] .res:has-text('Saved.')")
+        self.assertIn("opus (set for this bot)", page.inner_text("li[data-handle=bea] .under"), "the line follows the saved value")
+        self.assertEqual(page.eval_on_selector("select[aria-label='Thinking of @bea'] option", "e => e.textContent"), "Role: harness decides")
         from app import fleet
         ann, bea = fleet.model_view("ann"), fleet.model_view("bea")
         self.assertEqual((ann["own_model"], ann["own_effort"]), ("claude-sonnet-5-5", "high"))
-        self.assertEqual((bea.get("own_model"), bea.get("own_effort")), (None, None))
+        self.assertEqual((bea.get("own_model"), bea.get("own_effort")), ("opus", None))
 
     def test_the_menu_holds_restart_details_and_remove_and_remove_asks_first(self):
         page = self.page(390, 800)
