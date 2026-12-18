@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient       # noqa: E402
 from app import db, fleet, main, usage, workspace_web   # noqa: E402
 import bare_board                                # noqa: E402
 
-CELL = workspace_web.WS_JS[workspace_web.WS_JS.index("function modelCell(b, up, human)"):workspace_web.WS_JS.index("function modelCellNode(")]
+CELL = workspace_web.WS_JS[workspace_web.WS_JS.index("function modelCell(b, up, human)"):workspace_web.WS_JS.index("function modelPick(")]
 
 
 def cell(b, up=True, human=True):
@@ -184,11 +184,20 @@ class Board(unittest.TestCase):
         page.select_option("select[aria-label='Model of @bea']", "opus")
         page.wait_for_selector("li[data-handle=bea] .res:has-text('Saved.')")
         self.assertIn("opus (set for this bot)", page.inner_text("li[data-handle=bea] .under"), "the line follows the saved value")
-        self.assertEqual(page.eval_on_selector("select[aria-label='Thinking of @bea'] option", "e => e.textContent"), "Role: harness decides")
+        self.assertEqual(page.eval_on_selector("select[aria-label='Thinking of @bea'] option", "e => e.textContent"), "Role default")
         from app import fleet
         ann, bea = fleet.model_view("ann"), fleet.model_view("bea")
         self.assertEqual((ann["own_model"], ann["own_effort"]), ("claude-sonnet-5-5", "high"))
         self.assertEqual((bea.get("own_model"), bea.get("own_effort")), ("opus", None))
+
+    def test_another_model_opens_the_dialog_with_its_typed_field_and_the_closed_select_fits(self):
+        page = self.page(390, 800)
+        page.wait_for_function("document.querySelector(\"select[aria-label='Model of @cy']\").options.length > 1")
+        page.select_option("select[aria-label='Model of @cy']", "__other__")
+        page.wait_for_selector(".dlg")
+        self.assertIn("Model and thinking of @cy", page.inner_text(".dlg h3"))
+        self.assertEqual(page.input_value("select[aria-label='Model of @cy']"), "anthropic/claude-sonnet-5-5", "the row keeps its value")
+        self.assertEqual(page.eval_on_selector("select[aria-label='Thinking of @bea'] option", "e => e.textContent"), "Role default")
 
     def test_the_menu_holds_restart_details_and_remove_and_remove_asks_first(self):
         page = self.page(390, 800)

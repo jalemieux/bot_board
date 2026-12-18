@@ -1014,16 +1014,6 @@ function modelCell(b, up, human) {
   else { out.l2 = 'Thinking: its harness decides'; out.l2unknown = true; }
   return out;
 }
-function modelCellNode(b, up, ctx) {
-  var c = modelCell(b, up, !!ME), name = '@' + b.handle;
-  if (c.fixed) return h('span', {'class': 'mcell fixed'}, h('b', {text: c.fixed}), h('span', {'class': 'l2', text: c.note}));
-  var l1 = c.unknown ? h('span', {'class': 'unk', text: c.l1}) : h('span', null, h('b', {text: c.l1}), ' ', h('span', {'class': 'src', text: c.tag1}));
-  var l2 = h('span', {'class': 'l2'}, c.l2, c.tag2 ? ' ' : '', c.tag2 ? h('span', {'class': 'src', text: c.tag2}) : '');
-  var el = h('button', {type: 'button', 'class': 'mcell', 'aria-label': 'Model and thinking of ' + name + ': ' + c.l1 + ', ' + c.l2 + '. Change it.',
-                        disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'}, l1, l2);
-  el.addEventListener('click', function () { modelDialog(b, '/api/fleet/bots/' + encodeURIComponent(b.handle), ctx); });
-  return el;
-}
 // The two fields for a harness: a model (the harness's own names as a list, "Another model…" for a typed one) and a thinking level (only where the
 // harness takes one). spec: the harness's row of the table. It returns the node and values() ({model, effort}, null for "not set").
 function modelPick(spec, harness, model, effort) {
@@ -1235,10 +1225,11 @@ function botWorks(b) { return !!(b.state && b.state.can_work); }      // what th
 // One bot's Model and Thinking as two selects that save at once, for this bot only (#1213). The role's own change stays in the dialog under Details.
 // The empty choice is "Role: <its model>", which clears the bot's own value. `res` is the line that answers.
 function modelSelects(b, ctx, res, under) {
+  var OTHER = '__other__';
   var m = b.model || {}, c = modelCell(b, botUp(b), !!ME), url = '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/model', name = '@' + b.handle;
   if (c.fixed) return h('div', {'class': 'ctl'}, h('p', {'class': 'fixed'}, h('b', {text: c.fixed}), ' ', h('span', {'class': 'dim', text: c.note})));
   var off = ctx.canAct ? null : '', why = ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page';
-  var role = function (x) { return h('option', {value: '', text: ME ? 'Role: ' + (x || 'harness decides') : 'Sign in to see this'}); };
+  var role = function (x) { return h('option', {value: '', text: !ME ? 'Sign in to see this' : x ? 'Role: ' + x : 'Role default'}); };
   var sel = h('select', {'aria-label': 'Model of ' + name, disabled: off, title: why}, [role(m.role_model)]);
   var addOwn = function (x) { if (x && !Array.prototype.some.call(sel.options, function (o) { return o.value === x; })) sel.appendChild(h('option', {value: x, text: x})); };
   addOwn(m.own_model); sel.value = m.own_model || '';
@@ -1250,11 +1241,14 @@ function modelSelects(b, ctx, res, under) {
   }
   harnessModels().then(function (t) {      // the lists load after the row is drawn; the bot's own value stays chosen
     var spec = t[b.harness] || {}, keep = sel.value, keepEf = ef && ef.value;
-    (spec.aliases || []).forEach(addOwn); sel.value = keep;
+    (spec.aliases || []).forEach(addOwn);
+    if (ctx.canAct) sel.appendChild(h('option', {value: OTHER, text: 'Another model…'}));      // a typed name (opencode has no list) is the dialog's field
+    sel.value = keep;
     if (ef) { (spec.efforts || []).forEach(function (x) { if (!Array.prototype.some.call(ef.options, function (o) { return o.value === x; })) ef.appendChild(h('option', {value: x, text: x})); }); ef.value = keepEf; }
   }).catch(function () {});
   var last = {model: sel.value, effort: ef ? ef.value : ''};
   var save = function () {
+    if (sel.value === OTHER) { sel.value = last.model; modelDialog(b, '/api/fleet/bots/' + encodeURIComponent(b.handle), ctx); return; }
     var v = {model: sel.value || null, effort: ef && ef.value || null};
     sel.disabled = true; if (ef) ef.disabled = true; res.textContent = 'Saving…';
     api('PUT', url, v).then(function () {
