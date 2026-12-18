@@ -196,6 +196,8 @@ class Board(unittest.TestCase):
         page.select_option("select[aria-label='Model of @cy']", "__other__")
         page.wait_for_selector(".dlg")
         self.assertIn("Model and thinking of @cy", page.inner_text(".dlg h3"))
+        self.assertTrue(page.is_checked(".dlg input[value=own]"), "it starts on this bot only, not on the whole role")
+        self.assertTrue(page.is_visible(".dlg input[aria-label='model']") or page.is_visible(".dlg select[aria-label='model']"))
         self.assertEqual(page.input_value("select[aria-label='Model of @cy']"), "anthropic/claude-sonnet-5-5", "the row keeps its value")
         self.assertEqual(page.eval_on_selector("select[aria-label='Thinking of @bea'] option", "e => e.textContent"), "Role default")
 

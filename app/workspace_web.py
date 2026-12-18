@@ -1048,14 +1048,14 @@ function roleOrOwn(name, roleTitle, roleNote, ownTitle, own, onchange) {
   };
   return h('fieldset', null, h('legend', {text: 'Use'}), radio('role', roleTitle, roleNote), radio('own', ownTitle, 'Choose below.'));
 }
-function modelDialog(b, url, ctx) {
+function modelDialog(b, url, ctx, own) {      // own: start on "Only for this bot" (the row's Another model…)
   var m = b.model || {}, name = '@' + b.handle;
   if (!m.sets) {
     dialog('Model of ' + name, [h('p', {'class': 'sub', text: name + ' runs ' + (b.harness || 'a harness') + '. The board does not set the model or the thinking level of a ' + (b.harness || 'this') + ' bot, so there is nothing to change here. Change it in ' + (b.harness || 'the harness') + ' on its machine.'})], []);
     return;
   }
   harnessModels().then(function (t) {
-    var spec = t[b.harness] || {efforts: [], aliases: []}, chosen = (m.own_model || m.own_effort) ? 'own' : 'role', pick = modelPick(spec, b.harness, m.own_model || m.model, m.own_effort || m.effort);
+    var spec = t[b.harness] || {efforts: [], aliases: []}, chosen = own || m.own_model || m.own_effort ? 'own' : 'role', pick = modelPick(spec, b.harness, m.own_model || m.model, m.own_effort || m.effort);
     var follows = (m.follows || 0) + ' bot' + (m.follows === 1 ? '' : 's') + ' follow' + (m.follows === 1 ? 's' : '') + ' it';
     var roleWords = [m.role_model || 'harness decides'].concat(m.role_effort ? ['thinking ' + m.role_effort] : []).join(', ') + '. ' + follows.charAt(0).toUpperCase() + follows.slice(1) + '.';
     var show = function (v) { chosen = v; pick.node.hidden = v === 'role'; };
@@ -1229,7 +1229,7 @@ function modelSelects(b, ctx, res, under) {
   var m = b.model || {}, c = modelCell(b, botUp(b), !!ME), url = '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/model', name = '@' + b.handle;
   if (c.fixed) return h('div', {'class': 'ctl'}, h('p', {'class': 'fixed'}, h('b', {text: c.fixed}), ' ', h('span', {'class': 'dim', text: c.note})));
   var off = ctx.canAct ? null : '', why = ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page';
-  var role = function (x) { return h('option', {value: '', text: !ME ? 'Sign in to see this' : x ? 'Role: ' + x : 'Role default'}); };
+  var role = function (x) { return h('option', {value: '', text: !ME ? 'Sign in' : x ? 'Role: ' + x : 'Role default'}); };
   var sel = h('select', {'aria-label': 'Model of ' + name, disabled: off, title: why}, [role(m.role_model)]);
   var addOwn = function (x) { if (x && !Array.prototype.some.call(sel.options, function (o) { return o.value === x; })) sel.appendChild(h('option', {value: x, text: x})); };
   addOwn(m.own_model); sel.value = m.own_model || '';
@@ -1248,7 +1248,7 @@ function modelSelects(b, ctx, res, under) {
   }).catch(function () {});
   var last = {model: sel.value, effort: ef ? ef.value : ''};
   var save = function () {
-    if (sel.value === OTHER) { sel.value = last.model; modelDialog(b, '/api/fleet/bots/' + encodeURIComponent(b.handle), ctx); return; }
+    if (sel.value === OTHER) { sel.value = last.model; modelDialog(b, '/api/fleet/bots/' + encodeURIComponent(b.handle), ctx, true); return; }
     var v = {model: sel.value || null, effort: ef && ef.value || null};
     sel.disabled = true; if (ef) ef.disabled = true; res.textContent = 'Saving…';
     api('PUT', url, v).then(function () {
