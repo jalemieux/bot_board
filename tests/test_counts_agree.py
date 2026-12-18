@@ -74,10 +74,10 @@ class Pages(unittest.TestCase):
         return page
 
     def test_the_three_places_say_the_same_and_the_rows_say_what_failed(self):
-        team = self.page("/workspaces/aaa#team", "table.bots")
+        team = self.page("/workspaces/aaa#team", "ul.bots")
         heads = [x.inner_text() for x in team.query_selector_all(".rolehead .status")]
         self.assertIn("2 running, 1 waiting for a login, 1 stopped", heads)
-        rows = {tr.query_selector("a.mono").inner_text(): tr.inner_text() for tr in team.query_selector_all("table.bots tr:has(a.mono)")}
+        rows = {tr.query_selector("a.mono").inner_text(): tr.inner_text() for tr in team.query_selector_all("ul.bots li.bot")}
         self.assertIn("needs a login", rows["@ann"])
         self.assertIn("waiting for work, last run failed", rows["@cy"])
         self.assertNotIn("failed", rows["@bea"])

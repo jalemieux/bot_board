@@ -283,11 +283,12 @@ class Drawer(unittest.TestCase):
             route.fulfill(status=r.status_code, body=r.content, content_type=r.headers.get("content-type", "text/plain"))
         page.route("**/*", serve)
         page.goto("http://board.test/workspaces/aaa#team")
-        page.wait_for_selector("table.bots", timeout=15000)
+        page.wait_for_selector("ul.bots", timeout=15000)
         return page
 
     def test_the_drawer_warns_and_the_dialog_moves_the_cursor(self):
         page = self.page()
+        page.click("button[aria-label='More for @ann']")
         page.click("button[aria-label='Details of @ann']")
         page.wait_for_selector(".d-facts")
         page.wait_for_selector("text=The bot is ahead of the board", timeout=10000)

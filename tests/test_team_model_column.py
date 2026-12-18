@@ -59,17 +59,6 @@ class CellWords(unittest.TestCase):
         self.assertEqual((c["l1"], c["l2"]), ("a/b", "opencode has no thinking level"))
 
 
-class Css(unittest.TestCase):
-    def test_the_wide_table_gives_the_buttons_and_the_tags_room_to_wrap(self):
-        """sage measured the table 60px past its card at 1100px (#1135): nowrap tags and one line of four buttons. The pixel check is below; these are the rules."""
-        css = workspace_web.WS_CSS
-        self.assertIn(".ws table.bots td.acts{white-space:normal;max-width:16em}", css)
-        self.assertIn(".ws table.bots td:nth-child(6){white-space:nowrap}", css)
-        self.assertNotIn("white-space:nowrap}.ws .mcell .unk", css)
-        src = css[css.index(".ws .mcell .src{"):]
-        self.assertNotIn("nowrap", src[:src.index("}")])
-
-
 class Board(unittest.TestCase):
     def setUp(self):
         try:
@@ -120,7 +109,7 @@ class Board(unittest.TestCase):
             route.fulfill(status=r.status_code, body=r.content, content_type=r.headers.get("content-type", "text/plain"))
         page.route("**/*", serve)
         page.goto("http://board.test/workspaces/aaa#team")
-        page.wait_for_selector("table.bots .mcell", timeout=15000)
+        page.wait_for_selector("ul.bots .ctl", timeout=15000)
         return page
 
     def test_signed_out_at_1100_the_top_bar_fits_the_window(self):
@@ -171,41 +160,59 @@ class Board(unittest.TestCase):
         self.assertNotIn("roleDefaultText", workspace_web.WS_JS)
         self.assertNotIn("harness default", workspace_web.WS_JS.split("function modelCell(")[0].split("var MODELS")[-1])
 
-    def test_the_wide_table_shows_each_bot_and_a_press_opens_the_dialog(self):
+    def test_each_bot_shows_its_model_in_selects_and_codex_has_none(self):
         page = self.page(1100)
-        cells = {tr.query_selector("a.mono").inner_text(): tr.query_selector("td.model").inner_text() for tr in page.query_selector_all("table.bots tr:has(td.model)")}
-        self.assertIn("sonnet", cells["@ann"])
-        self.assertIn("set for this bot", cells["@ann"])
-        self.assertIn("claude-opus-5-5", cells["@bea"])
-        self.assertIn("last run,", cells["@bea"], "the age of that run")
-        self.assertIn("Thinking: its harness decides", cells["@bea"])
-        self.assertIn("opencode has no thinking level", cells["@cy"])
-        self.assertIn("codex chooses", cells["@dot"])
-        self.assertEqual(page.query_selector_all("table.bots th")[4].inner_text(), "Model and thinking")
-        self.assertIn("claude", page.query_selector_all("table.bots tr:has(td.model)")[0].inner_text().split("\n")[-1] + page.inner_text("table.bots"), "harness is in the Machine cell")
-        inside = page.evaluate("() => { const t = document.querySelector('table.bots').getBoundingClientRect(), c = document.querySelector('table.bots').closest('section, .card, div').parentElement.getBoundingClientRect(); return t.right <= c.right + 1; }")
-        self.assertTrue(inside, "the wider table stays inside its card")
-        page.click("table.bots button.mcell >> nth=0")
+        rows = {li.query_selector("a.who").inner_text(): li for li in page.query_selector_all("ul.bots li.bot")}
+        self.assertEqual(rows["@ann"].query_selector("select[aria-label='Model of @ann']").input_value(), "claude-sonnet-5-5")
+        self.assertIn("claude-opus-5-5", rows["@bea"].inner_text())
+        self.assertIn("last run,", rows["@bea"].inner_text(), "the age of that run")
+        self.assertIn("opencode has no thinking level", rows["@cy"].inner_text())
+        self.assertIn("codex chooses", rows["@dot"].inner_text())
+        self.assertEqual(len(page.query_selector_all("ul.bots select[aria-label^='Model of']")), 3, "codex has no select")
+        self.assertEqual(len(page.query_selector_all("ul.bots select[aria-label^='Thinking of']")), 2, "opencode and codex have none")
+        self.assertIn("On", rows["@ann"].query_selector(".st").inner_text())
+        self.assertEqual(rows["@bea"].query_selector(".st").inner_text(), "Off")
+        self.assertEqual(rows["@bea"].query_selector("button.go").inner_text(), "Start")
+        self.assertEqual(rows["@ann"].query_selector("button.go").inner_text(), "Stop")
+
+    def test_a_change_saves_at_once_for_this_bot_only(self):
+        page = self.page(390, 800)
+        page.wait_for_function("document.querySelector(\"select[aria-label='Thinking of @ann']\").options.length > 3")
+        page.select_option("select[aria-label='Thinking of @ann']", "high")
+        page.wait_for_selector("li[data-handle=ann] .res:has-text('Saved. Applies at its next run.')")
+        self.assertIn("claude-sonnet-5-5", page.inner_text("li[data-handle=ann] .under"))
+        page.select_option("select[aria-label='Model of @bea']", "opus")
+        page.wait_for_selector("li[data-handle=bea] .res:has-text('Saved.')")
+        self.assertIn("opus (set for this bot)", page.inner_text("li[data-handle=bea] .under"), "the line follows the saved value")
+        self.assertEqual(page.eval_on_selector("select[aria-label='Thinking of @bea'] option", "e => e.textContent"), "Role: harness decides")
+        from app import fleet
+        ann, bea = fleet.model_view("ann"), fleet.model_view("bea")
+        self.assertEqual((ann["own_model"], ann["own_effort"]), ("claude-sonnet-5-5", "high"))
+        self.assertEqual((bea.get("own_model"), bea.get("own_effort")), ("opus", None))
+
+    def test_the_menu_holds_restart_details_and_remove_and_remove_asks_first(self):
+        page = self.page(390, 800)
+        self.assertFalse(page.is_visible("button[aria-label='Remove @ann']"))
+        page.click("button[aria-label='More for @ann']")
+        for name in ("Restart @ann", "Details of @ann", "Remove @ann"):
+            self.assertTrue(page.is_visible("button[aria-label='%s']" % name), name)
+        page.click("button[aria-label='Remove @ann']")
         page.wait_for_selector(".dlg")
-        self.assertIn("Model and thinking of @ann", page.inner_text(".dlg h3"))
-        self.assertIn("The same as every security-engineer bot", page.inner_text(".dlg"))
-        self.assertEqual(len(page.query_selector_all("table.bots button.mcell")), 3, "codex has no button")
+        self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "Cancel")
 
-    def test_the_table_stays_inside_its_card_at_1100_and_1280(self):
-        for w in (1100, 1280):
-            page = self.page(w)
-            r = page.evaluate("() => { const t = document.querySelector('table.bots').getBoundingClientRect(), c = document.querySelector('table.bots').closest('section').getBoundingClientRect(); return [t.right, c.right, document.documentElement.scrollWidth, innerWidth]; }")
-            self.assertLessEqual(r[0], r[1] + 1, "%dpx: table right %s, card right %s" % (w, r[0], r[1]))
-            rows = page.evaluate("() => [...document.querySelectorAll('table.bots tr:has(td.model)')].map(e => e.getBoundingClientRect().height)")
-            self.assertTrue(all(x < 130 for x in rows), rows)
-
-    def test_the_phone_card_does_not_scroll_sideways_and_the_cell_is_a_44px_target(self):
+    def test_the_phone_card_does_not_scroll_sideways_and_its_controls_are_44px_targets(self):
         page = self.page(390, 800)
         self.assertEqual(page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), True)
-        heights = page.evaluate("() => [...document.querySelectorAll('table.bots button.mcell')].map(e => e.getBoundingClientRect().height)")
+        heights = page.evaluate("() => [...document.querySelectorAll('ul.bots select, ul.bots button.go, ul.bots .ovb')].map(e => e.getBoundingClientRect().height)")
         self.assertTrue(heights and all(x >= 44 for x in heights), heights)
-        top = page.evaluate("() => { const t = document.querySelector('table.bots td.model').getBoundingClientRect(); const n = document.querySelector('table.bots a.mono').getBoundingClientRect(); return t.top >= n.bottom - 1; }")
-        self.assertTrue(top, "the two lines sit under the name")
+
+    def test_the_wide_row_is_short_and_inside_its_card(self):
+        for w in (1100, 1280):
+            page = self.page(w)
+            r = page.evaluate("() => { const t = document.querySelector('ul.bots').getBoundingClientRect(), c = document.querySelector('ul.bots').closest('section').getBoundingClientRect(); return [t.right, c.right]; }")
+            self.assertLessEqual(r[0], r[1] + 1)
+            rows = page.evaluate("() => [...document.querySelectorAll('ul.bots li.bot')].map(e => e.getBoundingClientRect().height)")
+            self.assertTrue(all(x < 150 for x in rows), rows)
 
 
 if __name__ == "__main__":

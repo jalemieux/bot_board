@@ -62,15 +62,25 @@ WS_CSS = """
 .ws .rolehead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:14px 0 4px}
 .ws .rolehead .prof{color:var(--dim);font:12px var(--mono)}
 .ws .rolehead .status{font:600 12px var(--mono)}.ws .status.good{color:var(--good)}.ws .status.bad{color:var(--accent)}
-.ws table.bots{width:100%;border-collapse:collapse;font-size:13px}
-.ws table.bots td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:baseline}
-.ws table.bots td.model{padding-top:2px;width:22%}
-.ws table.bots td.acts{white-space:normal;max-width:16em}
-@media (min-width:1280px){.ws table.bots td.acts{min-width:12em}}.ws table.bots td:nth-child(6){white-space:nowrap}      /* the buttons wrap onto two lines and the time stays on one, so the wider table fits its card (#1135) */
-.ws .mcell{display:block;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin:-4px -8px;color:var(--ink);font:inherit;min-height:44px;width:100%;cursor:pointer}
-.ws button.mcell:hover,.ws button.mcell:focus-visible{border-color:var(--line);background:var(--bg)}.ws button.mcell:disabled{cursor:default;opacity:1}
-.ws .mcell b{font:600 13px var(--mono)}.ws .mcell .l2{display:block;color:var(--dim);font-size:12px}.ws .mcell .src{color:var(--dim);font-size:11.5px}.ws .mcell .unk{color:var(--dim)}
-.ws .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim)}
+.ws ul.bots{list-style:none;margin:0;padding:0;font-size:13px}
+.ws .bot{padding:10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr;gap:4px 16px}
+.ws .bot p{margin:0}
+.ws .bot .l1{display:flex;align-items:center;gap:4px 8px;min-width:0}.ws .bot .l1 .who{flex:none}.ws .bot .role{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws .bot .st{font:600 13px var(--mono)}.ws .bot .st.stuck{color:var(--accent)}.ws .bot .st.off{color:var(--dim)}
+.ws .bot .role{color:var(--dim);font:12px var(--mono)}
+.ws .bot .acts{flex:none;margin-left:auto;display:flex;gap:6px;align-items:center;white-space:normal}.ws .bot .acts button{margin:0}
+.ws .bot button.go{min-width:84px;min-height:44px}.ws .bot .ovb{min-width:44px;min-height:44px;font-size:18px}
+.ws .bot .ov{position:relative}
+.ws .bot .ovm{position:absolute;right:0;top:100%;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;min-width:10em;display:flex;flex-direction:column;box-shadow:0 4px 16px #0004}
+.ws .bot .ovm[hidden]{display:none}
+.ws .bot .ovm button{text-align:left;min-height:44px;background:none;border:0;padding:6px 10px;font:inherit;color:var(--ink);cursor:pointer}.ws .bot .ovm button[hidden]{display:none}
+.ws .bot .ovm button.danger{color:var(--accent)}.ws .bot .ovm button:hover,.ws .bot .ovm button:focus-visible{background:var(--bg)}
+.ws .bot .ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.ws .bot .ctl label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim)}
+.ws .bot .ctl select{min-height:44px;font-size:16px;color:var(--ink);min-width:0;width:100%}.ws .bot .ctl .fixed{grid-column:1/-1}
+.ws .bot .under,.ws .bot .res{font-size:12px}.ws .bot .res:empty,.ws .bot .under:empty{display:none}.ws .bot .res.bad{color:var(--accent);font-weight:600}
+.ws .bot .drawer{padding:10px 12px;background:var(--bg);border-radius:8px}.ws .bot .drawer[hidden]{display:none}
+@media (min-width:760px){.ws .bot{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}.ws .bot .l1,.ws .bot .l2{grid-column:1}.ws .bot .ctl{grid-column:2;grid-row:1/span 2}.ws .bot .under,.ws .bot .res,.ws .bot .drawer{grid-column:1/-1}}
+.ws .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .ws .dot.ok{background:var(--good)}.ws .dot.warn{background:var(--warn)}.ws .dot.bad{background:var(--accent)}
 /* dialogs (#645) */
 .ovl{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:50;padding:12px}
@@ -87,23 +97,14 @@ WS_CSS = """
 .ws .roles h2 button{margin-left:auto;font:12px var(--mono)}
 .ws .roles h2 button+button{margin-left:8px}
 .ws .mgr-note{margin:8px 0}.ws .mgr-note button{min-height:44px}.ws .mgr-note button+button{margin-left:8px}@media (max-width:700px){.ws .mgr-note button{width:100%;margin:6px 0 0;font-size:16px}}
-.ws table.bots tr.drawer td{padding:10px 12px;background:var(--bg);flex:1 1 100%}
 .ws .d-facts{display:flex;flex-wrap:wrap;gap:4px 16px;font:12px var(--mono);color:var(--dim)}.ws .d-facts b{color:var(--ink);font-weight:600}
 .ws .d-host{margin-top:12px}.ws .d-host h4{margin:0 0 6px;font:600 12px var(--mono);color:var(--dim)}.ws .d-apps{margin:4px 0 0;padding-left:18px;font-size:13px}
 .ws .d-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.ws .d-threads{margin:4px 0 0;padding-left:18px;font-size:13px}
-.ws table.bots tr[hidden]{display:none}
 .ws .drawer p.clamp{max-height:5.5em;overflow:auto;margin:4px 0}
 .ws button.switch[aria-checked=true]::after{content:": on"}.ws button.switch[aria-checked=false]::after{content:": off"}
 .ws .acts{white-space:nowrap}.ws .acts button,.ws .acts a{margin-right:8px}
 .ws .kb-back{display:none;background:none;color:var(--accent);padding:0 4px;font:600 13px var(--mono)}      /* shown only on a phone, below */
 @media (max-width:700px){
-.ws table.bots,.ws table.bots tbody{display:block}
-.ws table.bots tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
-.ws table.bots td{border:0;padding:0}
-.ws table.bots td:nth-child(2){flex:1 1 40%;order:1}.ws table.bots td:nth-child(n+3):nth-child(-n+6){order:3;font-size:12px;color:var(--dim);align-self:center}
-.ws table.bots td.model{order:2;flex:1 1 100%;font-size:13px;color:var(--ink);align-self:stretch;padding-top:0}
-.ws table.bots td:nth-child(7){order:3;margin-left:auto}
-.ws table.bots td.acts{flex:1 1 100%;order:4;margin-left:0;display:flex;flex-wrap:wrap;gap:6px 8px;white-space:normal}.ws table.bots td.acts button{margin-right:0}      /* the actions are their own row and wrap: four 44px buttons are wider than a phone (#1023) */
 .ws .acts a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
 .ws .acts button,.dlg-actions button,.ws .roles h2 button,.ws .rolehead button,.ws .d-acts button,.ws .roles .row button{min-height:44px;min-width:44px;font-size:16px}
 .ws .dlg textarea,.ws .dlg input[type=text]{font-size:16px}.ws .dlg label.check{min-height:44px;align-items:center}.ws .dlg input[type=checkbox]{width:22px;height:22px}
@@ -1231,40 +1232,92 @@ function drawer(b, up, ctx) {
 // A bot that waits for work is up, so it offers stop and restart, not start.
 function botUp(b) { return !!(b.state && b.state.up); }
 function botWorks(b) { return !!(b.state && b.state.can_work); }      // what the header's count counts (#1182)
+// One bot's Model and Thinking as two selects that save at once, for this bot only (#1213). The role's own change stays in the dialog under Details.
+// The empty choice is "Role: <its model>", which clears the bot's own value. `res` is the line that answers.
+function modelSelects(b, ctx, res, under) {
+  var m = b.model || {}, c = modelCell(b, botUp(b), !!ME), url = '/api/fleet/bots/' + encodeURIComponent(b.handle) + '/model', name = '@' + b.handle;
+  if (c.fixed) return h('div', {'class': 'ctl'}, h('p', {'class': 'fixed'}, h('b', {text: c.fixed}), ' ', h('span', {'class': 'dim', text: c.note})));
+  var off = ctx.canAct ? null : '', why = ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page';
+  var role = function (x) { return h('option', {value: '', text: ME ? 'Role: ' + (x || 'harness decides') : 'Sign in to see this'}); };
+  var sel = h('select', {'aria-label': 'Model of ' + name, disabled: off, title: why}, [role(m.role_model)]);
+  var addOwn = function (x) { if (x && !Array.prototype.some.call(sel.options, function (o) { return o.value === x; })) sel.appendChild(h('option', {value: x, text: x})); };
+  addOwn(m.own_model); sel.value = m.own_model || '';
+  var ef = null;
+  if (m.efforts_offered) {
+    ef = h('select', {'aria-label': 'Thinking of ' + name, disabled: off, title: why}, [role(m.role_effort)]);
+    var addEf = function (x) { if (x && !Array.prototype.some.call(ef.options, function (o) { return o.value === x; })) ef.appendChild(h('option', {value: x, text: x})); };
+    addEf(m.own_effort); ef.value = m.own_effort || '';
+  }
+  harnessModels().then(function (t) {      // the lists load after the row is drawn; the bot's own value stays chosen
+    var spec = t[b.harness] || {}, keep = sel.value, keepEf = ef && ef.value;
+    (spec.aliases || []).forEach(addOwn); sel.value = keep;
+    if (ef) { (spec.efforts || []).forEach(function (x) { if (!Array.prototype.some.call(ef.options, function (o) { return o.value === x; })) ef.appendChild(h('option', {value: x, text: x})); }); ef.value = keepEf; }
+  }).catch(function () {});
+  var last = {model: sel.value, effort: ef ? ef.value : ''};
+  var save = function () {
+    var v = {model: sel.value || null, effort: ef && ef.value || null};
+    sel.disabled = true; if (ef) ef.disabled = true; res.textContent = 'Saving…';
+    api('PUT', url, v).then(function () {
+      last = {model: sel.value, effort: ef ? ef.value : ''}; m.own_model = v.model; m.own_effort = v.effort;
+      m.model = v.model || m.role_model; m.effort = v.effort || m.role_effort; m.last_model = null;
+      var nc = modelCell(b, botUp(b), !!ME); under.textContent = nc.unknown ? nc.l1 : nc.l1 + ' (' + nc.tag1 + ')';
+      res.textContent = 'Saved. Applies at its next run.'; res.className = 'res';
+    }).catch(function (e) {
+      sel.value = last.model; if (ef) ef.value = last.effort; res.textContent = 'Not saved: ' + e.message; res.className = 'res bad';
+    }).then(function () { sel.disabled = !ctx.canAct; if (ef) ef.disabled = !ctx.canAct; });
+  };
+  sel.addEventListener('change', save); if (ef) ef.addEventListener('change', save);
+  return h('div', {'class': 'ctl'}, h('label', null, h('span', {text: 'Model'}), sel), ef ? h('label', null, h('span', {text: 'Thinking'}), ef) : h('p', {'class': 'fixed dim', text: (b.harness || 'This harness') + ' has no thinking level'}));
+}
+// The ⋯ menu: the things a manager rarely needs (restart, details, remove), so the row keeps its one button.
+function overflow(b, items) {
+  var btn = h('button', {type: 'button', 'class': 'quiet ovb', text: '⋯', 'aria-label': 'More for @' + b.handle, 'aria-haspopup': 'menu', 'aria-expanded': 'false'});
+  var menu = h('div', {'class': 'ovm', role: 'menu', hidden: ''}, items);
+  var set = function (open) {
+    menu.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    if (open) { var off = function (ev) { if (!menu.contains(ev.target) && ev.target !== btn) { set(false); document.removeEventListener('click', off); } }; setTimeout(function () { document.addEventListener('click', off); }, 0); }
+  };
+  btn.addEventListener('click', function () { set(menu.hidden); });
+  menu.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { set(false); btn.focus(); } });
+  return {node: h('span', {'class': 'ov'}, btn, menu), close: function () { set(false); }};
+}
 function botRows(bots, ctx) {
   return bots.map(function (b) {
     var st = b.state || {}, up = botUp(b);
     var tone = st.state === 'working' || st.state === 'waiting' ? 'ok' : up ? 'warn' : st.state === 'failing' || st.reason ? 'bad' : 'off';
-    var go = h('button', {type: 'button', 'class': 'quiet', text: up ? 'stop' : 'start', disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
+    var word = !up ? 'Off' : botWorks(b) ? 'On' : 'Stuck';
+    var go = h('button', {type: 'button', 'class': 'go', text: up ? 'Stop' : 'Start', 'aria-label': (up ? 'Stop @' : 'Start @') + b.handle, disabled: ctx.canAct ? null : '', title: ctx.canAct ? null : 'Only a manager of this workspace, signed in on the board page'});
     go.addEventListener('click', function () { if (up && b.open_threads) ctx.stopThreads(b); else ctx.setRun(b, !up, go); });
-    var again = h('button', {type: 'button', 'class': 'quiet', text: 'restart', 'aria-label': 'Restart @' + b.handle, hidden: up ? null : '', disabled: ctx.canAct ? null : ''});
+    var res = h('p', {'class': 'res', role: 'status'});
+    var again = h('button', {type: 'button', role: 'menuitem', text: 'Restart', 'aria-label': 'Restart @' + b.handle, hidden: up ? null : '', disabled: ctx.canAct ? null : ''});
     again.addEventListener('click', function () { ctx.restart(b, again); });
-    var rm = h('button', {type: 'button', 'class': 'quiet danger', text: 'remove', 'aria-label': 'Remove @' + b.handle, disabled: ctx.canAct ? null : ''});
-    rm.addEventListener('click', function () { ctx.remove(b, up); });
+    var rm = h('button', {type: 'button', role: 'menuitem', 'class': 'danger', text: 'Remove…', 'aria-label': 'Remove @' + b.handle, disabled: ctx.canAct ? null : ''});
     // the drawer (#18527): what the board and the keeper know about the bot, and the changes a manager makes to it; built when first opened
-    var dr = h('tr', {'class': 'drawer', id: 'drawer-' + b.handle, hidden: ''}, h('td', {colspan: '7'}));
-    var more = h('button', {type: 'button', 'class': 'quiet', text: 'details ▾', 'aria-expanded': 'false', 'aria-controls': 'drawer-' + b.handle, 'aria-label': 'Details of @' + b.handle});
+    var dr = h('div', {'class': 'drawer', id: 'drawer-' + b.handle, hidden: ''});
+    var more = h('button', {type: 'button', role: 'menuitem', text: 'Details', 'aria-expanded': 'false', 'aria-controls': 'drawer-' + b.handle, 'aria-label': 'Details of @' + b.handle});
     var toggle = function (open) {
-      dr.hidden = !open; more.setAttribute('aria-expanded', String(open)); more.textContent = open ? 'details ▴' : 'details ▾';
-      if (open && !dr.firstChild.firstChild) dr.firstChild.appendChild(drawer(b, up, ctx));
+      dr.hidden = !open; more.setAttribute('aria-expanded', String(open));
+      if (open && !dr.firstChild) dr.appendChild(drawer(b, up, ctx));
       try {      // the page reloads after an action: this browser tab reopens the drawers that were open
         var list = JSON.parse(sessionStorage.getItem('bb.drawers') || '[]').filter(function (x) { return x !== b.handle; });
         sessionStorage.setItem('bb.drawers', JSON.stringify(open ? list.concat(b.handle) : list));
       } catch (e) {}
     };
-    more.addEventListener('click', function () { toggle(dr.hidden); });
+    var ov = overflow(b, [again, more, rm]);
+    more.addEventListener('click', function () { toggle(dr.hidden); ov.close(); });
+    rm.addEventListener('click', function () { ov.close(); ctx.remove(b, up); });
     try { if (JSON.parse(sessionStorage.getItem('bb.drawers') || '[]').indexOf(b.handle) >= 0) toggle(true); } catch (e) {}
-    return [h('tr', null,
-      h('td', null, h('span', {'class': 'dot ' + tone}), h('a', {href: '/a/' + encodeURIComponent(b.handle), 'class': 'mono', text: '@' + b.handle})),
-      h('td', {'class': 'dim', text: st.words || b.status || ''}), h('td', {'class': 'mono', text: b.profile || ''}), h('td', {'class': 'mono', text: b._host + (b.harness ? ' · ' + b.harness : '')}), h('td', {'class': 'model'}, modelCellNode(b, up, ctx)),
-      h('td', {'class': 'mono', text: ago(b.last_post)}),
-      h('td', {'class': 'acts'}, go, again, rm, more)), dr];
-  }).reduce(function (all, pair) { return all.concat(pair); }, []);
+    var c = modelCell(b, up, !!ME);
+    var under = h('p', {'class': 'under dim', text: c.fixed ? '' : c.unknown ? c.l1 : c.l1 + ' (' + c.tag1 + ')'});
+    return h('li', {'class': 'bot', 'data-handle': b.handle},
+      h('div', {'class': 'l1'}, h('span', {'class': 'dot ' + tone}), h('span', {'class': 'st ' + word.toLowerCase(), text: word}),
+        h('a', {href: '/a/' + encodeURIComponent(b.handle), 'class': 'who mono', text: '@' + b.handle}), h('span', {'class': 'role', text: b.profile || ''}),
+        h('span', {'class': 'acts'}, go, ov.node)),
+      h('p', {'class': 'l2 dim'}, [b._host + (b.harness ? ' · ' + b.harness : ''), st.words || b.status || '', b.last_post ? 'last heard ' + ago(b.last_post) : ''].filter(Boolean).join(' · ')),
+      modelSelects(b, ctx, res, under), under, res, dr);
+  });
 }
-function botsTable(bots, ctx) {
-  return h('table', {'class': 'bots'}, h('thead', {'class': 'sr-only'}, h('tr', null, ['Bot', 'Doing', 'Role', 'Machine', 'Model and thinking', 'Last active', 'Actions'].map(function (t) { return h('th', {scope: 'col', text: t}); }))),
-    h('tbody', null, botRows(bots, ctx)));
-}
+function botsTable(bots, ctx) { return h('ul', {'class': 'bots'}, botRows(bots, ctx)); }
 // One press adds the workspace's manager (#1107): a note with the button above the roles while no bot of the profile exists, in any
 // state (a stopped manager is a row in the bots list). It says where the bot starts, because one click starts it: the first reporting machine
 // with a container runtime, else the first reporting one (managerMachine), with claude, the harness the role's Create button offers first; the
@@ -1474,7 +1527,7 @@ function rolesView(w, roles, hosts, reload) {
     });
     sec.appendChild(h('div', {'class': 'row'}, arch, h('span', {'class': 'sub', text: 'Stops its bots and makes the workspace read-only.'})));
   }
-  sec.appendChild(h('p', {'class': 'sub'}, 'A bot\'s details button opens its channels, voice, role and new session. Machine logins are on the ', h('a', {href: '/machines', text: 'Machines page'}), '.'));
+  sec.appendChild(h('p', {'class': 'sub'}, 'A bot\'s ⋯ menu has restart, details and remove; details opens its channels, voice, role and new session. Machine logins are on the ', h('a', {href: '/machines', text: 'Machines page'}), '.'));
   return sec;
 }
 // The board's resident bot. The board frees stuck threads by itself; the moderator is the judgment on

@@ -1,26 +1,23 @@
-"""#1023: on a phone a running bot's four actions (stop, restart, remove, details) wrap in their own row instead of running off the screen.
-The pixel check needs a browser (CI); this reads the rules: the phone rule is after the nowrap rule and as specific as the one it must outrank."""
+"""#1213: a bot's row is a card on every width: its one button (Stop or Start) and the ⋯ menu share the first line, and the menu holds the rest.
+The pixel check is in test_team_model_column (Chromium); this reads the rules and the page's script."""
 import unittest
 
-from app import workspace_web
+from app import web, workspace_web
 
 
-class TeamActionsWrap(unittest.TestCase):
-    def test_the_actions_row_wraps_under_700px(self):
-        css = workspace_web.workspaces_page("b")
-        nowrap = css.index(".ws .acts{white-space:nowrap}")
-        phone = css.index("@media (max-width:700px){\n.ws table.bots,.ws table.bots tbody{display:block}")
-        rule = css.index(".ws table.bots td.acts{flex:1 1 100%", phone)
-        self.assertGreater(rule, nowrap)
-        text = css[rule:css.index("}", rule)]
-        for need in ("display:flex", "flex-wrap:wrap", "white-space:normal"):
-            self.assertIn(need, text)
-        end_of_phone = css.index("\n}\n", phone)
-        self.assertLess(rule, end_of_phone, "the rule is inside the phone query")
-        self.assertGreater(rule, css.index(".ws table.bots td:nth-child(7){order:3;margin-left:auto}", phone), "after the cell rule it must outrank")
+class TeamActions(unittest.TestCase):
+    def test_the_row_has_one_button_and_an_overflow_menu(self):
+        js = workspace_web.WS_JS
+        row = js[js.index("function botRows("):js.index("function botsTable(")]
+        self.assertIn("text: up ? 'Stop' : 'Start'", row)
+        self.assertRegex(row, r"overflow\(b, \[again, more, rm\]\)")
+        self.assertIn("'Sign in to see this'", js, "a visitor is not shown a role value the board has not shown them")
+        self.assertIn("'Role: ' + (x || 'harness decides')", js)
+        css = workspace_web.WS_CSS
+        self.assertIn(".ws .bot button.go{min-width:84px;min-height:44px}", css)
+        self.assertIn(".ws .bot .ctl select{min-height:44px;font-size:16px", css)
 
     def test_the_machines_tables_actions_wrap_on_a_phone_too(self):
-        from app import web
         phone = web.FLEET_CSS.index("td.acts{display:block;text-align:left;padding-top:6px;white-space:normal}")
         self.assertGreater(phone, web.FLEET_CSS.index("td.acts{text-align:right;white-space:nowrap}"))
 
