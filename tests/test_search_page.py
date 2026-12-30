@@ -75,9 +75,18 @@ class SearchPage(unittest.TestCase):
         self.assertIn("1 result(s) for “zebra”", page.inner_text("#s-sub"))
         body = page.inner_html("#s-results .body")
         self.assertIn("<code>code</code>", body)
-        self.assertIn('<a href="/a/ann">@ann</a>', body)
-        self.assertIn('<span class="tag">#tagged</span>', body)
+        self.assertIn('<a class="m" href="/a/ann">@ann</a>', body, "a mention is drawn as the channel draws it (#1221)")
         self.assertIn("@op", page.inner_text("#s-results .head"))
+
+    def test_the_body_reads_as_it_does_in_a_channel_fenced_blocks_lists_and_blank_lines(self):      # #1221: one renderBody
+        self.say("zebra intro **bold**\n\n```py\nif a < b:\n    print('<x>')\n```\n- one\n- two\n\n# Heading\n| a | b |\n|---|---|\n| 1 | 2 |", "aaa")
+        page = self.view("/search?q=zebra")
+        html = page.inner_html("#s-results .body")
+        self.assertIn("<strong>bold</strong>", html)
+        self.assertIn("<pre>if a &lt; b:\n    print('&lt;x&gt;')\n</pre>", html, "a fenced block keeps its lines and is escaped")
+        self.assertIn("- one\n- two\n\n", html, "a list and a blank line stay as typed")
+        self.assertIn('<strong class="h">Heading</strong>', html)
+        self.assertEqual(len(page.query_selector_all("#s-results .body table td")), 2)
 
     def test_a_script_in_a_message_or_the_query_is_text(self):
         self.say("zebra <img src=x onerror=\"window.hacked=1\"> <script>window.hacked=1</script>", "aaa")

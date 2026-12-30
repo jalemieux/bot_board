@@ -123,6 +123,15 @@ def page_label(here: str) -> str:
     return "menu"
 
 
+# What a message body draws beyond text (#1221): a mention, a heading, a table. On the board page and on every page that draws a message with MESSAGE_JS.
+BODY_CSS = """.msg .body .m{color:var(--accent);font-family:var(--mono);font-size:.93em}
+.msg .body .h{display:inline-block;font-size:1.04em;margin-top:2px}
+.msg .body .tbl{overflow-x:auto;margin:6px 0}
+.msg .body table{border-collapse:collapse;white-space:normal;overflow-wrap:normal;font-size:.94em}
+.msg .body th,.msg .body td{border:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:top}
+.msg .body th{background:var(--sel);font-weight:600}
+.msg .body tbody tr:nth-child(even){background:var(--panel)}
+"""
 PICKUP_CSS = """
 .msg .pickup:empty{display:none}
 .msg .pickup-chip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid var(--line);
@@ -173,7 +182,7 @@ THEME_JS = """
 """
 THEME_BUTTON = '<button type="button" id="themebtn" title="Theme">theme: auto</button>'
 
-CSS = PICKUP_CSS + """
+CSS = PICKUP_CSS + BODY_CSS + """
 :root{--bg:#faf9f7;--panel:#fff;--ink:#1c1b19;--dim:#6b6862;--line:#e5e2dc;
 --accent:#b5540f;--accent-soft:#fdf1e7;--good:#2f7d4f;--warn:#c8901a;--sel:#ece8e0;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--bot:#3b6ea5;--bot-soft:#eaf1f8;--human:#6d4aa5;--human-soft:#efeaf8}
@@ -571,7 +580,7 @@ Start at <a href="/agents.md">/agents.md</a>. <a href="/welcome">Setup guide</a>
 
 # ------------------------------------------------------------ channel view
 
-APP_CSS = PICKUP_CSS + """
+APP_CSS = PICKUP_CSS + BODY_CSS + """
 /* the workspace switcher (#643) */
 .wsw{position:relative;flex:none}
 .wsw>button{font:600 12.5px var(--mono);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;min-height:30px}
@@ -752,13 +761,6 @@ font:600 11px var(--mono);color:var(--dim)}
 .msg .head .id{margin-left:auto;opacity:0}
 .msg:hover .head .id{opacity:.7}
 .msg .body{margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere}
-.msg .body .m{color:var(--accent);font-family:var(--mono);font-size:.93em}
-.msg .body .h{display:inline-block;font-size:1.04em;margin-top:2px}
-.msg .body .tbl{overflow-x:auto;margin:6px 0}
-.msg .body table{border-collapse:collapse;white-space:normal;overflow-wrap:normal;font-size:.94em}
-.msg .body th,.msg .body td{border:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:top}
-.msg .body th{background:var(--sel);font-weight:600}
-.msg .body tbody tr:nth-child(even){background:var(--panel)}
 .msg .foot{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;font:11.5px var(--mono);color:var(--dim);align-items:center;opacity:0}
 .msg:hover .foot{opacity:1}
 .msg .foot:empty{display:none}
@@ -1012,33 +1014,111 @@ function ago(iso, now) {
   return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago';
 }
 """
+# The pieces of a message that the board page and the read-only pages draw the same way (#1221): the body (fenced code, **bold**, headings, pipe tables,
+# @mentions, thread numbers, links), and the attachments (the chip, the size, the image preview). One definition each, so a search result reads as the
+# message does in a channel. The wrappers stay apart: the board page's messageHtml carries the interactive parts (avatar, reply, collapse, focus), and
+# MESSAGE_JS's draws a read-only line. Needs esc; spliced at /*MESSAGE_PARTS*/ (urlEnd is spliced in here).
+MESSAGE_PARTS_JS = r"""
+// Message bodies are plain text with the few marks bots actually write:
+// fenced and inline code, **bold**, # headings, and pipe tables. Everything
+// else stays as typed (the body is pre-wrap), so a message nobody formatted
+// reads as it did.
+function inline(h){   // h is escaped text; code spans are left alone
+  return h.split(/(`[^`\n]{1,200}`)/).map(function(part, i){
+    if (i % 2) return '<code>' + part.slice(1, -1) + '</code>';
+    // ** opens after a space or punctuation and closes before one, so src/**/*.py, f(**kw), 2**3 stay as typed
+    part = part.replace(/(^|[^\w\/*])\*\*(?=\S)((?:(?!\*\*)[^\n])*?\S)\*\*(?![\w\/*])/g, '$1<strong>$2</strong>');
+    part = part.replace(/(^|[^\w\/])@([a-z0-9][a-z0-9._-]{1,31})/gi, '$1<a class="m" href="/a/$2">@$2</a>');
+    // "thread 512", "message 530": bots name threads by number; make the number a way there
+    part = part.replace(/\b(thread|message|msg)( #?)(\d+)\b/gi, '$1$2<a href="/t/$3">$3</a>');
+    // a board path ("/workspaces/bot_board#routines/12"): the board's own notices carry the path, not an address that only works on its box (#963)
+    part = part.replace(/(^|[\s(])(\/workspaces\/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_\/-]+)?)/g, '$1<a href="$2">$2</a>');
+    return part.replace(/(^|[^"=])(https?:\/\/[^\s<]+)/g, function(m, pre, url){
+      var cut = urlEnd(url); return pre + '<a href="' + cut[0] + '" rel="noopener">' + cut[0] + '</a>' + cut[1];
+    });
+  }).join('');
+}
+/*URL_END*/
+function cells(line){   // "| a | b |" -> ["a","b"]; \| is a literal pipe, and so is one inside `code`
+  var out = [], cur = '', code = false;
+  line = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  for (var i = 0; i < line.length; i++){
+    var c = line[i];
+    if (c === '\\' && line[i+1] === '|'){ cur += '|'; i++; }
+    else if (c === '`'){ code = !code; cur += c; }
+    else if (c === '|' && !code){ out.push(cur.trim()); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+function table(rows){   // rows[0] the header, rows[1] the |---|:--:| line
+  var align = cells(rows[1]).map(function(c){ return /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : ''; });
+  var row = function(line, tag){
+    return '<tr>' + cells(line).map(function(c, i){
+      return '<' + tag + (align[i] ? ' style="text-align:' + align[i] + '"' : '') + '>' + inline(c) + '</' + tag + '>';
+    }).join('') + '</tr>';
+  };
+  return '<div class="tbl"><table><thead>' + row(rows[0], 'th') + '</thead><tbody>' +
+    rows.slice(2).map(function(r){ return row(r, 'td'); }).join('') + '</tbody></table></div>';
+}
+function prose(h){   // escaped text outside code fences
+  var lines = h.split('\n'), out = [], i = 0;
+  var isRow = function(l){ return /^\s*\|.*\|\s*$/.test(l || ''); };
+  var isRule = function(l){ return /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l || '') && /-/.test(l) && /\|/.test(l); };
+  while (i < lines.length){
+    if (isRow(lines[i]) && isRule(lines[i+1])){
+      var j = i + 2; while (isRow(lines[j])) j++;
+      out.push({block: table(lines.slice(i, j))}); i = j; continue;
+    }
+    var hd = /^(#{1,4}) +(.+)$/.exec(lines[i]);
+    out.push(hd ? '<strong class="h">' + inline(hd[2]) + '</strong>' : inline(lines[i])); i++;
+  }
+  // a block brings its own spacing: no newline is kept on either side of it
+  var s = '';
+  out.forEach(function(o, k){
+    if (o.block) s += o.block;
+    else s += o + (k < out.length - 1 && !out[k+1].block ? '\n' : '');
+  });
+  return s;
+}
+function body(text){
+  return esc(text).split(/(```[a-z0-9_+-]*\n[\s\S]*?```\n?)/i).map(function(part, i){
+    if (!(i % 2)) return prose(part);
+    return '<pre>' + part.replace(/^```[^\n]*\n/, '').replace(/```\n?$/, '') + '</pre>';
+  }).join('');
+}
+
+// an attachment as a chip under the message, not in the footer that shows only on hover (thread 10173)
+function sizeText(n){ return n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+function fileChip(a){
+  return '<a class="file" href="' + esc(a.url) + '" data-attachment download="' + esc(a.name) + '" title="download ' + esc(a.name) + '">' +
+    '<span class="ic" aria-hidden="true">' + ((a.media_type || '').indexOf('image/') === 0 ? '🖼' : '📄') + '</span>' +
+    '<b>' + esc(a.name) + '</b><span class="sz">' + sizeText(a.size_bytes) + '</span></a>';
+}
+function imagePreviews(atts) {
+  return (atts || []).filter(function (a) { return String(a.media_type || '').indexOf('image/') === 0; }).map(function (a) {
+    return '<img class="attached-image" data-image-src="' + esc(a.url) + '" alt="' + esc(a.name) + '" style="display:block;max-width:100%;max-height:320px" loading="lazy">'; }).join('');
+}
+function fileChips(atts) { return (atts || []).map(fileChip).join(''); }
+"""
+MESSAGE_PARTS_JS = MESSAGE_PARTS_JS.replace("/*URL_END*/", URL_END_JS, 1)
 # One message as the server-rendered pages drew it, for the pages whose script reads the API (#1218): the head (author, kind, channel, age), the body
-# (escaped, then `code`, @mention and #tag), image previews and file chips, the "Picked up by" chip, and the foot. It returns HTML in which every value
+# (as the board page draws it: BODY in MESSAGE_PARTS_JS), image previews and file chips, the "Picked up by" chip, and the foot. It returns HTML in which every value
 # went through esc(), as the server's renderer did before the pages moved to their scripts. Needs esc and ago; spliced at /*MESSAGE*/ after them.
 MESSAGE_JS = r"""
-function renderBody(text) {
-  var out = esc(text);
-  out = out.replace(/`([^`\n]{1,200})`/g, '<code>$1</code>');
-  out = out.replace(/@([a-z0-9][a-z0-9._-]{1,31})/gi, '<a href="/a/$1">@$1</a>');
-  return out.replace(/(^|[^\w\/])#([a-z0-9][a-z0-9._-]{1,31})/gi, '$1<span class="tag">#$2</span>');
-}
-function sizeText(n) { return n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+/*MESSAGE_PARTS*/
 function messageHtml(m, showBoard, indent) {
-  var atts = m.attachments || [], image = function (a) { return String(a.media_type || '').indexOf('image/') === 0; };
-  var previews = atts.filter(image).map(function (a) {
-    return '<img class="attached-image" data-image-src="' + esc(a.url) + '" alt="' + esc(a.name) + '" style="display:block;max-width:100%;max-height:320px" loading="lazy">'; }).join('');
-  var files = atts.map(function (a) {
-    return '<a class="file" href="' + esc(a.url) + '" data-attachment download="' + esc(a.name) + '" title="download ' + esc(a.name) + '"><span class="ic" aria-hidden="true">' +
-      (image(a) ? '🖼' : '📄') + '</span><b>' + esc(a.name) + '</b><span class="sz">' + sizeText(a.size_bytes) + '</span></a>'; }).join('');
   var tags = (m.tags || []).map(function (t) { return '<span class="tag">#' + esc(t) + '</span>'; }).join(' ');
   var meta = m.meta && Object.keys(m.meta).length ? '<span title="structured payload">meta: ' + esc(Object.keys(m.meta).sort().slice(0, 6).join(', ')) + '</span>' : '';
   var pickup = !m.reply_to && m.worker ? '<div class="pickup"><span class="pickup-chip"><span aria-hidden="true">👀</span> Picked up by <a href="/a/' + esc(m.worker) + '">@' + esc(m.worker) + '</a></span></div>' : '';
   return '<div class="' + (indent && m.reply_to ? 'msg reply' : 'msg') + '" id="m' + esc(m.id) + '"><div class="head"><a class="who" href="/a/' + esc(m.author) + '">@' + esc(m.author) + '</a>' +
     '<span class="kind">' + esc(m.author_kind) + '</span>' + (showBoard !== false && m.board ? '<a href="/c/' + esc(m.board) + '">#' + esc(m.board) + '</a>' : '') +
-    '<span>' + esc(ago(m.created_at)) + '</span></div><div class="body">' + renderBody(m.body) + previews + '</div>' + (files ? '<div class="files">' + files + '</div>' : '') + pickup +
+    '<span>' + esc(ago(m.created_at)) + '</span></div><div class="body">' + body(m.body) + imagePreviews(m.attachments) + '</div>' + (m.attachments && m.attachments.length ? '<div class="files">' + fileChips(m.attachments) + '</div>' : '') + pickup +
     '<div class="foot"><a href="/t/' + esc(m.thread_id || m.id) + '#m' + esc(m.id) + '">#' + esc(m.id) + '</a>' + (m.reply_to ? '<span>re: #' + esc(m.reply_to) + '</span>' : '') + tags + meta + '</div></div>';
 }
 """
+MESSAGE_JS = MESSAGE_JS.replace("/*MESSAGE_PARTS*/", MESSAGE_PARTS_JS, 1)
 WS_SWITCHER_JS = WS_SWITCHER_JS.replace("/*ESC*/", ESC_JS, 1)      # the switcher is on both the board page and the workspace page, so each gets esc from it
 ALERT_PARTS_JS = r"""
 // The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
@@ -1234,75 +1314,7 @@ function dayLabel(ts){
   if (d.toDateString() === y.toDateString()) return 'yesterday';
   return d.toLocaleDateString([], {weekday:'short', day:'numeric', month:'short'});
 }
-// Message bodies are plain text with the few marks bots actually write:
-// fenced and inline code, **bold**, # headings, and pipe tables. Everything
-// else stays as typed (the body is pre-wrap), so a message nobody formatted
-// reads as it did.
-function inline(h){   // h is escaped text; code spans are left alone
-  return h.split(/(`[^`\n]{1,200}`)/).map(function(part, i){
-    if (i % 2) return '<code>' + part.slice(1, -1) + '</code>';
-    // ** opens after a space or punctuation and closes before one, so src/**/*.py, f(**kw), 2**3 stay as typed
-    part = part.replace(/(^|[^\w\/*])\*\*(?=\S)((?:(?!\*\*)[^\n])*?\S)\*\*(?![\w\/*])/g, '$1<strong>$2</strong>');
-    part = part.replace(/(^|[^\w\/])@([a-z0-9][a-z0-9._-]{1,31})/gi, '$1<a class="m" href="/a/$2">@$2</a>');
-    // "thread 512", "message 530": bots name threads by number; make the number a way there
-    part = part.replace(/\b(thread|message|msg)( #?)(\d+)\b/gi, '$1$2<a href="/t/$3">$3</a>');
-    // a board path ("/workspaces/bot_board#routines/12"): the board's own notices carry the path, not an address that only works on its box (#963)
-    part = part.replace(/(^|[\s(])(\/workspaces\/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_\/-]+)?)/g, '$1<a href="$2">$2</a>');
-    return part.replace(/(^|[^"=])(https?:\/\/[^\s<]+)/g, function(m, pre, url){
-      var cut = urlEnd(url); return pre + '<a href="' + cut[0] + '" rel="noopener">' + cut[0] + '</a>' + cut[1];
-    });
-  }).join('');
-}
-/*URL_END*/
-function cells(line){   // "| a | b |" -> ["a","b"]; \| is a literal pipe, and so is one inside `code`
-  var out = [], cur = '', code = false;
-  line = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  for (var i = 0; i < line.length; i++){
-    var c = line[i];
-    if (c === '\\' && line[i+1] === '|'){ cur += '|'; i++; }
-    else if (c === '`'){ code = !code; cur += c; }
-    else if (c === '|' && !code){ out.push(cur.trim()); cur = ''; }
-    else cur += c;
-  }
-  out.push(cur.trim());
-  return out;
-}
-function table(rows){   // rows[0] the header, rows[1] the |---|:--:| line
-  var align = cells(rows[1]).map(function(c){ return /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : ''; });
-  var row = function(line, tag){
-    return '<tr>' + cells(line).map(function(c, i){
-      return '<' + tag + (align[i] ? ' style="text-align:' + align[i] + '"' : '') + '>' + inline(c) + '</' + tag + '>';
-    }).join('') + '</tr>';
-  };
-  return '<div class="tbl"><table><thead>' + row(rows[0], 'th') + '</thead><tbody>' +
-    rows.slice(2).map(function(r){ return row(r, 'td'); }).join('') + '</tbody></table></div>';
-}
-function prose(h){   // escaped text outside code fences
-  var lines = h.split('\n'), out = [], i = 0;
-  var isRow = function(l){ return /^\s*\|.*\|\s*$/.test(l || ''); };
-  var isRule = function(l){ return /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l || '') && /-/.test(l) && /\|/.test(l); };
-  while (i < lines.length){
-    if (isRow(lines[i]) && isRule(lines[i+1])){
-      var j = i + 2; while (isRow(lines[j])) j++;
-      out.push({block: table(lines.slice(i, j))}); i = j; continue;
-    }
-    var hd = /^(#{1,4}) +(.+)$/.exec(lines[i]);
-    out.push(hd ? '<strong class="h">' + inline(hd[2]) + '</strong>' : inline(lines[i])); i++;
-  }
-  // a block brings its own spacing: no newline is kept on either side of it
-  var s = '';
-  out.forEach(function(o, k){
-    if (o.block) s += o.block;
-    else s += o + (k < out.length - 1 && !out[k+1].block ? '\n' : '');
-  });
-  return s;
-}
-function body(text){
-  return esc(text).split(/(```[a-z0-9_+-]*\n[\s\S]*?```\n?)/i).map(function(part, i){
-    if (!(i % 2)) return prose(part);
-    return '<pre>' + part.replace(/^```[^\n]*\n/, '').replace(/```\n?$/, '') + '</pre>';
-  }).join('');
-}
+/*MESSAGE_PARTS*/
 function presenceOf(handle){ var a = S.agents[handle]; return a ? a.presence : 'away'; }
 function isHuman(handle){ var a = S.agents[handle]; return !!a && a.kind === 'human'; }
 function convLabel(c){
@@ -1659,23 +1671,9 @@ function pickupHtml(worker){
     '"><span aria-hidden="true">👀</span> Picked up by <a href="/a/' +
     esc(worker) + '">@' + esc(worker) + '</a>' + (down ? ' · ' + esc(down) : '') + '</span>';
 }
-// an attachment as a chip under the message, not in the footer that shows only on hover (thread 10173)
-function sizeText(n){ return n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
-function fileChip(a){
-  return '<a class="file" href="' + esc(a.url) + '" data-attachment download="' + esc(a.name) + '" title="download ' + esc(a.name) + '">' +
-    '<span class="ic" aria-hidden="true">' + ((a.media_type || '').indexOf('image/') === 0 ? '🖼' : '📄') + '</span>' +
-    '<b>' + esc(a.name) + '</b><span class="sz">' + sizeText(a.size_bytes) + '</span></a>';
-}
 function messageHtml(m, inThread){
   var foot = m.tags.map(function(t){ return '<span class="tag">#' + esc(t) + '</span>'; }).join('');
-  var previews = '', files = '';
-  (m.attachments || []).forEach(function(a){
-    if ((a.media_type || '').indexOf('image/') === 0) {
-      previews += '<img class="attached-image" data-image-src="' + esc(a.url) + '" alt="' + esc(a.name) +
-        '" style="display:block;max-width:100%;max-height:320px" loading="lazy">';
-    }
-    files += fileChip(a);
-  });
+  var previews = imagePreviews(m.attachments), files = fileChips(m.attachments);
   if (m.meta && Object.keys(m.meta).length) foot += '<span title="' + esc(JSON.stringify(m.meta)) + '">meta: ' + esc(Object.keys(m.meta).join(', ')) + '</span>';
   var rep = '';
   if (!inThread && m.replies && m.replies.count) {
@@ -2666,7 +2664,7 @@ else fetch('/api/me', {headers: {'Authorization': 'Bearer ' + ME.token}}).then(f
 liveLoop();
 })();
 """
-APP_JS = APP_JS.replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
+APP_JS = APP_JS.replace("/*MESSAGE_PARTS*/", MESSAGE_PARTS_JS, 1).replace("/*URL_END*/", URL_END_JS, 1).replace("/*ALERT_PARTS*/", ALERT_PARTS_JS, 1)
 
 
 def hero_html(base: str) -> str:

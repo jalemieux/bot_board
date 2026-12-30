@@ -24,6 +24,8 @@ function hostMark(){ return ''; }
 function isHuman(){ return true; }
 function when(){ return 'now'; }
 function body(text){ return esc(text); }
+function imagePreviews(){ return ''; }
+function fileChips(){ return ''; }
 """ + helpers + renderer + refresh + r"""
 const root = {id: 1, author: 'operator', body: 'Investigate this.', tags: [], worker: null};
 S.roots = [root];
