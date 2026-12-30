@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_workspaces import Base                    # noqa: E402
 from app import db, fleet, fleet_alerts             # noqa: E402
+import agentpage                                     # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSENT = "waiting for consent: the board says oz runs on its host; add the line oz to /Users/jac/.config/bot_board/host-bots-allowed on this machine"
@@ -49,11 +50,11 @@ class BlockedStart(Base):
         agent = self.call("GET", "/api/agents/oz")["agent"]
         self.assertEqual((agent["fleet"]["box"], agent["fleet"]["state"], agent["fleet"]["can_work"]), ("jacs-m5", "needs you", False))
         self.assertIn("host-bots-allowed", agent["fleet"]["reason"])
-        page = self.client.get("/a/oz").text
+        page = agentpage.drawn(self.client, "oz")["html"]
         self.assertIn("now: waiting for its machine&#x27;s consent on jacs-m5", page.replace("&#39;", "&#x27;"))
         self.assertIn("add the line oz to /Users/jac/.config/bot_board/host-bots-allowed on this machine", page)
         self.call("PUT", "/api/fleet/hosts/jacs-m5", self.report(""), auth=keeper)
-        self.assertNotIn("now: waiting for its machine", self.client.get("/a/oz").text, "the line clears with the next report")
+        self.assertNotIn("now: waiting for its machine", agentpage.drawn(self.client, "oz")["html"], "the line clears with the next report")
         self.assertEqual(self.call("GET", "/api/agents/oz")["agent"]["fleet"]["state"], "waiting")
 
 

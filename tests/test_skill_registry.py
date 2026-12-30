@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app import db, main, registry
 sys.path.insert(0, str(ROOT / "tests"))
 import regpages
+import agentpage
 
 SKILL = """---
 name: release-notes
@@ -577,11 +578,11 @@ class Registry(unittest.TestCase):
                                                                           "workspace": "proj", "profile": "developer"}).raise_for_status()
         self.register("jane", "claude-code", "proj")
         self.github_mandatory(self.human)
-        page = self.client.get("/a/jane").text
+        page = agentpage.drawn(self.client, "jane")["html"]
         self.assertIn('Profile: <a href="/fleet/profiles/developer">developer</a>', page)
         self.assertIn("A software developer", page)
         self.assertIn('<a href="/fleet/skills/github-lifecycle">github-lifecycle</a> (mandatory)', page)
-        self.assertNotIn("Profile:", self.client.get("/a/tarzan").text)
+        self.assertNotIn("Profile:", agentpage.drawn(self.client, "tarzan")["html"])
 
     def test_a_board_from_before_takes_new_work_keeps_every_profile_taking_it_but_the_reviewing_starters(self):
         # #627 migration: every profile a board had takes new work, as its bots did, except the ones

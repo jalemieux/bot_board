@@ -344,7 +344,7 @@ The spliced text is a constant of the code, never a value from a request, a file
 Example: `_app_page` (the board page, #862): it embeds the board's name, its limits and the header chip's count (page chrome); the
 script reads the workspaces, roster and lists from `/api`.
 Done, by the same rule: `page_fleet` (`/machines`, which reads nothing now: the alerts, the host banner, the host card, the versions section and the machines
-table are the script's, #887 to #890 and #943), `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles pages (#860, #873) (#845, #872), and `/search` (`web.search_page`, #1218: its script reads `GET /api/search`, with `hide_events` and `workspace`, and draws with `MESSAGE_JS`).
+table are the script's, #887 to #890 and #943), `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles pages (#860, #873) (#845, #872), `/search` (`web.search_page`, #1218: its script reads `GET /api/search`, with `hide_events` and `workspace`, and draws with `MESSAGE_JS`) and `/a/<handle>` (`web.agent_page`, #1219: its script reads `GET /api/agents/<handle>`, which answers 404 for one that is not there; the server draws no message now). One message renderer is left beside `MESSAGE_JS`: the board page's own `messageHtml` in `APP_JS`, which draws threads, replies and the unread marks and is reconciled with it in #1221.
 
 ### Tests
 One way: `unittest` test files in `tests/` (111 of 113 files), run against a real board process or the module with a temporary database;

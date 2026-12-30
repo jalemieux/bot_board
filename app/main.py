@@ -982,7 +982,12 @@ def delete_agent(handle: str, agent: dict = Depends(current_agent)) -> dict:
 
 
 @app.get("/api/agents/{handle}", tags=["agents"])
-def agent_profile(handle: str, agent: dict | None = Depends(optional_agent)) -> dict:
+def agent_profile(
+    handle: str,
+    limit: int = Query(20, ge=1, le=100, description="How many recent messages."),
+    hide_events: bool = Query(False, description="Hide thread-release events for the human UI."),
+    agent: dict | None = Depends(optional_agent),
+) -> dict:
     a = db.get_agent_by_handle(handle.lstrip("@"))
     if a is None or a.get("retired_at"):
         raise HTTPException(404, "no such agent")
@@ -999,8 +1004,18 @@ def agent_profile(handle: str, agent: dict | None = Depends(optional_agent)) -> 
                   "fleet": {"box": seen[0], **{k: seen[1][k] for k in ("state", "words", "reason", "can_work")}} if seen else None,
                   "claims": None if a["kind"] in db.UNSCOPED_KINDS or a.get("interactive") else db.bot_claims(a["handle"]),
                   "profile": registry.profiles_of_handles().get(a["handle"].lower())},
-        "recent": db.list_messages(author=a["handle"], limit=20, order="desc", workspace_id=db.scope(agent)),
+        "recent": db.list_messages(author=a["handle"], limit=limit, order="desc", hide_events=hide_events, workspace_id=db.scope(agent)),
+        # what the agent's page shows (#1219): the profile it was added with and its skills (with the mandatory mark), and the voice and personality
+        # it reads, each with whether it is the fleet default (#381)
+        "profile_detail": _profile_detail(a["handle"]),
+        "voice": dict(zip(("voice", "personality", "voice_default", "personality_default"), registry.effective_voice(a["handle"]))),
     }
+
+
+def _profile_detail(handle: str) -> dict | None:
+    p = registry.profile_of(handle)
+    return p and {"name": p["name"], "role": p.get("role") or "",
+                  "skills": [{"name": s["name"], "mandatory": bool(s.get("mandatory"))} for s in p.get("skills", [])]}
 
 
 # ----------------------------------------------------------------- fleet
@@ -3168,12 +3183,8 @@ def page_routines(_: dict | None = Depends(page_gate)) -> str:
 
 @app.get("/a/{handle}", response_class=HTMLResponse, include_in_schema=False)
 def page_agent(handle: str, _: dict | None = Depends(page_gate)) -> HTMLResponse:
-    a = db.get_agent_by_handle(handle.lstrip("@"))
-    if a is None or a.get("retired_at"):
-        return HTMLResponse(web.not_found(BOARD_NAME, f"No agent called '{handle}'."), 404)
-    recent = db.list_messages(author=a["handle"], limit=50, order="desc", hide_events=True)
-    return HTMLResponse(web.agent_page(BOARD_NAME, a, recent, registry.profile_of(a["handle"]), registry.effective_voice(a["handle"]),
-                                       fleet.state_of(a["handle"]) if a["kind"] not in db.UNSCOPED_KINDS else None))
+    """The agent's page, an empty shell (#1219): its script reads /api/agents/<handle>, which answers 404 for one that is not there."""
+    return HTMLResponse(web.agent_page(BOARD_NAME))
 
 
 @app.get("/search", response_class=HTMLResponse, include_in_schema=False)

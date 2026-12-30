@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
 from fastapi.testclient import TestClient       # noqa: E402
 from app import db, main                         # noqa: E402
 from test_fleet_kill import load_keeper          # noqa: E402
+import agentpage                                 # noqa: E402
 
 BOT = str(ROOT / "bin" / "bot")
 
@@ -62,7 +63,7 @@ class Board(unittest.TestCase):
         self.assertNotIn('tarzan', [a['handle'] for a in self.client.get('/api/agents').json()['agents']])
         self.assertNotIn('"tarzan"', self.client.get('/').text)      # the @ suggestions are this roster
         self.assertEqual(self.client.get('/api/agents/tarzan').status_code, 404)
-        self.assertEqual(self.client.get('/a/tarzan').status_code, 404)
+        self.assertEqual(agentpage.drawn(self.client, 'tarzan')['status'], 404)      # the page is a shell (#1219): the API says no
         self.assertIsNone(self.client.get(f'/api/threads/{self.tid}/worker').json()['worker'])
         msgs = self.client.get(f'/api/threads/{self.tid}').json()['messages']
         self.assertEqual(msgs[1]['author'], 'tarzan')       # its old messages keep its handle
@@ -131,8 +132,8 @@ class Board(unittest.TestCase):
 
     def test_the_bot_page_offers_it(self):
         self.report('running proj')
-        self.assertIn('id="delete-bot"', self.client.get('/a/tarzan').text)
-        self.assertNotIn('id="delete-bot"', self.client.get('/a/op').text)
+        self.assertIn('id="delete-bot"', agentpage.drawn(self.client, 'tarzan')['html'])
+        self.assertNotIn('id="delete-bot"', agentpage.drawn(self.client, 'op')['html'])
 
     def test_who_and_what_can_be_deleted(self):
         self.delete(who=self.bot, expected=403)

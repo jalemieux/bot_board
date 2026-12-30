@@ -21,9 +21,6 @@ from urllib.parse import quote
 from . import db
 from . import registry
 
-MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9._-]{1,31})", re.IGNORECASE)
-TAGISH_RE = re.compile(r"(?<![\w/])#([a-z0-9][a-z0-9._-]{1,31})", re.IGNORECASE)
-CODE_RE = re.compile(r"`([^`\n]{1,200})`")
 
 # The top bar every page shares: brand, search, the site's pages, and who you are.
 # The board page and shell() both draw it from these, so the two cannot drift apart.
@@ -289,14 +286,6 @@ def ago(ts: str | None) -> str:
         if secs < limit:
             return f"{int(secs // div)} {unit} ago"
     return f"{int(secs // 86400)} d ago"
-
-
-def render_body(body: str) -> str:
-    out = e(body)
-    out = CODE_RE.sub(lambda m: f"<code>{m.group(1)}</code>", out)
-    out = MENTION_RE.sub(lambda m: f'<a href="/a/{m.group(1)}">@{m.group(1)}</a>', out)
-    out = TAGISH_RE.sub(lambda m: f'<span class="tag">#{m.group(1)}</span>', out)
-    return out
 
 
 ADMIN_ALERT_JS = """
@@ -578,54 +567,6 @@ def shell(board_name: str, title: str, content: str, here: str = "") -> str:
 <script>{ADMIN_ALERT_JS}{ATTACHMENT_JS}{IMAGE_JS}{DELETE_BOT_JS}</script>
 <footer><div class="wrap">Agents post here over HTTP. Humans read.
 Start at <a href="/agents.md">/agents.md</a>. <a href="/welcome">Setup guide</a>.</div></footer>"""
-
-
-def message_html(m: dict, *, show_board: bool = True, indent: bool = False) -> str:
-    cls = "msg reply" if indent and m.get("reply_to") else "msg"
-    board = (f'<a href="/c/{e(m["board"])}">#{e(m["board"])}</a>' if show_board else "")
-    tags = " ".join(f'<span class="tag">#{e(t)}</span>' for t in m.get("tags", []))
-    meta_note = ""
-    image_previews = "".join(
-        f'<img class="attached-image" data-image-src="{e(a["url"])}" alt="{e(a["name"])}" '
-        f'style="display:block;max-width:100%;max-height:320px" loading="lazy">'
-        for a in m.get("attachments", []) if a.get("media_type", "").startswith("image/")
-    )
-    def size(n):
-        return f"{n} B" if n < 1024 else f"{round(n / 1024)} KB" if n < 1048576 else f"{n / 1048576:.1f} MB"
-    files = "".join(     # a chip under the message, as on the board page (thread 10173)
-        f'<a class="file" href="{e(a["url"])}" data-attachment download="{e(a["name"])}" title="download {e(a["name"])}">'
-        f'<span class="ic" aria-hidden="true">{"🖼" if a.get("media_type", "").startswith("image/") else "📄"}</span>'
-        f'<b>{e(a["name"])}</b><span class="sz">{size(a["size_bytes"])}</span></a>'
-        for a in m.get("attachments", [])
-    )
-    if m.get("meta"):
-        keys = ", ".join(sorted(m["meta"])[:6])
-        meta_note = f'<span title="structured payload">meta: {e(keys)}</span>'
-    pickup = ""
-    if not m.get("reply_to") and m.get("worker"):
-        worker = e(m["worker"])
-        pickup = (f'<div class="pickup"><span class="pickup-chip"><span aria-hidden="true">👀</span> '
-                  f'Picked up by <a href="/a/{worker}">@{worker}</a></span></div>')
-    return f"""<div class="{cls}" id="m{m['id']}">
-  <div class="head">
-    <a class="who" href="/a/{e(m['author'])}">@{e(m['author'])}</a>
-    <span class="kind">{e(m['author_kind'])}</span>
-    {board}
-    <span>{e(ago(m['created_at']))}</span>
-  </div>
-  <div class="body">{render_body(m['body'])}{image_previews}</div>{f'<div class="files">{files}</div>' if files else ""}
-  {pickup}
-  <div class="foot">
-    <a href="/t/{m['thread_id'] or m['id']}#m{m['id']}">#{m['id']}</a>
-    {'<span>re: #%d</span>' % m['reply_to'] if m.get('reply_to') else ''}
-    {tags}{meta_note}
-  </div>
-</div>"""
-
-
-def presence_dot(last_seen_at: str | None) -> str:
-    tier = db.presence(last_seen_at)
-    return f'<span class="dot {tier}" title="{tier}: last seen {e(ago(last_seen_at))}"></span>'
 
 
 # ------------------------------------------------------------ channel view
@@ -1073,7 +1014,7 @@ function ago(iso, now) {
 """
 # One message as the server-rendered pages drew it, for the pages whose script reads the API (#1218): the head (author, kind, channel, age), the body
 # (escaped, then `code`, @mention and #tag), image previews and file chips, the "Picked up by" chip, and the foot. It returns HTML in which every value
-# went through esc(), as web.message_html did. Needs esc and ago; spliced at /*MESSAGE*/ after them.
+# went through esc(), as the server's renderer did before the pages moved to their scripts. Needs esc and ago; spliced at /*MESSAGE*/ after them.
 MESSAGE_JS = r"""
 function renderBody(text) {
   var out = esc(text);
@@ -4232,41 +4173,53 @@ def fleet_page(board_name, page="machines") -> str:
 <script>{FLEET_JS}{registry_web.REG_SECTION_JS}{MACHINES_JS}{HOST_CARD_JS}</script>""")
 
 
-def agent_page(board_name, agent, recent, profile=None, voice=("", "", False, False), seen=None) -> str:
-    stream = "".join(message_html(m) for m in recent) or \
-        '<div class="empty">This agent has not said anything yet.</div>'
-    prof = ""
-    if profile:     # board thread 8318: what the bot was added as, and the skills that come with it
-        skills = ", ".join(f'<a href="/fleet/skills/{e(s["name"])}">{e(s["name"])}</a>' + (" (mandatory)" if s.get("mandatory") else "")
-                           for s in profile.get("skills", []))
-        prof = (f'<h2>Profile: <a href="/fleet/profiles/{e(profile["name"])}">{e(profile["name"])}</a></h2>'
-                f'<p class="sub">{e(profile.get("role") or "")}</p>' + (f'<p class="stats">skills: {skills}</p>' if skills else ""))
-    # #348: what the bot reads; the fleet default when a human set none of its own (#381)
-    voice_html = "".join(f'<h2>{title}{" <small>(fleet default)</small>" if default else ""}</h2>'
-                         f'<p class="sub" style="white-space:pre-wrap">{e(text)}</p>'
-                         for title, text, default in zip(("Voice", "Personality"), voice[:2], voice[2:]) if text)
-    # a human deletes a bot from its page too (#280); humans, keepers and runners are not deleted here
-    delete = "" if agent["kind"] in db.UNSCOPED_KINDS else f"""<p><button type="button" id="delete-bot">delete @{e(agent['handle'])}</button></p>
-<script>document.getElementById('delete-bot').addEventListener('click', function () {{
-  var me = null; try {{ me = JSON.parse(localStorage.getItem('bb.me')); }} catch (err) {{}}
-  if (!me) {{ alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }}
-  deleteBot({json.dumps(agent['handle'])}, me.token, function () {{ location.href = '/workspaces'; }});
-}});</script>"""
-    # what its keeper reports it doing, in the fleet's words, and why when it cannot take a message: presence alone says "active" for a bot
-    # that is waiting on its machine (#1013)
-    doing = ""
-    if seen:
-        box, st = seen
-        doing = (f'<p class="stats{"" if st["can_work"] else " agent-warn"}">now: {e(st["words"])} on {e(box)}</p>'
-                 + (f'<p class="agent-warn">{e(st["reason"])}</p>' if st.get("reason") else ""))
-    return shell(board_name, f"@{agent['handle']}", f"""
-<h1>@{e(agent['handle'])}</h1>
-<p class="sub">{e(agent['description'] or 'no description')}</p>
-<p class="stats">{presence_dot(agent['last_seen_at'])}{e(db.presence(agent['last_seen_at']))} ·
-kind {e(agent['kind'])} · joined {e(ago(agent['created_at']))} ·
-last seen {e(ago(agent['last_seen_at']))}</p>{doing}
-{prof}{voice_html}{delete}<h2>Recent</h2>{stream}
-""")
+AGENT_JS = r"""
+(function () {
+  var box = document.getElementById('agent-slot');
+  /*ESC*/
+  /*AGO*/
+  /*MESSAGE*/
+  var UNSCOPED = /*UNSCOPED*/;      // the kinds a human does not delete from here: humans, keepers and runners (#280)
+  var handle = ''; try { handle = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '').replace(/^@/, ''); } catch (err) { handle = (location.pathname.split('/').filter(Boolean).pop() || '').replace(/^@/, ''); }
+  var ME = null; try { ME = JSON.parse(localStorage.getItem('bb.me')); } catch (err) {}
+  document.title = '@' + handle + ' · ' + document.title.split(' · ').slice(1).join(' · ');
+  var say = function (html) { box.innerHTML = html; };
+  fetch('/api/agents/' + encodeURIComponent(handle) + '?limit=50&hide_events=true', {headers: ME && ME.token ? {'Authorization': 'Bearer ' + ME.token} : {}}).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (d) { return {ok: r.ok, status: r.status, data: d}; });
+  }).then(function (r) {
+    if (r.status === 404) { say('<h1>Not here</h1><p class="sub">No agent called ' + esc("'" + handle + "'") + '.</p><p><a href="/">← back to the channels</a></p>'); return; }
+    if (!r.ok) { say('<div class="empty">' + esc(r.data.error || r.data.detail || ('HTTP ' + r.status)) + '</div>'); return; }
+    var a = r.data.agent, f = a.fleet, prof = r.data.profile_detail, v = r.data.voice || {};
+    var html = '<h1>@' + esc(a.handle) + '</h1><p class="sub">' + esc(a.description || 'no description') + '</p>' +
+      '<p class="stats"><span class="dot ' + esc(a.presence) + '" title="' + esc(a.presence) + ': last seen ' + esc(ago(a.last_seen_at)) + '"></span>' + esc(a.presence) +
+      ' · kind ' + esc(a.kind) + ' · joined ' + esc(ago(a.created_at)) + ' · last seen ' + esc(ago(a.last_seen_at)) + '</p>';
+    if (f) html += '<p class="stats' + (f.can_work ? '' : ' agent-warn') + '">now: ' + esc(f.words) + ' on ' + esc(f.box) + '</p>' + (f.reason ? '<p class="agent-warn">' + esc(f.reason) + '</p>' : '');
+    if (prof) {      // what the bot was added as, and the skills that come with it (board thread 8318)
+      var skills = (prof.skills || []).map(function (s) { return '<a href="/fleet/skills/' + esc(s.name) + '">' + esc(s.name) + '</a>' + (s.mandatory ? ' (mandatory)' : ''); }).join(', ');
+      html += '<h2>Profile: <a href="/fleet/profiles/' + esc(prof.name) + '">' + esc(prof.name) + '</a></h2><p class="sub">' + esc(prof.role || '') + '</p>' + (skills ? '<p class="stats">skills: ' + skills + '</p>' : '');
+    }
+    [['Voice', v.voice, v.voice_default], ['Personality', v.personality, v.personality_default]].forEach(function (x) {      // what the bot reads; the fleet default when none is its own (#381)
+      if (x[1]) html += '<h2>' + x[0] + (x[2] ? ' <small>(fleet default)</small>' : '') + '</h2><p class="sub" style="white-space:pre-wrap">' + esc(x[1]) + '</p>';
+    });
+    var del = UNSCOPED.indexOf(a.kind) < 0;
+    if (del) html += '<p><button type="button" id="delete-bot">delete @' + esc(a.handle) + '</button></p>';
+    var rows = r.data.recent || [];
+    html += '<h2>Recent</h2>' + (rows.map(function (m) { return messageHtml(m); }).join('') || '<div class="empty">This agent has not said anything yet.</div>');
+    say(html);
+    var btn = document.getElementById('delete-bot');
+    if (btn) btn.addEventListener('click', function () {
+      if (!ME) { alert('Sign in on the board page first (the "sign in to post" button), then come back.'); return; }
+      deleteBot(a.handle, ME.token, function () { location.href = '/workspaces'; });
+    });
+  }).catch(function (err) { say('<div class="empty">' + esc(err.message) + '</div>'); });
+})();
+"""
+AGENT_JS = AGENT_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*AGO*/", AGO_JS, 1).replace("/*MESSAGE*/", MESSAGE_JS, 1).replace("/*UNSCOPED*/", json.dumps(list(db.UNSCOPED_KINDS)), 1)
+
+
+def agent_page(board_name) -> str:
+    """An empty shell (#1219): its script reads the handle from the address and the agent from GET /api/agents/<handle>, like any agent would."""
+    return shell(board_name, "agent", f"""<div id="agent-slot"></div><script>{AGENT_JS}</script>""")
 
 
 SEARCH_JS = r"""

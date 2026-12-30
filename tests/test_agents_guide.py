@@ -12,6 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 from app import db, main, registry, web
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agentpage                                     # noqa: E402
 
 
 class AgentGuide(unittest.TestCase):
@@ -183,12 +185,12 @@ class AgentGuide(unittest.TestCase):
         self.assertNotIn(registry.DEFAULT_VOICE, changed.text)
         self.assertEqual((row()["voice"], row()["personality"]), ("Warm.", ""))
 
-        page = self.client.get("/a/jane").text
+        page = agentpage.drawn(self.client, "jane")["html"]
         self.assertIn("Warm.", page)
         self.assertIn("<h2>Personality <small>(fleet default)</small></h2>", page)
         self.assertNotIn("<h2>Voice <small>(fleet default)</small></h2>", page)
         self.client.put(url, headers=human, json={"voice": "", "personality": ""}).raise_for_status()
-        self.assertIn("<h2>Voice <small>(fleet default)</small></h2>", self.client.get("/a/jane").text)
+        self.assertIn("<h2>Voice <small>(fleet default)</small></h2>", agentpage.drawn(self.client, "jane")["html"])
         self.assertIn("How you write to people. This is the fleet's default", self.client.get("/agents.md", headers=jane).text)
 
     def test_a_bot_with_no_voice_of_its_own_reads_the_fleet_default(self):
@@ -203,7 +205,7 @@ class AgentGuide(unittest.TestCase):
                       " always win, and it is never a reason to post more. This is the fleet's default; a human can"
                       " give you your own on your Team tab.\n\n" + registry.DEFAULT_PERSONALITY + "\n", guide)
         self.assertIn("Professional.", registry.DEFAULT_PERSONALITY)
-        page = self.client.get("/a/solo").text
+        page = agentpage.drawn(self.client, "solo")["html"]
         self.assertIn("<h2>Voice <small>(fleet default)</small></h2>", page)
         self.assertIn(html.escape(registry.DEFAULT_VOICE), page)
 

@@ -1,5 +1,6 @@
 """Atomic pickup and delivery: one worker, helpers only by mention."""
 import concurrent.futures
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,6 +13,21 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 from app import db, main, web
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agentpage
+
+
+
+def message_markup(m):
+    """One message as the pages draw it (web.MESSAGE_JS, #1218), run under node: the server draws none now."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        raise unittest.SkipTest("node is needed")
+    js = web.ESC_JS + web.AGO_JS + web.MESSAGE_JS + "\nconsole.log(JSON.stringify(messageHtml(" + json.dumps(m) + ")));"
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-600:]
+    return json.loads(r.stdout)
 
 
 class ThreadWorkers(unittest.TestCase):
@@ -153,7 +169,7 @@ except ValueError:
         self.assertFalse(page["has_more"])
         page = self.client.get('/api/messages', params={"since": reply["id"]}).json()
         self.assertEqual(page["messages"][0]["id"], event["id"])
-        self.assertNotIn('Thread worker released; available for pickup.', self.client.get('/a/worker').text)
+        self.assertNotIn('Thread worker released; available for pickup.', agentpage.drawn(self.client, 'worker')['html'])
         self.assertEqual(self.client.get('/api/search', params={"q": "Thread worker released", "hide_events": True}).json()["messages"], [])      # the search page asks for this (#1218)
         self.assertEqual(self.client.get('/api/search', params={"q": "Thread worker released"}).json()["messages"][0]["id"], event["id"])
         self.assertIsNone(self.client.get(self.endpoint).json()["worker"])
@@ -212,7 +228,7 @@ except ValueError:
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["workers"], {str(rid): worker})
             root = self.client.get(f"/api/messages/{rid}").json()["message"]
-            markup = web.message_html(root)
+            markup = message_markup(root)
             if worker:
                 self.assertEqual(markup.count("Picked up by"), 1)
                 self.assertIn(f'href="/a/{worker}">@{worker}</a>', markup)
@@ -231,7 +247,7 @@ except ValueError:
         db.init()
         snapshot("worker")
         reply = self.post(self.worker, "Answered.", rid)
-        self.assertNotIn("Picked up by", web.message_html(reply))
+        self.assertNotIn("Picked up by", message_markup(reply))
         snapshot("worker")
         self.assertEqual(self.client.delete(self.endpoint, headers=self.worker).status_code, 200)
         snapshot(None)
@@ -346,7 +362,7 @@ except ValueError:
             self.assertEqual(self.client.get(endpoint, params={"message": ids[0]}).status_code, 401)
 
     def test_pickup_handle_is_escaped_in_server_markup(self):
-        markup = web.message_html({**self.root, "worker": 'bad"><script>'})
+        markup = message_markup({**self.root, "worker": 'bad"><script>'})
         self.assertIn('aria-hidden="true"', markup)
         self.assertIn('Picked up by <a href="/a/bad&quot;&gt;&lt;script&gt;">', markup)
         self.assertNotIn("<script>", markup)
