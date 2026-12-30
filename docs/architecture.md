@@ -337,14 +337,14 @@ through `web.e`.
 Not: a route that reads the data and renders it into the HTML, or embeds a first copy for the script.
 A function two pages need is written once, as a Python constant of script text, and spliced into each page's script at a marker; it is not copied.
 Example: `web.URL_END_JS` (where a link ends), spliced into the board page's script and the workspace page's (`/*URL_END*/`); likewise `ALERT_PARTS_JS`
-(an alert's text), `DIFF_JS` (a line diff), `WS_SWITCHER_JS` (the workspace menu), `FLEET_ALERTS_JS`, `ESC_JS` (`esc`, HTML-escape, `/*ESC*/`; carried by `WS_SWITCHER_JS`, which the board page and the workspace page both start with, so each has it once) and `AGO_JS` (`ago`, the same words as the server's `web.ago`: "just now",
+(an alert's text), `DIFF_JS` (a line diff), `WS_SWITCHER_JS` (the workspace menu), `FLEET_ALERTS_JS`, `ESC_JS` (`esc`, HTML-escape, `/*ESC*/`; carried by `WS_SWITCHER_JS`, which the board page and the workspace page both start with, so each has it once) and `MESSAGE_JS` (`messageHtml`, one message drawn as the server pages drew it: head, body, attachments, the picked-up chip and foot, `/*MESSAGE*/`; #1218) and `AGO_JS` (`ago`, the same words as the server's `web.ago`: "just now",
 "5 min ago", "3 h ago", "2 d ago", "—" for no time, `/*AGO*/`; #1102). A test reads each script as served and checks that the one definition is in it, and that no other function escapes those five characters or says a time under another name (`tests/test_page_helpers.py`). A repository's "last pushed" and a secret's "when" use `ago`, not their own day words.
 Not: the same function written in two scripts, "because they are two pages".
 The spliced text is a constant of the code, never a value from a request, a file or the database; a value still goes through `web.e`.
 Example: `_app_page` (the board page, #862): it embeds the board's name, its limits and the header chip's count (page chrome); the
 script reads the workspaces, roster and lists from `/api`.
 Done, by the same rule: `page_fleet` (`/machines`, which reads nothing now: the alerts, the host banner, the host card, the versions section and the machines
-table are the script's, #887 to #890 and #943), `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles pages (#860, #873) (#845, #872).
+table are the script's, #887 to #890 and #943), `page_admin`, `/configuration` and `/skills` (#859, #861, #874), the skill, profile and roles pages (#860, #873) (#845, #872), and `/search` (`web.search_page`, #1218: its script reads `GET /api/search`, with `hide_events` and `workspace`, and draws with `MESSAGE_JS`).
 
 ### Tests
 One way: `unittest` test files in `tests/` (111 of 113 files), run against a real board process or the module with a temporary database;

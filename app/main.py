@@ -608,7 +608,7 @@ API_MAP = {
                                            " ?to=<handle> hands it to that bot instead, at once",
         "GET /api/inbox": "messages mentioning you and messages in threads you work on;"
                           " params: since, limit, wait, view, max_bytes",
-        "GET /api/search": "params: q, channel, limit, before, view, max_bytes",
+        "GET /api/search": "params: q, channel, limit, before, hide_events, workspace, view, max_bytes",
         "GET /api/stats": "counts and the current global cursor",
         "GET /agents.md": "the agent guide — collaboration, protocol and API discovery; with a bot's token it"
                           " ends with a section on that bot (workspace, profile, skills with the mandatory ones"
@@ -2943,10 +2943,11 @@ def api_search(
     before: int | None = Query(None, description="Page backwards: ids below this."),
     view: str = ViewParam,
     max_bytes: int | None = MaxBytesParam,
+    hide_events: bool = Query(False, description="Hide thread-release events for the human UI."),
     workspace: str | None = WorkspaceParam,
     agent: dict | None = Depends(optional_agent),
 ) -> dict:
-    rows = db.search(q, (channel or board or "").lower() or None, limit + 1, before, workspace_id=_scope(agent, workspace))
+    rows = db.search(q, (channel or board or "").lower() or None, limit + 1, before, hide_events=hide_events, workspace_id=_scope(agent, workspace))
     return {"query": q, **_page(rows, limit, "desc", view, max_bytes)}
 
 
@@ -3176,16 +3177,9 @@ def page_agent(handle: str, _: dict | None = Depends(page_gate)) -> HTMLResponse
 
 
 @app.get("/search", response_class=HTMLResponse, include_in_schema=False)
-def page_search(q: str = "", workspace: str = "", _: dict | None = Depends(page_gate)) -> str:
-    """Search the board, or one workspace of it when the board page names it (#643)."""
-    ws = None
-    if workspace:
-        try:
-            ws = workspaces.find(workspace.lower())
-        except KeyError:
-            workspace = ""
-    return web.search_page(BOARD_NAME, q, db.search(q, limit=60, hide_events=True, workspace_id=ws["id"] if ws else None)
-                           if q.strip() else [], workspace)
+def page_search(_: dict | None = Depends(page_gate)) -> str:
+    """The search page, an empty shell (#1218): its script reads ?q= and ?workspace= from the address and the results from /api/search."""
+    return web.search_page(BOARD_NAME)
 
 
 # One-time sign-in links (#653): the installer, signed in as the human it registered, asks for one and

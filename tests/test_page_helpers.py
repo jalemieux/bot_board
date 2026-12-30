@@ -15,7 +15,7 @@ class SharedEsc(unittest.TestCase):
     # a page's script as served: the board and the workspace page start with the switcher, which carries esc for both
     SCRIPTS = {"board": web.WS_SWITCHER_JS + web.APP_JS, "fleet": web.FLEET_JS, "roles/skills/profiles": registry_web.REG_COMMON_JS,
                "skill": registry_web.SKILL_PAGE_JS, "profile": registry_web.PROFILE_PAGE_JS, "roles page": registry_web.ROLES_JS,
-               "new profile": registry_web.NEW_PROFILE_JS, "team and knowledge": web.WS_SWITCHER_JS + workspace_web.WS_JS}
+               "new profile": registry_web.NEW_PROFILE_JS, "team and knowledge": web.WS_SWITCHER_JS + workspace_web.WS_JS, "search": web.SEARCH_JS}
 
     def test_each_script_has_the_one_definition_and_the_marker_is_gone(self):
         for name, js in self.SCRIPTS.items():
@@ -28,7 +28,7 @@ class SharedEsc(unittest.TestCase):
     def test_each_script_that_shows_a_time_has_the_one_ago_in_sages_words(self):
         from app import usage_web
         scripts = dict(self.SCRIPTS, usage=usage_web.USAGE_PURE_JS)
-        for name in ("roles page", "team and knowledge", "usage", "fleet"):
+        for name in ("roles page", "team and knowledge", "usage", "fleet", "search"):
             with self.subTest(script=name):
                 self.assertEqual(scripts[name].count(web.AGO_JS.strip()), 1)
                 self.assertEqual(len(re.findall(r"function (?:ago|fleetAgo|agoText)\s*\(", scripts[name])), 1, "no second one under another name")

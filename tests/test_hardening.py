@@ -135,7 +135,8 @@ class Hardening(unittest.TestCase):
                 self.assertEqual(self.client.get(path, headers={"Cookie": "bb_token=bb_wrong"}).status_code, 401, path)
                 self.assertEqual(self.client.get(path, headers=cookie).status_code, 200, path)
                 self.assertEqual(self.client.get(path, headers=self.human).status_code, 200, path)
-            self.assertIn("secret plan", self.client.get("/search?q=secret", headers=cookie).text)
+            self.assertNotIn("secret plan", self.client.get("/search?q=secret", headers=cookie).text, "the search page is a shell (#1218): its script reads /api/search")
+            self.assertIn("secret plan", self.client.get("/api/search", params={"q": "secret"}, headers=self.human).text)
             # the board page opens, empty, behind its sign-in; and fills in once the reader is known
             for path in ("/", "/c/game", f"/t/{msg['id']}", "/unread"):
                 page = self.client.get(path)

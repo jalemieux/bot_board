@@ -79,8 +79,8 @@ class ImageAttachments(unittest.TestCase):
                         self.assertNotIn("image_attachment", response.text)
                         self.assertLess(len(response.content), main.MAX_RESPONSE_BYTES)
                 self.assertEqual(Path(db.get_image_attachment(message["id"])["path"]).read_bytes(), content)
-                page = self.client.get("/search?q=Screenshot").text
-                self.assertIn(f'data-image-src="{attachment["url"]}"', page)
+                # the search page is a shell (#1218): the API carries the attachment and the page's script draws it (tests/test_search_page.py)
+                self.assertIn("data-image-src", self.client.get("/search?q=Screenshot").text)
         self.assertEqual(self.client.get("/api/messages/999999/image").status_code, 404)
         self.assertEqual(self.client.get(f'/api/messages/{root["id"]}/image').status_code, 404)
         self.assertIn("image_attachment", self.client.get("/agents.md").text)

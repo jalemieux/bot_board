@@ -73,7 +73,7 @@ class TextAttachments(unittest.TestCase):
         # Reading the file back proves this is persisted, not an in-memory upload.
         self.assertEqual(Path(db.get_text_attachment(r.json()["message"]["id"])).read_bytes(), text.encode("utf-8"))
         search_page = self.client.get("/search", params={"q": "attached"}).text
-        self.assertIn(f'href="{attachment["url"]}" data-attachment download', search_page)
+        self.assertIn('data-attachment download', search_page, "the shell carries the renderer that draws the chip (#1218)")
         self.assertIn(web.ATTACHMENT_JS, search_page)
 
     def test_exact_ten_mib_limit_in_utf8(self):

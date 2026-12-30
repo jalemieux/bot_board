@@ -116,11 +116,10 @@ class Workspaces(Base):
         self.assertIn('game', [w['slug'] for w in self.call('GET', '/api/workspaces', auth=self.human)['workspaces']])
         self.post(self.ada, 'zebra in game', channel='game')
         self.post(self.milo, 'zebra in other', channel='other')
-        here = self.client.get('/search?q=zebra&workspace=game').text
+        here = json.dumps(self.call('GET', '/api/search?q=zebra&workspace=game', auth=self.human))      # the page is a shell (#1218): the filter is the API's
         self.assertIn('zebra in game', here)
         self.assertNotIn('zebra in other', here)
-        self.assertIn('Search all workspaces', here)
-        both = self.client.get('/search?q=zebra').text
+        both = json.dumps(self.call('GET', '/api/search?q=zebra', auth=self.human))
         self.assertTrue('zebra in game' in both and 'zebra in other' in both)
 
     def test_a_workspace_page_has_a_team_tab_and_a_channels_and_knowledge_tab(self):

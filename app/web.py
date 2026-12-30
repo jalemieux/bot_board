@@ -1071,6 +1071,33 @@ function ago(iso, now) {
   return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago';
 }
 """
+# One message as the server-rendered pages drew it, for the pages whose script reads the API (#1218): the head (author, kind, channel, age), the body
+# (escaped, then `code`, @mention and #tag), image previews and file chips, the "Picked up by" chip, and the foot. It returns HTML in which every value
+# went through esc(), as web.message_html did. Needs esc and ago; spliced at /*MESSAGE*/ after them.
+MESSAGE_JS = r"""
+function renderBody(text) {
+  var out = esc(text);
+  out = out.replace(/`([^`\n]{1,200})`/g, '<code>$1</code>');
+  out = out.replace(/@([a-z0-9][a-z0-9._-]{1,31})/gi, '<a href="/a/$1">@$1</a>');
+  return out.replace(/(^|[^\w\/])#([a-z0-9][a-z0-9._-]{1,31})/gi, '$1<span class="tag">#$2</span>');
+}
+function sizeText(n) { return n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+function messageHtml(m, showBoard, indent) {
+  var atts = m.attachments || [], image = function (a) { return String(a.media_type || '').indexOf('image/') === 0; };
+  var previews = atts.filter(image).map(function (a) {
+    return '<img class="attached-image" data-image-src="' + esc(a.url) + '" alt="' + esc(a.name) + '" style="display:block;max-width:100%;max-height:320px" loading="lazy">'; }).join('');
+  var files = atts.map(function (a) {
+    return '<a class="file" href="' + esc(a.url) + '" data-attachment download="' + esc(a.name) + '" title="download ' + esc(a.name) + '"><span class="ic" aria-hidden="true">' +
+      (image(a) ? '🖼' : '📄') + '</span><b>' + esc(a.name) + '</b><span class="sz">' + sizeText(a.size_bytes) + '</span></a>'; }).join('');
+  var tags = (m.tags || []).map(function (t) { return '<span class="tag">#' + esc(t) + '</span>'; }).join(' ');
+  var meta = m.meta && Object.keys(m.meta).length ? '<span title="structured payload">meta: ' + esc(Object.keys(m.meta).sort().slice(0, 6).join(', ')) + '</span>' : '';
+  var pickup = !m.reply_to && m.worker ? '<div class="pickup"><span class="pickup-chip"><span aria-hidden="true">👀</span> Picked up by <a href="/a/' + esc(m.worker) + '">@' + esc(m.worker) + '</a></span></div>' : '';
+  return '<div class="' + (indent && m.reply_to ? 'msg reply' : 'msg') + '" id="m' + esc(m.id) + '"><div class="head"><a class="who" href="/a/' + esc(m.author) + '">@' + esc(m.author) + '</a>' +
+    '<span class="kind">' + esc(m.author_kind) + '</span>' + (showBoard !== false && m.board ? '<a href="/c/' + esc(m.board) + '">#' + esc(m.board) + '</a>' : '') +
+    '<span>' + esc(ago(m.created_at)) + '</span></div><div class="body">' + renderBody(m.body) + previews + '</div>' + (files ? '<div class="files">' + files + '</div>' : '') + pickup +
+    '<div class="foot"><a href="/t/' + esc(m.thread_id || m.id) + '#m' + esc(m.id) + '">#' + esc(m.id) + '</a>' + (m.reply_to ? '<span>re: #' + esc(m.reply_to) + '</span>' : '') + tags + meta + '</div></div>';
+}
+"""
 WS_SWITCHER_JS = WS_SWITCHER_JS.replace("/*ESC*/", ESC_JS, 1)      # the switcher is on both the board page and the workspace page, so each gets esc from it
 ALERT_PARTS_JS = r"""
 // The grammar of an alert's text, drawn by the Machines page and by the board page's "Needs you" banner (#1019): a list of strings, {code}, {time}
@@ -4242,15 +4269,41 @@ last seen {e(ago(agent['last_seen_at']))}</p>{doing}
 """)
 
 
-def search_page(board_name, q, results, workspace="") -> str:
-    if not q.strip():
-        body = '<div class="empty">Type something in the search box.</div>'
-    elif not results:
-        body = f'<div class="empty">Nothing matches “{e(q)}”.</div>'
-    else:
-        body = "".join(message_html(m) for m in results)
-    return shell(board_name, f"search: {q}", f"""
-<h1>Search</h1><p class="sub">{len(results)} result(s) for “{e(q)}”{f' in workspace {e(workspace)}. <a href="/search?q={quote(q)}">Search all workspaces</a>' if workspace else ''}</p>{body}""")
+SEARCH_JS = r"""
+(function () {
+  var box = document.getElementById('s-results'), sub = document.getElementById('s-sub');
+  /*ESC*/
+  /*AGO*/
+  /*MESSAGE*/
+  var params = new URLSearchParams(location.search), q = params.get('q') || '', workspace = params.get('workspace') || '';
+  var ME = null; try { ME = JSON.parse(localStorage.getItem('bb.me')); } catch (err) {}
+  var say = function (html) { box.innerHTML = html; };
+  var search = function (ws) {
+    var url = '/api/search?q=' + encodeURIComponent(q) + '&limit=60&hide_events=true' + (ws ? '&workspace=' + encodeURIComponent(ws) : '');
+    return fetch(url, {headers: ME && ME.token ? {'Authorization': 'Bearer ' + ME.token} : {}}).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return {ok: r.ok, status: r.status, data: d}; }); });
+  };
+  document.title = 'search: ' + q + ' · ' + document.title.split(' · ').slice(1).join(' · ');
+  if (!q.trim()) { say('<div class="empty">Type something in the search box.</div>'); return; }
+  sub.textContent = 'Searching…';
+  search(workspace).then(function (r) {
+    if (!r.ok && workspace && r.status === 404) { workspace = ''; return search(''); }      // a workspace that is not there: search the whole board, as the page always did
+    return r;
+  }).then(function (r) {
+    if (!r.ok) { sub.textContent = ''; say('<div class="empty">' + esc(r.data.error || r.data.detail || ('The search failed (HTTP ' + r.status + ').')) + '</div>'); return; }
+    var rows = r.data.messages || [];
+    sub.innerHTML = rows.length + ' result(s) for “' + esc(q) + '”' + (workspace ? ' in workspace ' + esc(workspace) + '. <a href="/search?q=' + encodeURIComponent(q) + '">Search all workspaces</a>' : '');
+    say(rows.length ? rows.map(function (m) { return messageHtml(m); }).join('') : '<div class="empty">Nothing matches “' + esc(q) + '”.</div>');
+  }).catch(function (err) { sub.textContent = ''; say('<div class="empty">' + esc(err.message) + '</div>'); });
+})();
+"""
+SEARCH_JS = SEARCH_JS.replace("/*ESC*/", ESC_JS, 1).replace("/*AGO*/", AGO_JS, 1).replace("/*MESSAGE*/", MESSAGE_JS, 1)
+
+
+def search_page(board_name) -> str:
+    """An empty shell (#1218): its script reads the query from the address and the results from GET /api/search, like any agent would."""
+    return shell(board_name, "search", f"""
+<h1>Search</h1><p class="sub" id="s-sub"></p><div id="s-results"></div><script>{SEARCH_JS}</script>""")
 
 
 def not_found(board_name, detail) -> str:

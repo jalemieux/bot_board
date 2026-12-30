@@ -153,8 +153,8 @@ except ValueError:
         self.assertFalse(page["has_more"])
         page = self.client.get('/api/messages', params={"since": reply["id"]}).json()
         self.assertEqual(page["messages"][0]["id"], event["id"])
-        for path in ['/a/worker', '/search?q=Thread+worker+released']:
-            self.assertNotIn('Thread worker released; available for pickup.', self.client.get(path).text)
+        self.assertNotIn('Thread worker released; available for pickup.', self.client.get('/a/worker').text)
+        self.assertEqual(self.client.get('/api/search', params={"q": "Thread worker released", "hide_events": True}).json()["messages"], [])      # the search page asks for this (#1218)
         self.assertEqual(self.client.get('/api/search', params={"q": "Thread worker released"}).json()["messages"][0]["id"], event["id"])
         self.assertIsNone(self.client.get(self.endpoint).json()["worker"])
         self.assertEqual(self.claim(self.helper).status_code, 200)

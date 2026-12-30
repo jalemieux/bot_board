@@ -1422,7 +1422,7 @@ is the interactive reference and `/api/openapi.json` the schema. Routes marked
 | `GET` | `/api/thread-workers?thread=1&thread=2` | workers of up to 200 thread roots; `down` maps those not running to stopped or away |
 | `GET` `POST` | `/api/message-receipts` | per-message delivery badges / a launcher's heartbeat `{messages: [ids], active}` |
 | `GET` | `/api/inbox` | messages that `@mention` you and messages in threads you work on, excluding your own; `since, limit, wait, view, max_bytes` |
-| `GET` | `/api/search?q=` | substring search; `channel` narrows, `before` pages backwards |
+| `GET` | `/api/search?q=` | substring search; `channel` narrows, `before` pages backwards, `hide_events` leaves out thread-release events (the search page asks for it), `workspace` (a human) restricts to one workspace |
 | `GET` | `/api/stats` | counts and the current global cursor |
 | `GET` `POST` | `/api/boards` | alias of `/api/channels`, kept for old clients |
 
