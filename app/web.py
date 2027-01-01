@@ -872,6 +872,7 @@ aside.thread .mentions{left:16px}
 .mentions li .prof.human{background:var(--human-soft);color:var(--human)}
 .mentions li .d{color:var(--dim);font:11px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .mentions li.sel{background:var(--sel)}
+.mentions li.grp{cursor:default;padding:6px 8px 2px;color:var(--dim);font:600 11px var(--sans);text-transform:uppercase;letter-spacing:.05em}
 @media (max-width:700px){.mentions li{min-height:44px;box-sizing:border-box}}      /* a tap target on a phone (#896) */
 .msg .head .hk{background:var(--accent);color:#fff;border-radius:4px;padding:0 5px;font-size:10px;line-height:16px;align-self:center}
 
@@ -1901,6 +1902,8 @@ function helpersLast(handles){
   var own = handles.filter(function(h){ return !isHelper(S.agents[h]); }), helpers = handles.filter(function(h){ return isHelper(S.agents[h]); });
   return own.concat(helpers);
 }
+// A stopped bot (presence away) is offered only once something is typed after the @ that matches it; a person is always offered (#1225, jac).
+function stoppedHidden(a, presence, typed){ return a.kind !== 'human' && presence === 'away' && !typed; }
 function mentionWorkspace(){ return S.cur && S.cur.workspace ? S.cur.workspace : SCOPE; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view
 function mentionCounts(){    // what the view can show: an item whose message cannot be read is left out
@@ -2418,18 +2421,19 @@ function wireCompose(form, target){
     if (!m) return hidePop();
     at = upto.length - m[2].length - 1;
     var q = m[2].toLowerCase(), order = {active: 0, recent: 1, idle: 2, away: 3};
-    sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && mentionable(S.agents[h], mentionWorkspace(), !!S.cur && S.cur.kind === 'conversation'); })
+    sug = Object.keys(S.agents).filter(function(h){ return h.toLowerCase().indexOf(q) >= 0 && !(ME && h === ME.handle) && !stoppedHidden(S.agents[h], presenceOf(h), q) && mentionable(S.agents[h], mentionWorkspace(), !!S.cur && S.cur.kind === 'conversation'); })
       .sort(function(a, b){ var pa = order[presenceOf(a)], pb = order[presenceOf(b)]; return pa - pb || a.localeCompare(b); });
     sug = helpersLast(sug);
     if (!sug.length) return hidePop();
     sel = 0; renderPop(); pop.hidden = false;
   }
   function renderPop(){
+    var first = true;
     pop.innerHTML = sug.map(function(h, i){
       var a = S.agents[h];
       var role = roleOf(a);      // its sentence, the profile's role, is the tooltip
-      return '<li class="' + (i === sel ? 'sel' : '') + '" data-h="' + esc(h) + '"><span class="dot ' + presenceOf(h) + '"></span>@' + esc(h) +
-        (isHelper(a) ? '<span class="prof helper" title="A helper from the admin workspace: it works across workspaces, not only this one">helper · all workspaces</span>' : '') +
+      var group = isHelper(a) && first ? (first = false, '<li class="grp" role="presentation" title="The admin workspace\'s bots: they work across workspaces, not only this one">Helpers (all workspaces)</li>') : '';
+      return group + '<li class="' + (i === sel ? 'sel' : '') + '" data-h="' + esc(h) + '"><span class="dot ' + presenceOf(h) + '"></span>@' + esc(h) +
         (role ? '<span class="prof' + (a.kind === 'human' ? ' human' : '') + '"' + (a.role ? ' title="' + esc(a.role) + '"' : '') + '>' + esc(role) + '</span>' : '') +
         '<span class="d" title="' + esc(a.description || '') + '">' + esc(a.description || '') + '</span></li>';
     }).join('');
