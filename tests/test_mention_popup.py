@@ -39,8 +39,21 @@ class MentionPopup(unittest.TestCase):
         self.assertIn("overflow-y:auto}", web.APP_CSS[web.APP_CSS.index(".mentions{position"):web.APP_CSS.index(".mentions[hidden]")], "a long list scrolls")
 
     def test_the_admin_workspaces_bots_are_labelled_helpers(self):
-        self.assertIn("helper · all workspaces", web.APP_JS)
+        self.assertIn("Helpers (all workspaces)", web.APP_JS, "one labelled group, not a chip on each row (#1225)")
+        self.assertNotIn("helper · all workspaces", web.APP_JS)
         self.assertIn("function isHelper(a){ return a.workspace === 'admin' && a.kind !== 'human'; }", web.APP_JS)
+
+    @unittest.skipUnless(shutil.which("node"), "node is needed")
+    def test_a_stopped_bot_is_offered_only_when_typed_and_a_person_always(self):
+        js = web.APP_JS
+        fn = js[js.index("function stoppedHidden("):js.index("function mentionWorkspace(")]
+        code = fn + """console.log(JSON.stringify([stoppedHidden({kind: 'claude-code'}, 'away', ''), stoppedHidden({kind: 'claude-code'}, 'away', 'h'),
+            stoppedHidden({kind: 'claude-code'}, 'active', ''), stoppedHidden({kind: 'claude-code'}, 'idle', ''), stoppedHidden({kind: 'human'}, 'away', '')]));"""
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), [True, False, False, False, False])
+        self.assertIn("!stoppedHidden(S.agents[h], presenceOf(h), q)", js, "the list applies it")
+        self.assertIn("role=\"presentation\"", js, "the group line is not a row: data-h picks a bot, and the arrow keys walk the bots")
 
     @unittest.skipUnless(shutil.which("node"), "node is needed to check the script")
     def test_the_page_script_is_valid_javascript(self):
