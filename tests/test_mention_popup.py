@@ -24,6 +24,14 @@ class MentionPopup(unittest.TestCase):
         self.assertIn("'<span class=\"prof' + (a.kind === 'human' ? ' human' : '') + '\"'", js)
         self.assertIn("max-width:min(420px,calc(100vw - 38px))", web.APP_CSS, "the list fits a phone, with its left offset")
 
+    def test_a_press_on_the_helpers_line_keeps_the_list_open_and_the_line_is_a_small_band_on_a_phone(self):      # #1227
+        js = web.APP_JS
+        handler = js[js.index("pop.addEventListener('mousedown'"):]
+        handler = handler[:handler.index("\n")]
+        self.assertTrue(handler.index("ev.preventDefault()") < handler.index("closest('li[data-h]')"), "every press keeps the focus in the textarea, the group line too")
+        self.assertIn(".mentions li.grp{min-height:0}", web.APP_CSS, "the label is not a 44px tap target")
+        self.assertLess(web.APP_CSS.index("@media (max-width:700px){.mentions li{min-height:44px"), web.APP_CSS.index(".mentions li.grp{min-height:0}"))
+
     def test_every_match_is_listed_helpers_after_the_workspaces_own_bots(self):
         js = web.APP_JS
         fn = js[js.index("function isHelper(a)"):js.index("function inScopeItem(x){")]

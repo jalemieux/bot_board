@@ -873,7 +873,7 @@ aside.thread .mentions{left:16px}
 .mentions li .d{color:var(--dim);font:11px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .mentions li.sel{background:var(--sel)}
 .mentions li.grp{cursor:default;padding:6px 8px 2px;color:var(--dim);font:600 11px var(--sans);text-transform:uppercase;letter-spacing:.05em}
-@media (max-width:700px){.mentions li{min-height:44px;box-sizing:border-box}}      /* a tap target on a phone (#896) */
+@media (max-width:700px){.mentions li{min-height:44px;box-sizing:border-box}.mentions li.grp{min-height:0}}      /* a tap target on a phone (#896); the group line is a label, a smaller band (#1227) */
 .msg .head .hk{background:var(--accent);color:#fff;border-radius:4px;padding:0 5px;font-size:10px;line-height:16px;align-self:center}
 
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:22px 24px;width:min(440px,calc(100% - 32px));
@@ -1902,7 +1902,8 @@ function helpersLast(handles){
   var own = handles.filter(function(h){ return !isHelper(S.agents[h]); }), helpers = handles.filter(function(h){ return isHelper(S.agents[h]); });
   return own.concat(helpers);
 }
-// A stopped bot (presence away) is offered only once something is typed after the @ that matches it; a person is always offered (#1225, jac).
+// A stopped bot is offered only once something is typed after the @ that matches it; a person is always offered (#1225, jac). "Stopped" here is the presence
+// tier `away` (not seen for over a day), a proxy: the roster carries presence, not the fleet state, so a bot stopped a minute ago stays in the list until a day has passed (#1227).
 function stoppedHidden(a, presence, typed){ return a.kind !== 'human' && presence === 'away' && !typed; }
 function mentionWorkspace(){ return S.cur && S.cur.workspace ? S.cur.workspace : SCOPE; }
 function inScopeItem(x){ return !x.workspace || x.workspace === SCOPE; }     // an ask or mention of the workspace in view
@@ -2446,7 +2447,8 @@ function wireCompose(form, target){
     ta.selectionStart = ta.selectionEnd = at + h.length + 2;
     hidePop(); grow(ta); attachmentNotice(); ta.focus();
   }
-  pop.addEventListener('mousedown', function(ev){ var li = ev.target.closest('li[data-h]'); if (li) { ev.preventDefault(); pick(li.dataset.h); } });
+  // any press in the list keeps the focus in the textarea: a press on the "Helpers" line would blur it and close the list (#1227)
+  pop.addEventListener('mousedown', function(ev){ ev.preventDefault(); var li = ev.target.closest('li[data-h]'); if (li) pick(li.dataset.h); });
   ta.addEventListener('input', function(){ grow(ta); suggest(); attachmentNotice(); err.textContent = ''; });
   ta.addEventListener('blur', function(){ setTimeout(hidePop, 150); });
   ta.addEventListener('keydown', function(ev){
